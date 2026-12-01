@@ -21,7 +21,7 @@ import { DAYS_PER_YEAR, seasonTemp } from '../sim/clock';
 import { BIOME_CAPACITY } from '../sim/ecology';
 import type { NatureSnapshot } from '../sim/protocol';
 import { hash2 } from '../sim/rng';
-import type { WorldData } from '../sim/worldgen';
+import { SEA_LEVEL, type WorldData } from '../sim/worldgen';
 import { CHUNK, TILE } from './constants';
 import {
   BEACH_PALM, COLORS, DECIDUOUS, DECOR, GRASSY, ICE, LEAF, PLANT_GROUP, SNOW_COL, SPRITES,
@@ -88,6 +88,14 @@ export class TerrainRenderer {
   private ovCursor = -1;
   private ovSig: Float32Array | null = null;
   private nature: NatureSnapshot | null = null;
+  /** newest snapshot from the sim, adopted when no refresh is in progress */
+  private incoming: NatureSnapshot | null = null;
+  /** a refresh repaints every chunk in view from one snapshot, then swaps them all at once */
+  private refreshing = false;
+  private pending = new Map<number, Texture>();
+  /** smoothed river polyline point per river tile (NaN elsewhere) */
+  private rpx!: Float32Array;
+  private rpy!: Float32Array;
   /** year phase and season temperature offset of the current nature snapshot */
   private phase = 0.2;
   private seasonOff = 0;
@@ -108,34 +116,46 @@ export class TerrainRenderer {
     for (let i = 0; i < this.water.length; i++) this.water[i] = isWater(world.biome[i]) ? 1 : 0;
     this.shade = this.computeHillshade();
     this.uniform = this.computeUniform();
+    this.computeRiverPath();
     this.initOverview();
     this.paintOverviewRows(0, this.overview.canvas.height);
     this.finishOverview();
     this.view.addChild(this.detail);
   }
 
-  /**
-   * New ecology snapshot (daily). Chunks that now look different are marked dirty and
-   * repainted when in view (swapped in place, no flicker); the overview refreshes in the
-   * background.
-   */
+  /** New ecology snapshot (daily). Adopted between refreshes, see adoptNature(). */
   setNature(n: NatureSnapshot) {
+    this.incoming = n;
+  }
+
+  /**
+   * Switch to the newest snapshot. If anything in view (or the island overall) now looks
+   * different, every chunk in view is repainted from this one snapshot and they are all
+   * swapped in together — never a patchwork of different days. Chunks out of view are
+   * dropped (repainted when seen); the overview refreshes in the background.
+   */
+  private adoptNature() {
+    const n = this.incoming!;
+    this.incoming = null;
+    const first = !this.nature;
     this.nature = n;
     this.phase = (n.day / DAYS_PER_YEAR) % 1;
     this.seasonOff = seasonTemp(this.phase);
-    for (const [k, c] of this.chunks) {
-      if (!c.sig || sigChanged(c.sig, this.chunkSig(k))) c.dirty = true;
-    }
+    let changed = first;
+    for (const [k, c] of this.chunks) if (!c.sig || sigChanged(c.sig, this.chunkSig(k))) changed = true;
     const g = this.globalSig();
-    if (!this.ovSig || sigChanged(this.ovSig, g)) {
-      this.ovSig = g;
-      this.ovCursor = 0;
+    if (!this.ovSig || sigChanged(this.ovSig, g)) { this.ovSig = g; this.ovCursor = 0; changed = true; }
+    if (!changed) return;
+    for (const [k, c] of [...this.chunks]) {
+      if (c.lastSeen === this.frame && this.detailOn) c.dirty = true;
+      else { c.sprite.destroy(); c.tex.destroy(true); this.chunks.delete(k); }
     }
+    this.refreshing = true;
     this.viewKey = ''; // re-plan (dirty chunks join the queue)
   }
 
-  /** True when every chunk the current view needs has been painted. */
-  get done() { return this.queue.length === 0; }
+  /** True when every chunk the current view needs has been painted and swapped in. */
+  get done() { return this.queue.length === 0 && !this.refreshing && !this.incoming; }
 
   /**
    * Tell the renderer what the camera sees (world px) — call every frame; cheap when unchanged.
@@ -176,8 +196,20 @@ export class TerrainRenderer {
   /** Paint queued chunks within a time budget (call every frame). */
   update(budgetMs = 10) {
     const t0 = performance.now();
+    if (this.incoming && !this.refreshing) this.adoptNature();
     if (this.detailOn) {
       while (this.queue.length && performance.now() - t0 < budgetMs) this.paint(this.queue.shift()!);
+    }
+    if (this.refreshing && this.queue.length === 0) { // all repainted: swap together
+      for (const [k, tex] of this.pending) {
+        const c = this.chunks.get(k);
+        if (!c) { tex.destroy(true); continue; }
+        c.sprite.texture = tex;
+        c.tex.destroy(true);
+        c.tex = tex;
+      }
+      this.pending.clear();
+      this.refreshing = false;
     }
     // background overview refresh: a band of rows per frame, uploaded once at the end
     if (this.ovCursor >= 0) {
@@ -220,6 +252,7 @@ export class TerrainRenderer {
 
   destroy() {
     for (const c of this.chunks.values()) c.tex.destroy(true);
+    for (const t of this.pending.values()) t.destroy(true);
     this.overview.tex.destroy(true);
     this.view.destroy({ children: true });
   }
@@ -245,10 +278,9 @@ export class TerrainRenderer {
     tex.source.scaleMode = 'nearest';
     const sig = this.nature ? this.chunkSig(k) : null;
     const old = this.chunks.get(k);
-    if (old) { // repaint: swap the texture in place
-      old.sprite.texture = tex;
-      old.tex.destroy(true);
-      old.tex = tex;
+    if (old) { // repaint: held back until the whole view is repainted, then swapped together
+      this.pending.get(k)?.destroy(true);
+      this.pending.set(k, tex);
       old.sig = sig;
       old.dirty = false;
       old.lastSeen = this.frame;
@@ -345,9 +377,15 @@ export class TerrainRenderer {
     return a * (1 - ty) + b * ty;
   }
 
+  /** Bilinear base temperature at a pixel. */
+  private tempAt(gx: number, gy: number): number { return this.bilinear(this.world.temperature, gx, gy); }
+
   /** Bilinear elevation at a pixel. */
-  private elevAt(gx: number, gy: number): number {
-    const { width, height, elevation } = this.world;
+  private elevAt(gx: number, gy: number): number { return this.bilinear(this.world.elevation, gx, gy); }
+
+  private bilinear(field: Float32Array, gx: number, gy: number): number {
+    const { width, height } = this.world;
+    const elevation = field;
     const fx = Math.max(0, gx / TILE - 0.5), fy = Math.max(0, gy / TILE - 0.5);
     const x0 = Math.min(width - 1, Math.floor(fx)), y0 = Math.min(height - 1, Math.floor(fy));
     const x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
@@ -510,12 +548,16 @@ export class TerrainRenderer {
 
   private waterColor(b: Biome, gx: number, gy: number, l: number): RGB {
     if (b === Biome.Lake && this.nature) {
-      const i = (gy >> 4) * this.world.width + (gx >> 4);
-      const t = this.world.temperature[i] + this.seasonOff;
+      const t = this.tempAt(gx, gy) + this.seasonOff;
       if (t < 0.07 + (vnoise(gx, gy, 12, 130) - 0.5) * 0.03) { // frozen: ice with cracks
         const v = vnoise(gx, gy, 9, 131);
         return Math.abs(v - 0.5) < 0.02 ? ICE[1] : hash2(gx >> 1, gy >> 1, 132) < 0.1 ? ICE[2] : ICE[0];
       }
+    }
+    if (b === Biome.DeepOcean || b === Biome.Ocean || b === Biome.Shallows) {
+      // depth bands from interpolated elevation, not per tile: smooth contours, no steps
+      const e = this.elevAt(gx, gy) + (vnoise(gx, gy, 10, 133) - 0.5) * 0.012;
+      b = e < SEA_LEVEL - 0.15 ? Biome.DeepOcean : e < SEA_LEVEL - 0.045 ? Biome.Ocean : Biome.Shallows;
     }
     const pal = BIOMES[b].palette;
     const r = hash2(gx >> 1, gy >> 1, 1) * 0.7 + hash2(gx, gy, 3) * 0.3;
@@ -548,6 +590,23 @@ export class TerrainRenderer {
   }
 
   private finishOverview() {
+    // rivers: the same smoothed centrelines as the detail view, scaled down
+    const w = this.world, { img, canvas } = this.overview, px = img.data, k = OVERVIEW_PX / TILE;
+    const [rr, rg, rb] = COLORS.river[1];
+    for (let i = 0; i < w.biome.length; i++) {
+      if (!w.river[i]) continue;
+      this.riverCurves(i, (x, y, r) => {
+        const ox = x * k, oy = y * k, rad = Math.max(0.55, r * k * 1.1);
+        for (let py = Math.floor(oy - rad); py <= Math.ceil(oy + rad); py++) {
+          for (let qx = Math.floor(ox - rad); qx <= Math.ceil(ox + rad); qx++) {
+            if (qx < 0 || py < 0 || qx >= canvas.width || py >= canvas.height) continue;
+            if ((qx + 0.5 - ox) ** 2 + (py + 0.5 - oy) ** 2 > rad * rad) continue;
+            const o = (py * canvas.width + qx) * 4;
+            px[o] = rr; px[o + 1] = rg; px[o + 2] = rb;
+          }
+        }
+      });
+    }
     this.overview.ctx.putImageData(this.overview.img, 0, 0);
     this.overview.tex.source.update();
   }
@@ -579,9 +638,6 @@ export class TerrainRenderer {
             if (look.ratio >= hash2(cx, cy, 42)) {
               col = look.bare ? LEAF.twig : (ox & 1) === 0 ? (look.snowy ? SNOW_COL : look.colors[1]) : look.colors[2];
             }
-          }
-          if (w.river[i]) { // rivers: a band toward downstream and upstream river tiles
-            if (this.overviewRiver(i, ox % P, oy % P)) { col = COLORS.river[1]; shade = 1; }
           }
         } else {
           col = this.waterColor(this.waterBiomeAt(gx, gy), gx, gy, l);
@@ -629,21 +685,6 @@ export class TerrainRenderer {
     return { colors, accent, bare, snowy, ratio };
   }
 
-  /** Is overview pixel (lx, ly) inside tile i on its river band? */
-  private overviewRiver(i: number, lx: number, ly: number): boolean {
-    const w = this.world, P = OVERVIEW_PX;
-    const lo = P / 2 - 1, hi = w.river[i] >= 2 ? P / 2 : P / 2 - 1;
-    const inX = lx >= lo && lx <= hi, inY = ly >= lo && ly <= hi;
-    if (inX && inY) return true;
-    const linked = (n: number) => n >= 0 && n < w.biome.length && (w.flow[i] === n || (w.river[n] > 0 && w.flow[n] === i) || (this.water[n] === 1 && w.flow[i] === n));
-    const x = i % w.width;
-    if (inY && lx < lo && x > 0 && linked(i - 1)) return true;
-    if (inY && lx > hi && x < w.width - 1 && linked(i + 1)) return true;
-    if (inX && ly < lo && linked(i - w.width)) return true;
-    if (inX && ly > hi && linked(i + w.width)) return true;
-    return false;
-  }
-
   /** Groves and clearings: scales plant density by a coarse noise. */
   private clump(d: { clumping: number }, gx: number, gy: number): number {
     const v = vnoise(gx, gy, 96, 42);
@@ -686,9 +727,11 @@ export class TerrainRenderer {
         }
       }
     };
+    const rx0 = Math.max(0, cx * CHUNK - 4), ry0 = Math.max(0, cy * CHUNK - 4);
+    const rx1 = Math.min(w.width - 1, (cx + 1) * CHUNK + 3), ry1 = Math.min(w.height - 1, (cy + 1) * CHUNK + 3);
     for (let pass = 2; pass >= 1; pass--) {
-      for (let ty = ty0; ty <= ty1; ty++) {
-        for (let tx = tx0; tx <= tx1; tx++) {
+      for (let ty = ry0; ty <= ry1; ty++) {
+        for (let tx = rx0; tx <= rx1; tx++) {
           const i = ty * w.width + tx;
           if (!w.river[i]) continue;
           this.riverCurves(i, (x, y, r) => disc(x, y, pass === 2 ? r + 1.6 : r, pass));
@@ -838,42 +881,65 @@ export class TerrainRenderer {
   }
 
   /**
-   * The curves one river tile draws: from each inflow edge (or the tile centre for a
-   * source) to the outflow edge, bending through a jittered centre. `stamp(x, y, r)` is
-   * called along each curve with global px coords and a half-width.
+   * River centrelines: each river tile's point is the average of the tile centres 3 steps
+   * up and down its main stem, so 4-connected staircases become smooth diagonals and bends.
+   */
+  private computeRiverPath() {
+    const w = this.world, N = w.width * w.height;
+    const up = new Int32Array(N).fill(-1); // main upstream river tile (largest class)
+    for (let i = 0; i < N; i++) {
+      const d = w.flow[i];
+      if (!w.river[i] || d < 0 || !w.river[d]) continue;
+      if (up[d] < 0 || w.river[i] > w.river[up[d]]) up[d] = i;
+    }
+    this.rpx = new Float32Array(N).fill(NaN);
+    this.rpy = new Float32Array(N).fill(NaN);
+    for (let i = 0; i < N; i++) {
+      if (!w.river[i]) continue;
+      let sx = 0, sy = 0, n = 0;
+      const add = (t: number) => { sx += (t % w.width) * TILE + 8; sy += ((t / w.width) | 0) * TILE + 8; n++; };
+      add(i);
+      for (let c = i, k = 0; k < 3; k++) { c = w.flow[c]; if (c < 0 || !w.river[c]) break; add(c); }
+      for (let c = i, k = 0; k < 3; k++) { c = up[c]; if (c < 0) break; add(c); }
+      const x = i % w.width, y = (i / w.width) | 0;
+      this.rpx[i] = sx / n + (hash2(x, y, 23) - 0.5) * 3;
+      this.rpy[i] = sy / n + (hash2(x, y, 24) - 0.5) * 3;
+    }
+  }
+
+  /**
+   * The line segments one river tile draws: from its centreline point to the next one
+   * downstream (widening), into the lake or sea at a mouth, and in from the shore at a
+   * lake outlet. `stamp(x, y, r)` is called along them with global px and a half-width.
    */
   private riverCurves(i: number, stamp: (x: number, y: number, r: number) => void) {
     const w = this.world;
-    const x = i % w.width, y = (i / w.width) | 0;
     const out = w.flow[i];
     if (out < 0) return;
-    const rOut = RIVER_W[w.river[i]];
-    const cxp = x * TILE + 8 + (hash2(x, y, 23) - 0.5) * 6;
-    const cyp = y * TILE + 8 + (hash2(x, y, 24) - 0.5) * 6;
-    let exit = this.edgePoint(i, out);
-    const curves: [number, number, number][] = []; // entry x, y, half-width
+    const x0 = this.rpx[i], y0 = this.rpy[i];
+    const r0 = RIVER_W[w.river[i]];
+    const seg = (ax: number, ay: number, ra: number, bx: number, by: number, rb: number) => {
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.7));
+      for (let s2 = 0; s2 <= steps; s2++) {
+        const t = s2 / steps;
+        stamp(ax + (bx - ax) * t, ay + (by - ay) * t, ra + (rb - ra) * t);
+      }
+    };
+    if (w.river[out]) seg(x0, y0, r0, this.rpx[out], this.rpy[out], RIVER_W[w.river[out]]);
+    else if (this.water[out]) { // mouth: run on into the lake/sea
+      const [ex, ey] = this.edgePoint(i, out);
+      const ox = (out % w.width) - (i % w.width), oy = ((out / w.width) | 0) - ((i / w.width) | 0);
+      seg(x0, y0, r0, ex + ox * 7, ey + oy * 7, r0 + 1.2);
+    }
+    // a source tapers in; a lake outlet starts at the shore
+    let fed = false;
     for (const n of [i - 1, i + 1, i - w.width, i + w.width]) {
       if (n < 0 || n >= w.biome.length || w.flow[n] !== i) continue;
-      if (Math.abs((n % w.width) - x) > 1) continue; // row wrap
-      if (w.river[n]) curves.push([...this.edgePoint(n, i), RIVER_W[w.river[n]]]);
-      else if (this.water[n]) curves.push([...this.edgePoint(n, i), rOut]); // lake outlet
+      if (Math.abs((n % w.width) - (i % w.width)) > 1) continue; // row wrap
+      if (w.river[n]) fed = true;
+      else if (this.water[n]) { const [ex, ey] = this.edgePoint(n, i); seg(ex, ey, r0, x0, y0, r0); fed = true; }
     }
-    if (!curves.length) curves.push([cxp, cyp, 0.8]); // source
-    if (this.water[out]) { // mouth: run on into the lake/sea a little
-      const ox = (out % w.width) - x, oy = ((out / w.width) | 0) - y;
-      const ex2 = exit[0] + ox * 7, ey2 = exit[1] + oy * 7;
-      for (let s = 0; s <= 8; s++) stamp(exit[0] + (ex2 - exit[0]) * s / 8, exit[1] + (ey2 - exit[1]) * s / 8, rOut + s * 0.15);
-      exit = [exit[0], exit[1]];
-    }
-    for (const [ex, ey, rIn] of curves) {
-      const steps = 20;
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps, u = 1 - t;
-        const px = u * u * ex + 2 * u * t * cxp + t * t * exit[0];
-        const py = u * u * ey + 2 * u * t * cyp + t * t * exit[1];
-        stamp(px, py, rIn + (rOut - rIn) * t);
-      }
-    }
+    if (!fed) stamp(x0, y0, 0.8);
   }
 
   /** Midpoint of the edge shared by tiles a and b, nudged along the edge by a hash. */
