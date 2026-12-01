@@ -520,7 +520,19 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       return;
     }
   }
-  // 1b. people
+  // 1b. people: most animals run from them; big predators back off from a group of three or more
+  if (humans && !fearsPeople(sp) && st !== State.Eat) {
+    let close = 0, sx = 0, sy = 0;
+    for (let h = 0; h < humans.n; h++) {
+      const d2 = (humans.x[h] - f.x[i]) ** 2 + (humans.y[h] - f.y[i]) ** 2;
+      if (d2 < 25) { close++; sx += humans.x[h]; sy += humans.y[h]; }
+    }
+    if (close >= 3) {
+      f.target[i] = -1; f.fearX[i] = sx / close; f.fearY[i] = sy / close;
+      setState(f, i, State.Flee); f.stateT[i] = 0;
+      return;
+    }
+  }
   if (humans && fearsPeople(sp)) {
     const sleepy = (sp.activity === 'day' && night) || (sp.activity === 'night' && !night);
     const r = sp.sight * 0.7 * (sleepy ? 0.55 : 1) * (st === State.Graze ? 0.75 : 1);

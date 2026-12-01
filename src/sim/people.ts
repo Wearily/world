@@ -80,6 +80,7 @@ export interface Society {
   hunterPref: Float32Array;
   partner: Int32Array; pregnant: Float32Array; mother: Int32Array;
   stalking: Uint8Array;
+  stuck: Uint16Array;
   logs: LogEntry[][];
   free: number[]; nextUid: number; rng: () => number;
   camps: Camp[]; camp: number;
@@ -87,6 +88,8 @@ export interface Society {
   move: { x: number; y: number; shelter: number; ember: boolean } | null;
   events: LogEntry[];
   births: number; deaths: number[]; discoveries: number;
+  /** food brought into the store / eaten from it / eaten straight while foraging (running totals) */
+  foodIn: number; foodEaten: number; foodField: number;
   /** people's positions for the animals (fauna.setHumans) */
   presence: { n: number; x: Float32Array; y: Float32Array; stalking: Uint8Array };
 }
@@ -118,14 +121,22 @@ let ecoRef: Ecology | null = null;
 let dayNow = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
 
+/** Is (bx, by) reachable from (ax, ay) along a straight walkable line? (No pathfinding yet.) */
+function reachable(w: WorldData, ax: number, ay: number, bx: number, by: number, mask: number): boolean {
+  const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.5);
+  for (let k = 1; k <= n; k++) if (!personWalkable(w, ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, mask)) return false;
+  return true;
+}
+
 /** Food the land around (x, y) offers people: berries, roots (shrub), and small game. */
 function siteFood(w: WorldData, eco: Ecology, x: number, y: number, r: () => number): number {
   let food = 0;
   for (let k = 0; k < 16; k++) {
     const a = r() * Math.PI * 2, d = 2 + r() * 10;
-    const i = tileOf(w, x + Math.cos(a) * d, y + Math.sin(a) * d);
-    if (i < 0 || isWater(w.biome[i])) continue;
-    food += eco.berries[i] * 3 + eco.shrub[i] * 0.8 + eco.grass[i] * 0.2;
+    const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+    const i = tileOf(w, px, py);
+    if (i < 0 || isWater(w.biome[i]) || !reachable(w, x, y, px, py, START_KNOWLEDGE)) continue;
+    food += eco.berries[i] * 3 + eco.shrub[i] * 0.8 + eco.grass[i] * 0.9;
   }
   return food / 16;
 }
@@ -158,9 +169,9 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     carryFood: new Float32Array(N), carryWood: new Float32Array(N),
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
-    stalking: new Uint8Array(N), logs: Array.from({ length: N }, () => []),
+    stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [],
-    births: 0, deaths: [0, 0, 0, 0, 0], discoveries: 0,
+    births: 0, deaths: [0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
   };
 
@@ -180,6 +191,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
   const ages = [52, 47, 34, 31, 29, 27, 24, 22, 20, 18, 9, 7, 4, 1];
   ages.forEach((years, k) => {
     const p = addPerson(s, bx + (rng() - 0.5) * 4, by + (rng() - 0.5) * 4, k % 2, years * YEAR + rng() * YEAR);
+    s.lifespan[p] = Math.max(s.lifespan[p], s.age[p] + (8 + rng() * 15) * YEAR);
     s.knows[p] = years >= 15 ? START_KNOWLEDGE : 0;
   });
   // pair up some adults; children belong to a mother
@@ -254,9 +266,12 @@ function planBeds(s: Society, w: WorldData, c: Camp) {
   }
 }
 
-const isDanger = (f: Fauna, j: number) => {
+/** A predator is a danger if it's hunting, or simply too close (a crocodile only right at the edge). */
+const isDanger = (f: Fauna, j: number, d2 = 0) => {
   const sp = SPECIES[f.species[j]];
-  return sp.prey.length > 0 && sp.mass >= 30 && f.state[j] !== AnimalState.Sleep;
+  if (sp.prey.length === 0 || sp.mass < 30 || f.state[j] === AnimalState.Sleep) return false;
+  if (sp.waterside) return d2 < 4;
+  return f.state[j] === AnimalState.Hunt || d2 < 9;
 };
 
 // ── the tick ────────────────────────────────────────────────────────────────
@@ -308,7 +323,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   const adult = s.age[i] > ADULT;
   const ti = tileOf(w, s.x[i], s.y[i]);
   const c = s.camps[s.camp];
-  let burn = (adult ? 0.3 : 0.18) * DAY;
+  // the same slow physiology as animals: days are short next to how far people walk
+  let burn = (adult ? 0.1 : 0.06) * DAY;
   if (s.moving[i] === 2) burn *= 2;
   if (s.pregnant[i] > 0) burn *= 1.2;
   // cold: how cold it is here vs. what protects you
@@ -324,7 +340,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   s.cold[i] = stress;
   burn *= 1 + stress;
   s.energy[i] -= burn;
-  s.thirst[i] += 0.55 * DAY;
+  s.thirst[i] += 0.22 * DAY;
   s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 2.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
   s.health[i] = clamp01(s.health[i] - stress * 0.5 * DAY + (s.energy[i] > 0.3 && stress < 0.05 ? 0.15 * DAY : 0));
   s.age[i] += DAY;
@@ -369,7 +385,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   // predators: a hungry big hunter may go for someone alone, away from the fire
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
     let threat = -1;
-    near(fauna, s.x[i], s.y[i], 1.2, (j) => { if (isDanger(fauna, j) && fauna.energy[j] < 0.5) { threat = j; return true; } });
+    near(fauna, s.x[i], s.y[i], 1.2, (j, d2) => { if (isDanger(fauna, j, d2) && fauna.energy[j] < 0.5) { threat = j; return true; } });
     if (threat >= 0) {
       let company = 0;
       for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && Math.abs(s.x[j] - s.x[i]) < 3 && Math.abs(s.y[j] - s.y[i]) < 3) company++;
@@ -407,14 +423,28 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
 
   // danger
   let danger = -1;
-  near(fauna, s.x[i], s.y[i], 7, (j) => { if (isDanger(fauna, j)) { danger = j; return true; } });
-  if (danger >= 0 && t !== Task.Flee && t !== Task.Hunt) {
+  near(fauna, s.x[i], s.y[i], 7, (j, d2) => { if (isDanger(fauna, j, d2)) { danger = j; return true; } });
+  // three or more together stand their ground (and the animal usually backs off)
+  let company = 0;
+  if (danger >= 0) for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
+  if (danger >= 0 && company < 2 && t !== Task.Flee && t !== Task.Hunt) {
     s.tx[i] = fauna.x[danger]; s.ty[i] = fauna.y[danger];
     set(s, i, Task.Flee, `A ${SPECIES[fauna.species[danger]].name.toLowerCase()} is close`);
     log(s, i, day, `Saw a ${SPECIES[fauna.species[danger]].name.toLowerCase()} and ran.`);
     return;
   }
   if (t === Task.Flee && s.taskT[i] < 4) return;
+
+  // real thirst can't wait for morning
+  if (s.thirst[i] > 0.8 && t !== Task.Drink) { set(s, i, Task.Drink, 'Very thirsty'); return; }
+  if (t === Task.Drink && s.thirst[i] > 0.05) return;
+
+  // eat from the store
+  if (s.energy[i] < 0.6 && c && c.food > 0.05) {
+    if (atCamp) { set(s, i, Task.Eat, 'Hungry'); return; }
+    if (s.energy[i] < 0.45 && t !== Task.Return) { set(s, i, Task.Return, 'Hungry, going back to eat'); return; }
+  }
+  if (t === Task.Eat && s.energy[i] < 0.95 && c && c.food > 0) return;
 
   // sleep
   if (night && s.fatigue[i] > 0.25) {
@@ -427,11 +457,6 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (s.thirst[i] > 0.6 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty'); return; }
   if (t === Task.Drink) return;
 
-  // eat from the store
-  if (s.energy[i] < 0.6 && c && c.food > 0.05) {
-    if (atCamp) { set(s, i, Task.Eat, 'Hungry'); return; }
-    if (s.energy[i] < 0.45 && t !== Task.Return) { set(s, i, Task.Return, 'Hungry, going back to eat'); return; }
-  }
   // committed tasks run until they finish
   if (s.task[i] !== Task.Idle && s.task[i] !== Task.Socialize && s.task[i] !== Task.Play && s.task[i] !== Task.Knap && s.task[i] !== Task.Eat && s.task[i] !== Task.Sleep) return;
 
@@ -451,7 +476,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (c.wood < 4 && busy(s, Task.Wood) < 3) options.push([Task.Wood, 0.55 + (4 - c.wood) * 0.08, 'Firewood is running low']);
   const unbuilt = c.structures.some((st) => st.progress < 1);
   if (unbuilt && busy(s, Task.Build) < 4) options.push([Task.Build, 0.7, 'The camp is still being made']);
-  const need = people * 0.3 * 2; // two days of food
+  const need = people * 0.1 * 4; // four days of food
   if (adult && c.food < need) {
     const urgency = 0.5 + 0.45 * (1 - c.food / need);
     const carcass = nearestCarcass(fauna, c.x, c.y, 30);
@@ -504,8 +529,8 @@ function pickSpot(s: Society, w: WorldData, eco: Ecology, i: number, task: numbe
     const a = r() * Math.PI * 2, d = 2 + r() * range;
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
     const ti = tileOf(w, x, y);
-    if (ti < 0 || isWater(w.biome[ti])) continue;
-    const v = task === Task.Wood ? eco.trees[ti] + eco.shrub[ti] * 0.5 : eco.berries[ti] * 3 + eco.shrub[ti] * 0.6;
+    if (ti < 0 || isWater(w.biome[ti]) || !reachable(w, c.x, c.y, x, y, s.knows[i])) continue;
+    const v = task === Task.Wood ? eco.trees[ti] + eco.shrub[ti] * 0.5 : eco.berries[ti] * 3 + eco.shrub[ti] * 0.8 + eco.grass[ti] * 0.9;
     const score = v - d * 0.01;
     if (score > best) { best = score; bx = x; by = y; }
   }
@@ -530,7 +555,7 @@ function pickFishSpot(s: Society, w: WorldData, eco: Ecology, i: number): boolea
     for (const ft of [ti, ti - 1, ti + 1, ti - w.width, ti + w.width]) {
       if (eco.capF[ft] <= 0) continue;
       const fz = isFrozen(w, ft, seasonNow);
-      if (!personWalkable(w, x + 0.5, y + 0.5) && !frozen) continue;
+      if ((!personWalkable(w, x + 0.5, y + 0.5) && !frozen) || !reachable(w, c.x, c.y, x + 0.5, y + 0.5, s.knows[i])) continue;
       const v = eco.fish[ft] * (fz ? 0.6 : 1) - d * 0.004;
       if (v > best) { best = v; bt = ft; bx = x + 0.5; by = y + 0.5; }
     }
@@ -560,12 +585,21 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
     const a = base + off, nx = s.x[i] + Math.cos(a) * stp, ny = s.y[i] + Math.sin(a) * stp;
     if (!personWalkable(w, nx, ny, s.knows[i])) continue;
     s.x[i] = nx; s.y[i] = ny;
+    s.stuck[i] = 0;
     const cx = Math.cos(a), cy = Math.sin(a);
     s.dir[i] = Math.abs(cx) > Math.abs(cy) ? (cx > 0 ? 2 : 3) : cy > 0 ? 0 : 1;
     s.moving[i] = speed > WALK * 1.6 ? 2 : 1;
     return d - stp;
   }
+  // boxed in (cliff, deep river, shore): after a couple of seconds, give up and go back
   s.moving[i] = 0;
+  s.stuck[i]++;
+  if (s.stuck[i] > 20) {
+    s.stuck[i] = 0;
+    const c = s.camps[s.camp];
+    if (s.task[i] === Task.Return || s.task[i] === Task.Travel || !c) { s.x[i] = Math.round(s.x[i]) + 0.5; s.y[i] = Math.round(s.y[i]) + 0.5; }
+    s.task[i] = s.task[i] === Task.Return ? Task.Idle : Task.Return;
+  }
   return 0;
 }
 
@@ -580,13 +614,16 @@ function campSpot(s: Society, i: number): [number, number] {
 
 function deposit(s: Society, i: number, day: number) {
   const c = s.camps[s.camp];
-  if (s.carryFood[i] > 0) { c.food += s.carryFood[i]; log(s, i, day, `Brought food back to camp.`); s.carryFood[i] = 0; }
+  if (s.carryFood[i] > 0) { s.foodIn += s.carryFood[i]; c.food += s.carryFood[i]; log(s, i, day, `Brought food back to camp.`); s.carryFood[i] = 0; }
   if (s.carryWood[i] > 0) { c.wood += s.carryWood[i]; s.carryWood[i] = 0; }
 }
 
 function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, day: number, night: boolean) {
   const c = s.camps[s.camp];
   const ti = tileOf(w, s.x[i], s.y[i]);
+  // anything carried goes into the camp store as soon as you're back in camp
+  if (c && (s.carryFood[i] > 0 || s.carryWood[i] > 0) && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 3 &&
+      s.task[i] !== Task.Gather && s.task[i] !== Task.Wood && s.task[i] !== Task.Fish && s.task[i] !== Task.Hunt) deposit(s, i, day);
   const loaded = s.carryFood[i] + s.carryWood[i] > 0.5;
   const walk = loaded ? CARRY_WALK : WALK;
   s.moving[i] = 0;
@@ -610,7 +647,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     case Task.Eat: {
       if (!c || c.food <= 0) { set(s, i, Task.Idle, ''); break; }
       const take = Math.min(c.food, 0.02, 1 - s.energy[i]);
-      c.food -= take; s.energy[i] += take;
+      c.food -= take; s.energy[i] += take; s.foodEaten += take;
       if (s.energy[i] > 0.95 || c.food <= 0) set(s, i, Task.Idle, 'Fed');
       break;
     }
@@ -625,13 +662,14 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       break;
     }
     case Task.Gather: {
-      if (s.carryFood[i] >= 1.2 || s.taskT[i] > 45) { s.task[i] = Task.Return; break; }
+      if (s.carryFood[i] >= 1.6 || s.taskT[i] > 60) { s.task[i] = Task.Return; break; }
       if (step(s, w, i, s.tx[i], s.ty[i], walk) > 0.3 || ti < 0) break;
       // berries if there are any, otherwise dig roots and tubers (from the shrub layer)
       let got = 0;
-      if (eco.berries[ti] > 0.03) got = graze(eco, ti, 'berries', 0.01) * 1.4;
-      else got = graze(eco, ti, 'shrub', 0.003) * 0.9 + graze(eco, ti, 'grass', 0.002) * 0.3;
-      if (s.energy[i] < 0.5) s.energy[i] += got; else s.carryFood[i] += got;
+      // a forager's working day should feed more than themselves (children, elders, lean days)
+      if (eco.berries[ti] > 0.03) got = graze(eco, ti, 'berries', 0.015) * 3;
+      else got = graze(eco, ti, 'shrub', 0.005) * 2.8 + graze(eco, ti, 'grass', 0.009) * 1.8; // roots, tubers, seeds
+      if (s.energy[i] < 0.5) { s.energy[i] += got; s.foodField += got; } else s.carryFood[i] += got;
       if (got < 0.0005) pickSpot(s, w, eco, i, Task.Gather);
       break;
     }
@@ -743,7 +781,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (k < 0 || fauna.meat[k] <= 0 || s.taskT[i] > 50) { s.task[i] = Task.Return; break; }
       if (step(s, w, i, fauna.cx[k], fauna.cy[k], WALK * 1.2) > 0.6) break;
       let guarded = false;
-      near(fauna, fauna.cx[k], fauna.cy[k], 5, (j) => { if (isDanger(fauna, j)) { guarded = true; return true; } });
+      near(fauna, fauna.cx[k], fauna.cy[k], 5, (j, d2) => { if (isDanger(fauna, j, d2 / 4)) { guarded = true; return true; } });
       if (guarded) { log(s, i, day, 'A predator was guarding the carcass.'); s.task[i] = Task.Return; break; }
       const kg = Math.min(fauna.meat[k], 20);
       fauna.meat[k] -= kg;
@@ -839,17 +877,17 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   let best = current, bx = 0, by = 0, bsh = 0;
   const consider = (x: number, y: number, sh: number) => {
     const d = Math.hypot(x - c.x, y - c.y);
-    if (d < 8 || d > 60) return;
+    if (d < 8 || d > 32) return;
     const sc = siteScore(s, w, eco, fauna, x, y, sh, cold) - d * 0.006;
     if (sc > best) { best = sc; bx = x; by = y; bsh = sh; }
   };
   for (let k = 0; k < 60; k++) {
-    const a = r() * Math.PI * 2, d = 8 + r() * 52;
+    const a = r() * Math.PI * 2, d = 8 + r() * 24;
     consider(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 0);
   }
   // known shelters nearby
-  for (let y = Math.max(0, Math.floor(c.y) - 60); y < Math.min(w.height, Math.floor(c.y) + 60); y += 1) {
-    for (let x = Math.max(0, Math.floor(c.x) - 60); x < Math.min(w.width, Math.floor(c.x) + 60); x += 1) {
+  for (let y = Math.max(0, Math.floor(c.y) - 32); y < Math.min(w.height, Math.floor(c.y) + 32); y += 1) {
+    for (let x = Math.max(0, Math.floor(c.x) - 32); x < Math.min(w.width, Math.floor(c.x) + 32); x += 1) {
       const sh = w.shelter[y * w.width + x];
       if (sh) consider(x + 0.5, y + 0.5, sh);
     }
