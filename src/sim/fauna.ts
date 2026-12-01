@@ -84,6 +84,8 @@ export interface Fauna {
   hunts: Int32Array;
   /** animals that arrived by recolonise() */
   migrants: number;
+  /** balancing counters per species: energy eaten from carcasses, energy burned, meat rotted (kg) */
+  ateMeat: Float64Array; burned: Float64Array; rotted: Float64Array;
   /** recolonise() on/off (balance runs switch it off to see the real dynamics) */
   migrantsOn: boolean;
   // carcasses: meat (kg) left where an animal died; rots over a few days
@@ -152,7 +154,7 @@ export function createFauna(world: WorldData): Fauna {
     waterDist: new Uint16Array(0), waterNext: new Int32Array(0),
     gw, gh, cellStart: new Int32Array(gw * gh + 1), cellItems: new Int32Array(MAX_ANIMALS),
     herdX: new Float32Array(MAX_ANIMALS), herdY: new Float32Array(MAX_ANIMALS), herdN: new Uint16Array(MAX_ANIMALS), nextHerd: 0,
-    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true,
+    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(1),
     cx: new Float32Array(MAX_CARCASSES), cy: new Float32Array(MAX_CARCASSES), meat: new Float32Array(MAX_CARCASSES),
     cAge: new Float32Array(MAX_CARCASSES), cMass: new Float32Array(MAX_CARCASSES), cN: 0, cFree: [],
   };
@@ -303,12 +305,13 @@ function addCarcass(f: Fauna, x: number, y: number, meat: number): number {
   return c;
 }
 
-/** Rot: carcasses lose 20% a day and are gone after 6 days. */
+/** Rot: carcasses lose 10% a day and are gone after 6 days. */
 function stepCarcasses(f: Fauna) {
   for (let c = 0; c < f.cN; c++) {
     if (f.meat[c] <= 0) continue;
     f.cAge[c] += DAY;
-    f.meat[c] -= f.meat[c] * 0.2 * DAY;
+    f.rotted[0] += f.meat[c] * 0.1 * DAY;
+    f.meat[c] -= f.meat[c] * 0.1 * DAY;
     if (f.cAge[c] > 6 || f.meat[c] < 0.3) { f.meat[c] = 0; f.cFree.push(c); }
   }
 }
@@ -332,6 +335,15 @@ function eatCarcass(f: Fauna, i: number, c: number): boolean {
   const bite = Math.min(f.meat[c], meal / 30); // ~3 s to eat a full meal
   f.meat[c] -= bite;
   f.energy[i] = Math.min(1, f.energy[i] + bite / meal);
+  f.ateMeat[f.species[i]] += bite / meal;
+  // parents provision their young (same family) wherever they wait nearby
+  if (sp.prey.length && f.herd[i] >= 0 && f.age[i] > sp.maturity) {
+    near(f, f.x[i], f.y[i], 20, (k) => {
+      if (k !== i && f.herd[k] === f.herd[i] && f.age[k] < sp.maturity && f.energy[k] < 0.9) {
+        f.energy[k] = Math.min(1, f.energy[k] + (bite / meal) * 0.6);
+      }
+    });
+  }
   return f.energy[i] < 0.99 && f.meat[c] > 0;
 }
 
@@ -452,6 +464,7 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
     if (t < 0.22 && !hibernating) burn *= 1 + (0.22 - t) * 2.5 * (1 - sp.hardy);
     if (f.age[i] < sp.maturity) burn *= 0.8; // young need less
     f.energy[i] -= burn;
+    f.burned[s] += burn;
     if (!hibernating) {
       // grazers and browsers get much of their water from fresh plants
       const forage = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) > 0 && ti >= 0 ? eco.soil[ti] * 0.75 : 0;
@@ -567,7 +580,8 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   // 4. food: hunt
   const hunter = f.preyMask[s] !== 0;
   const carrion = hunter || sp.scavenges;
-  if (carrion && f.energy[i] < 0.7) {
+  // a known carcass is worth going back to before getting really hungry
+  if (carrion && f.energy[i] < (hunter ? 0.85 : 0.7)) {
     const c = nearestCarcass(f, f.x[i], f.y[i], hunter ? 25 : 12);
     if (c >= 0) {
       f.target[i] = c;
@@ -620,6 +634,8 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       return rivals > 1;
     });
     crowded = rivals > 1;
+    // in a pack or pride only the leading pair breeds: a full pack stops growing
+    if (!crowded && sp.group > 1 && f.herd[i] >= 0 && f.herdN[f.herd[i]] > sp.group * 1.3) crowded = true;
   }
   if (!crowded && ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
     let mate = -1, md = Infinity;
@@ -829,7 +845,7 @@ function attack(f: Fauna, i: number, j: number) {
     // the hunter feeds on the carcass; its pack joins
     f.target[i] = c;
     setState(f, i, State.Eat);
-    if (f.herd[i] >= 0) near(f, f.x[i], f.y[i], 8, (k) => {
+    if (f.herd[i] >= 0) near(f, f.x[i], f.y[i], 20, (k) => {
       if (k !== i && f.herd[k] === f.herd[i] && f.energy[k] < 0.9) { f.target[k] = c; setState(f, k, State.Eat); }
     });
   } else {

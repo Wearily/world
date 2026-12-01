@@ -45,6 +45,7 @@ console.log('births / deaths (starved, thirst, age, eaten):');
 for (const s of fauna.cast) {
   const d = [0, 1, 2, 3].map((c) => fauna.deaths[s * 4 + c]);
   const h = [0, 1, 2, 3].map((c) => fauna.hunts[s * 4 + c]);
-  console.log(`  ${SPECIES[s].key.padEnd(12)} born ${String(fauna.births[s]).padStart(5)}  died ${d.map((v) => String(v).padStart(5)).join(' ')}` + (h[0] ? `   hunts ${h[0]} attacks ${h[1]} kills ${h[2]} gave up ${h[3]}` : ''));
+  const eat = fauna.ateMeat[s] > 0 ? `  meat-energy ${fauna.ateMeat[s].toFixed(0)} / burned ${fauna.burned[s].toFixed(0)}` : '';
+  console.log(`  ${SPECIES[s].key.padEnd(12)}${eat} born ${String(fauna.births[s]).padStart(5)}  died ${d.map((v) => String(v).padStart(5)).join(' ')}` + (h[0] ? `   hunts ${h[0]} attacks ${h[1]} kills ${h[2]} gave up ${h[3]}` : ''));
 }
 void Cause;
