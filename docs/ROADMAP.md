@@ -155,6 +155,7 @@ Animals already have fear, herds, hunger and breeding (`fauna.ts`), so people pl
 - Relationship graph (opinion values) and a values vector per person → factions (clustering) → leaders (an influence score). One founding group only: factions, conflict, cooperation, leadership and political systems grow inside it; splits found new settlements (`SETTLEMENTS.md` §5–6).
 - Knowledge system: discoveries earned by doing things; knowledge held by individuals, taught, lost on death, documented (oral → symbols → writing).
 - Domestication: taming → penning → husbandry → domestic breeds (see "Humans and animals" under Phase 3).
+- Belief and religion: animism → shamans and ancestors → seasonal/fertility religion → organized religion, born from each island's places, animals and events (`SETTLEMENTS.md` §8).
 - Era progression Band → Camp → Hamlet → Village → Town as knowledge accumulates (`SETTLEMENTS.md`); can regress when knowledge is lost.
 
 ## Phase 5: LLM decisions

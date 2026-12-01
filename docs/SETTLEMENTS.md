@@ -198,7 +198,32 @@ Defences are not a stage every settlement reaches. A settlement builds them when
 
 **Variation:** materials decide the look (thorn, wattle, timber, earth, dry stone, mortared stone); tradition and leaders decide the shape (ring, rectangle, following the contour, multiple rings). Old forts become ruins after peace, and later generations reuse them.
 
-## 8. Data model (sim side, pure TS)
+## 8. Belief and religion
+
+Belief is how people explain the world they live in, and it grows out of the same things as everything else: their surroundings, what happens to them, what they know, and their politics. Each island's people end up with their own faith because their land and history differ.
+
+**Where beliefs come from (generated from experience, not picked from a list):**
+- **The land:** the striking features they live with become spirits or sacred places: the great lake, a lone peak, the cave they wintered in, a hot spring, a reef, an old grove, the river that floods.
+- **Animals:** the animals that matter to them become totems and guardians: the deer that feeds them, the bear that kills them, the wolves they compete with, the salmon run. Which animals depends on the island's cast (`fauna.ts`).
+- **Events:** a flood, drought, plague, eclipse-like event, a terrible winter or a great hunt is remembered and explained ("the river spirit was angry"), which creates rites to appease or thank it.
+- **Death:** ancestors and the dead; burial customs; graves and cairns become sacred.
+
+**Stages, aligned with knowledge and society (not fixed; a people can mix or regress):**
+1. **Animism (Band):** spirits in places, animals, weather, fire. No specialists; anyone may hold a belief. Practices: offerings, respect rituals after a kill, taboos, cave paintings, burial with goods.
+2. **Shamanism and ancestor cults (Camp / Hamlet):** a shaman or elder mediates with spirits; healing, trance, divination; seasonal rites; sacred sites (painted caves, springs, groves).
+3. **Fertility and seasonal religion (Village):** with farming and herding: earth and sky, rain, harvest, the calendar (built on observing the sun and stars, which is a knowledge chain); standing stones, shrines, feasts.
+4. **Organized religion (Town):** priesthood, temples, a pantheon or one high god, written myths (with writing), law and morality tied to religion, pilgrimage, tithes.
+
+**What belief does in the sim:**
+- **Behaviour:** taboos (never hunt the bear, never fish the sacred lake) protect species and places, a visible effect on the ecology. Rites and feasts take time and food. Holy days are rest days. Burials take effort and create sites.
+- **Response to disaster:** in a drought, people make offerings, move to a holy place, blame someone, or turn to a new belief or leader.
+- **Knowledge:** beliefs spread like knowledge (taught at the fire, by shamans and priests) and can be lost; myths carry real knowledge (where the floods come, which plants heal).
+- **Politics:** shamans and priests are a source of power beside chiefs: alliances, rivalries ("a rival power to the hall"), legitimacy for rulers. Factions can split over belief (schisms, heresies, reform movements); a daughter settlement's tradition and faith drift apart.
+- **Building:** sacred sites, burial mounds, standing stones, shrines, temples, made from local materials like everything else.
+
+**Data model:** `Belief` {subject (place / species / phenomenon / ancestor / deity), attitude (revere, fear, appease, thank), origin event, practices (offering, rite, taboo, festival), strength}, held per person with a share per settlement; `SacredSite` {tile, subject, built structures}; a settlement's `Faith` is the cluster of its people's beliefs, with roles (shaman, priest) and institutions as it organises.
+
+## 9. Data model (sim side, pure TS)
 
 - `Settlement`: id, type, tradition, threat memory, defences, founding faction, leader/polity, relations to other settlements, member list, building list, stockpiles by resource, zones (plaza, fields, midden, graves, pens), claimed tiles, local memory (good spots, dangers), knowledge it holds.
 - `Building` instance: function type, part recipe and appearance seed, tile footprint, construction stage (0–3, already drawn) and condition, slots, inventory, owner/family, built-on day.
@@ -220,7 +245,7 @@ Defences are not a stage every settlement reaches. A settlement builds them when
 - A camp abandoned for N years decays.
 - A settlement on a floodplain floods.
 
-## 9. Milestones (each playable and screenshot-able)
+## 10. Milestones (each playable and screenshot-able)
 
 1. **Band:** about 15 people with needs; gathering, scavenging and hunting in the existing animal sim; sleep at a fire or in a rock shelter (worldgen adds caves and overhangs). Seasonal moves; camps leave traces. Fire as a carried ember.
 2. **Materials and the building grammar:** a materials layer, the parts-based building generator, windbreaks, lean-tos and tents in 3–4 regional styles, with a debug page like `?buildings`.
@@ -230,6 +255,7 @@ Defences are not a stage every settlement reaches. A settlement builds them when
 6. **Villages to towns:** specialist chains, repairs and decay, fire and flood events.
 7. **Between settlements (sometimes):** relations, raids or alliances, trade routes, roads worn in by traffic.
 8. **Defences:** threat memory, thorn rings to palisades to stone walls and forts, defensible siting, gates and garrisons.
+9. **Belief:** beliefs born from places, animals and events; taboos and rites; shamans; sacred sites; later priesthoods, temples and schisms.
 
 ## Questions for Adrian
 
