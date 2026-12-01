@@ -189,7 +189,8 @@ export const SPECIES: Species[] = [
   },
   // ── predators ─────────────────────────────────────────────────────────────
   {
-    key: 'fox', name: 'Red fox', diet: 'carnivore', eats: { berries: 0.6 }, prey: ['rabbit', 'hare', 'marmot'],
+    // grass: mousing voles in the sward (rodents aren't simulated as animals)
+    key: 'fox', name: 'Red fox', diet: 'carnivore', eats: { berries: 0.6, grass: 0.3 }, prey: ['rabbit', 'hare', 'marmot'],
     habitat: { [B.Grassland]: 0.7, [B.Woodland]: 0.9, [B.Forest]: 0.6, [B.Shrubland]: 0.7, [B.Heath]: 0.7, [B.Steppe]: 0.6, [B.Tundra]: 0.5, [B.Taiga]: 0.5, [B.Dunes]: 0.3 },
     temp: [0.05, 0.75], mass: 6, walk: 0.9, run: 5.8, stamina: 7, sight: 10, group: 1,
     litter: [3, 5], gestation: 5, breed: [0, 0.25], maturity: 25, lifespan: 300,

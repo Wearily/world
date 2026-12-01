@@ -616,7 +616,7 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   }
   // 4b. food: plants
   const eatsPlants = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) + (sp.eats.berries ?? 0) > 0;
-  if (eatsPlants && f.energy[i] < (sp.diet === 'carnivore' ? 0.45 : 0.85)) {
+  if (eatsPlants && f.energy[i] < (sp.diet === 'carnivore' ? (sp.eats.grass ? 0.7 : 0.45) : 0.85)) {
     if (st === State.Graze && plantFood(f, eco, sp, ti) > 0.08) return;
     if (plantFood(f, eco, sp, ti) > 0.15) { setState(f, i, State.Graze); return; }
     if (st === State.Seek && f.stateT[i] < 6) return;
@@ -656,13 +656,21 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   if (!crowded && ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
     let mate = -1, md = Infinity;
     const fits = (j: number, d2: number) => { if (f.species[j] === s && f.sex[j] !== f.sex[i] && ready(j) && d2 < md) { md = d2; mate = j; } };
-    if (sp.group > 1) near(f, f.x[i], f.y[i], 8, fits);
+    const lone = sp.group > 1 && (f.herd[i] < 0 || f.herdN[f.herd[i]] < 2);
+    if (sp.group > 1 && !lone) near(f, f.x[i], f.y[i], 8, fits);
     else {
-      // solitary and thinly spread: find the nearest ready partner anywhere (there are few)
+      // solitary (or a lone disperser of a pack species) and thinly spread: find the nearest
+      // ready partner anywhere (there are few)
       for (let j = 0; j < f.n; j++) if (f.alive[j] && j !== i) fits(j, (f.x[j] - f.x[i]) ** 2 + (f.y[j] - f.y[i]) ** 2);
     }
     if (mate >= 0 && md < 9) {
       const female = f.sex[i] === 0 ? i : mate;
+      // a lone wolf that finds a mate founds a pack with it
+      if (sp.group > 1 && f.herd[i] !== f.herd[mate]) {
+        if (lone) f.herd[i] = f.herd[mate] >= 0 ? f.herd[mate] : f.herd[i];
+        else if (f.herd[mate] < 0 || f.herdN[f.herd[mate]] < 2) f.herd[mate] = f.herd[i];
+        if (f.herd[i] < 0 && f.nextHerd < MAX_ANIMALS) f.herd[i] = f.herd[mate] = f.nextHerd++;
+      }
       if (f.pregnant[female] === 0 && rng() < 0.3) f.pregnant[female] = sp.gestation * (0.9 + rng() * 0.2);
     } else if (mate >= 0 && !(st === State.Wander && f.stateT[i] < 6)) {
       f.tx[i] = (f.x[i] + f.x[mate]) / 2; f.ty[i] = (f.y[i] + f.y[mate]) / 2; // meet halfway
