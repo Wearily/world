@@ -640,6 +640,19 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
     // in a pack or pride only the leading pair breeds: a full pack stops growing
     if (!crowded && sp.group > 1 && f.herd[i] >= 0 && f.herdN[f.herd[i]] > sp.group * 1.3) crowded = true;
   }
+  // dispersal: a young adult hunter born into a full range leaves to find its own
+  // (a young wolf leaves the pack and may found a new one elsewhere)
+  if (crowded && f.age[i] < sp.maturity * 2 && !(st === State.Wander && f.stateT[i] < 25)) {
+    for (let k = 0; k < 6; k++) {
+      const a = rng() * Math.PI * 2, r = 30 + rng() * 30;
+      const x = f.x[i] + Math.cos(a) * r, y = f.y[i] + Math.sin(a) * r;
+      if (!walkable(sp, world, x, y) || habitat(sp, world, tileOf(world, x, y)) < 0.3) continue;
+      if (sp.group > 1 ? f.nextHerd < MAX_ANIMALS : f.herd[i] >= 0) f.herd[i] = sp.group > 1 ? f.nextHerd++ : -1;
+      f.tx[i] = x; f.ty[i] = y;
+      setState(f, i, State.Wander);
+      return;
+    }
+  }
   if (!crowded && ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
     let mate = -1, md = Infinity;
     const fits = (j: number, d2: number) => { if (f.species[j] === s && f.sex[j] !== f.sex[i] && ready(j) && d2 < md) { md = d2; mate = j; } };
