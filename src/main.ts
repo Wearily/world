@@ -65,6 +65,7 @@ async function start() {
   let atmosphere: Atmosphere | null = null;
   let heatmap: Heatmap | null = null;
   let animals: AnimalLayer | null = null;
+  let town: SettlementDemo | null = null;
   let speed = 1;
 
   app.ticker.add((t) => {
@@ -111,7 +112,7 @@ async function start() {
       entities.addChild(animals.view);
       if (showHumans) {
         const camp = findCampSite(world);
-        const town = new SettlementDemo(world, terrain, entities, camp);
+        town = new SettlementDemo(world, terrain, entities, camp);
         tribe = new TribeDemo(world, entities, camp);
         town.setEra(DEMO_ERA);
         tribe.blocked = town.blocked;
@@ -126,12 +127,13 @@ async function start() {
       if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
     } else if (msg.type === 'nature') {
       terrain?.setNature(msg.nature);
+      town?.setSnow(msg.nature.snow);
       heatmap?.setNature(msg.nature);
     }
   };
 
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
-  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; } };
+  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; }, get tribe() { return tribe; } };
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {

@@ -56,6 +56,7 @@ const LAYOUTS: Record<Era, Order[]> = {
 export class SettlementDemo {
   readonly blocked: Uint8Array;
   private sprites: Sprite[] = [];
+  private placed: { s: Sprite; id: string; stage: ConstructionStage; tiles: number[]; snow: 0 | 1 | 2 }[] = [];
 
   constructor(
     private world: WorldData,
@@ -69,6 +70,7 @@ export class SettlementDemo {
   setEra(era: Era) {
     this.sprites.forEach((s) => s.destroy());
     this.sprites = [];
+    this.placed = [];
     const { width, height } = this.world;
     const occupied = new Uint8Array(width * height);
     const cleared = new Uint8Array(width * height);
@@ -113,9 +115,25 @@ export class SettlementDemo {
         s.zIndex = o.id === 'farm_plot' ? -1e6 : (ty + fh) * TILE - 1;
         this.layer.addChild(s);
         this.sprites.push(s);
+        const tiles: number[] = [];
+        for (let y = ty; y < ty + fh; y++) for (let x = tx; x < tx + fw; x++) tiles.push(y * width + x);
+        this.placed.push({ s, id: o.id, stage, tiles, snow: 0 });
       }
     }
     this.terrain.setCleared(cleared);
+  }
+
+  /** Snow on roofs and fields follows the ecology's snow field (0..255 per tile). */
+  setSnow(snow: Uint8Array) {
+    for (const b of this.placed) {
+      let sum = 0;
+      for (const i of b.tiles) sum += snow[i];
+      const v = sum / b.tiles.length / 255;
+      const level: 0 | 1 | 2 = v > 0.35 ? 2 : v > 0.08 ? 1 : 0;
+      if (level === b.snow) continue;
+      b.snow = level;
+      b.s.texture = buildingTexture(b.id, b.stage, level);
+    }
   }
 
   private fits(tx: number, ty: number, fw: number, fh: number, occupied: Uint8Array) {

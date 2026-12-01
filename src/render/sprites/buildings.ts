@@ -10,6 +10,7 @@ import { BUILDING_BY_ID, type ConstructionStage } from '../../sim/buildingTypes'
 import { hash2 } from '../../sim/rng';
 import { TILE } from '../constants';
 import { COL, MAT, Painter, hex, mul, type Fill, type Material } from './painter';
+import type { RGBA } from './pixelArt';
 
 interface Geo { W: number; H: number; rise: number; fw: number; fh: number }
 interface Art {
@@ -518,7 +519,8 @@ function stakes(p: Painter, g: Geo) {
   }
 }
 
-function construct(id: string, stage: ConstructionStage): Painter {
+/** The drawing for a stage, and the row where its roof ends (walls start). */
+function construct(id: string, stage: ConstructionStage): [Painter, number] {
   const type = BUILDING_BY_ID[id];
   const art = ART[id];
   const g: Geo = { fw: type.footprint.w, fh: type.footprint.h, W: type.footprint.w * TILE, H: type.footprint.h * TILE + (art?.rise ?? 0), rise: art?.rise ?? 0 };
@@ -526,7 +528,7 @@ function construct(id: string, stage: ConstructionStage): Painter {
 
   if (id === 'farm_plot') {
     drawFarm(p, g, stage);
-    return p;
+    return [p, g.H];
   }
 
   const full = new Painter(g.W, g.H);
@@ -534,7 +536,7 @@ function construct(id: string, stage: ConstructionStage): Painter {
   if (stage === 3) {
     p.data.set(full.data);
     p.outline(COL.outline);
-    return p;
+    return [p, wallTop];
   }
 
   // Dirt pad for the site
@@ -543,7 +545,7 @@ function construct(id: string, stage: ConstructionStage): Painter {
 
   if (stage === 0) {
     stakes(p, g);
-    return p;
+    return [p, 0];
   }
 
   if (stage === 1) {
@@ -554,7 +556,7 @@ function construct(id: string, stage: ConstructionStage): Painter {
     for (const x of [2, 3, g.W - 4, g.W - 3]) p.vline(x, postTop, g.H - 3, x % 2 ? COL.wood : COL.woodDark);
     materialPile(p, g, type.era);
     p.outline(COL.outline);
-    return p;
+    return [p, wallTop];
   }
 
   // stage 2: walls up, roof is only bare rafters following the roof's silhouette
@@ -571,19 +573,60 @@ function construct(id: string, stage: ConstructionStage): Painter {
   }
   materialPile(p, g, type.era);
   p.outline(COL.outline);
-  return p;
+  return [p, wallTop];
 }
 
 // ── Public API ───────────────────────────────────────────────────────────
 
 const cache = new Map<string, Texture>();
 
-/** Texture for a building at a construction stage (0 planned … 3 complete). Cached. */
-export function buildingTexture(id: string, stage: ConstructionStage = 3): Texture {
-  const key = `${id}:${stage}`;
+/**
+ * Lay snow on a finished drawing. In this 3/4 view nearly all of a roof faces the sky, so
+ * snow covers the roof area (everything above `roofEnd`): heavy = almost all of it, light =
+ * the upper part plus patches. Every other up-facing ledge (sills, posts, piles) gets a
+ * cap. Lit from the top-left: the right side takes the bluish shadow tone. Fields (no roof)
+ * are snowed over evenly.
+ */
+function snowify(p: Painter, roofEnd: number, level: 1 | 2, flat: boolean) {
+  const snow: RGBA = [238, 243, 247, 1], shade: RGBA = [196, 210, 224, 1];
+  const o = COL.outline;
+  const isOutline = (c: RGBA) => c[0] === o[0] && c[1] === o[1] && c[2] === o[2];
+  const W = p.w, H = p.h;
+  const src = new Painter(W, H);
+  src.data.set(p.data);
+  for (let x = 0; x < W; x++) {
+    let top = -1; // first opaque row in this column
+    for (let y = 0; y < H; y++) {
+      if (src.alpha(x, y) < 0.5) continue;
+      if (top < 0) top = y;
+      const c = src.get(x, y);
+      if (isOutline(c)) continue;
+      const h = hash2(x, y, 150);
+      let covered: boolean;
+      if (flat) covered = h < (level === 2 ? 0.85 : 0.45);
+      else if (y < roofEnd) {
+        const depth = (y - top) / Math.max(1, roofEnd - top); // 0 at the ridge … 1 at the eaves
+        covered = level === 2 ? h < 0.97 - depth * 0.2 : h < (depth < 0.5 ? 0.9 : 0.35);
+      } else {
+        const open = src.alpha(x, y - 1) < 0.5 || isOutline(src.get(x, y - 1));
+        covered = open && h < (level === 2 ? 0.9 : 0.6);
+      }
+      if (covered) p.set(x, y, x > W * 0.62 && h < 0.6 ? shade : snow);
+    }
+  }
+}
+
+/**
+ * Texture for a building at a construction stage (0 planned … 3 complete), optionally
+ * snowed on (snow 1 = light, 2 = heavy). Cached.
+ */
+export function buildingTexture(id: string, stage: ConstructionStage = 3, snow: 0 | 1 | 2 = 0): Texture {
+  const key = `${id}:${stage}:${snow}`;
   let t = cache.get(key);
   if (!t) {
-    t = construct(id, stage).toTexture();
+    const [p, roofEnd] = construct(id, stage);
+    if (snow) snowify(p, roofEnd, snow, id === 'farm_plot');
+    t = p.toTexture();
     cache.set(key, t);
   }
   return t;

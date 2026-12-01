@@ -458,14 +458,36 @@ export class TerrainRenderer {
   }
 
   /** Season and ecology on the ground: snow cover, dormant/dry browning, grazed bare patches. */
-  private natureGround(col: RGB, b: Biome, gx: number, gy: number): RGB {
+  /** Patchy snow cover over a ground colour; `factor` < 1 for trampled ground. */
+  private snowOver(col: RGB, gx: number, gy: number, factor = 1): RGB {
     const n = this.nature;
-    if (!n || b === Biome.Snow) return col;
-    const snow = this.natAt(n.snow, gx, gy);
+    if (!n) return col;
+    const snow = this.natAt(n.snow, gx, gy) * factor;
     if (snow > 0.03) {
       const v = vnoise(gx, gy, 11, 120) * 0.6 + vnoise(gx, gy, 4, 124) * 0.28 + hash2(gx, gy, 121) * 0.12;
       if (v < snow * 1.7) return hash2(gx >> 1, gy >> 1, 122) < 0.12 ? COLORS.snowShadow : SNOW_COL;
     }
+    return col;
+  }
+
+  /** How "cleared" a pixel is (settlement ground), interpolated with a ragged edge; > 0.5 = cleared. */
+  private clearedAt(gx: number, gy: number): number {
+    const { width, height } = this.world;
+    const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const C = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : this.cleared[y * width + x]);
+    const a = C(x0, y0), b = C(x0 + 1, y0), c = C(x0, y0 + 1), d = C(x0 + 1, y0 + 1);
+    if (a === b && b === c && c === d) return a;
+    const tx = fx - x0, ty = fy - y0;
+    const v = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    return v + (vnoise(gx, gy, 6, 140) - 0.5) * 0.5 + (hash2(gx, gy, 141) - 0.5) * 0.12;
+  }
+
+  private natureGround(col: RGB, b: Biome, gx: number, gy: number): RGB {
+    const n = this.nature;
+    if (!n || b === Biome.Snow) return col;
+    const snowy = this.snowOver(col, gx, gy);
+    if (snowy !== col) return snowy;
     const grassy = GRASSY[b] ?? 0;
     if (grassy > 0) {
       const dorm = (1 - this.natAt(n.vigor, gx, gy)) * grassy;
@@ -627,7 +649,7 @@ export class TerrainRenderer {
         if (l >= 0.5) {
           const b = this.landBiomeAt(gx, gy);
           col = this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
-          if (this.cleared[i]) col = COLORS.dirt[1];
+          if (this.clearedAt(gx, gy) > 0.5) col = this.snowOver(COLORS.dirt[1], gx, gy, 0.75);
           shade = this.shadeAt(gx, gy);
           // plants as dots: a canopy pixel + its shadow
           const d = DECOR[b];
@@ -751,7 +773,10 @@ export class TerrainRenderer {
         if (l >= 0.5) {
           land[ly * size + lx] = rv === 1 ? 0 : 1;
           const b = this.landBiomeAt(gx, gy);
-          col = this.cleared[ti] ? COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1] : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
+          // settlement ground: trodden dirt with a ragged edge, still snowed on (thinner: trampled)
+          col = this.cleared[ti] || this.clearedAt(gx, gy) > 0.5
+            ? (this.clearedAt(gx, gy) > 0.5 ? this.snowOver(COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1], gx, gy, 0.75) : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy))
+            : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
           shade = this.shadeAt(gx, gy);
           if (rv === 2) col = [col[0] * 0.78, col[1] * 0.78, col[2] * 0.74];
           else if (rv === 1) {
