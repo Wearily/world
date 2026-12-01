@@ -77,7 +77,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Grassland]: 0.9, [B.Woodland]: 0.8, [B.Shrubland]: 0.8, [B.Heath]: 0.7, [B.Steppe]: 0.6, [B.Savanna]: 0.4, [B.Forest]: 0.3, [B.AlpineMeadow]: 0.3, [B.Dunes]: 0.3 },
     temp: [0.2, 0.75], mass: 2, walk: 0.8, run: 5.5, stamina: 6, sight: 8, group: 1,
     litter: [3, 6], gestation: 2, breed: [0.02, 0.5], maturity: 10, lifespan: 90,
-    metabolism: 0.5, thirst: 0.18, activity: 'any', defense: 0.4, density: 7, hardy: 0.4,
+    metabolism: 0.5, thirst: 0.18, activity: 'any', defense: 0.4, density: 4.5, hardy: 0.4,
   },
   {
     key: 'hare', name: 'Mountain hare', diet: 'grazer', eats: { grass: 1, shrub: 0.6 }, prey: [],

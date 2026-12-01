@@ -34,7 +34,7 @@ const YEAR = DAYS_PER_YEAR;
 const ADULT = 15 * YEAR;
 const ELDER = 45 * YEAR;
 const DECIDE_EVERY = 5;
-const WALK = 1.0, CARRY_WALK = 0.8, RUN = 4.2;
+const WALK = 1.4, CARRY_WALK = 1.15, RUN = 4.2;
 /** energy value (person-days of food ≈ 0.3) of 1 kg of meat */
 const MEAT = 0.06;
 
@@ -92,6 +92,61 @@ export interface Society {
   foodIn: number; foodEaten: number; foodField: number;
   /** people's positions for the animals (fauna.setHumans) */
   presence: { n: number; x: Float32Array; y: Float32Array; stalking: Uint8Array };
+  /** steps-to-camp over a window around the camp (BFS round rivers and cliffs; -1 = can't) */
+  home: { field: Int16Array; x0: number; y0: number };
+  /** what the land round camp yields to gatherers right now (siteFood, refreshed daily) */
+  forage: number;
+}
+
+const HOME_R = 40, HOME_W = HOME_R * 2 + 1;
+
+/** Breadth-first distances from the camp tile, so people can find their way back round obstacles. */
+function buildHomeField(s: Society, w: WorldData) {
+  const c = s.camps[s.camp];
+  const f = s.home.field;
+  f.fill(-1);
+  if (!c) return;
+  let mask = 0;
+  for (let i = 0; i < s.n; i++) if (s.alive[i]) mask |= s.knows[i];
+  const x0 = Math.floor(c.x) - HOME_R, y0 = Math.floor(c.y) - HOME_R;
+  s.home.x0 = x0; s.home.y0 = y0;
+  const q = new Int32Array(HOME_W * HOME_W);
+  let head = 0, tail = 0;
+  const start = HOME_R * HOME_W + HOME_R;
+  f[start] = 0; q[tail++] = start;
+  while (head < tail) {
+    const k = q[head++], kx = k % HOME_W, ky = (k / HOME_W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = kx + dx, ny = ky + dy;
+      if (nx < 0 || ny < 0 || nx >= HOME_W || ny >= HOME_W) continue;
+      const nk = ny * HOME_W + nx;
+      if (f[nk] >= 0 || !personWalkable(w, x0 + nx + 0.5, y0 + ny + 0.5, mask)) continue;
+      // no corner-cutting past a blocked tile
+      if (dx && dy && (!personWalkable(w, x0 + kx + dx + 0.5, y0 + ky + 0.5, mask) || !personWalkable(w, x0 + kx + 0.5, y0 + ky + dy + 0.5, mask))) continue;
+      f[nk] = f[k] + 1; q[tail++] = nk;
+    }
+  }
+}
+
+/** Walk toward a spot in camp, following the home field when the straight line is blocked. */
+function walkHome(s: Society, w: WorldData, i: number, hx: number, hy: number, speed: number): number {
+  const fx = Math.floor(s.x[i]) - s.home.x0, fy = Math.floor(s.y[i]) - s.home.y0;
+  const d = Math.hypot(hx - s.x[i], hy - s.y[i]);
+  if (d < 2.5 || fx < 0 || fy < 0 || fx >= HOME_W || fy >= HOME_W) return step(s, w, i, hx, hy, speed);
+  const f = s.home.field, here = f[fy * HOME_W + fx];
+  // the straight line is open (the way round is barely longer): just walk it
+  if (here < 0 || (here <= d * 1.25 + 2 && s.stuck[i] === 0)) return step(s, w, i, hx, hy, speed);
+  let best = here, bx = -1, by = -1;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const nx = fx + dx, ny = fy + dy;
+    if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= HOME_W || ny >= HOME_W) continue;
+    const v = f[ny * HOME_W + nx];
+    if (v >= 0 && v < best) { best = v; bx = nx; by = ny; }
+  }
+  if (bx < 0) return step(s, w, i, hx, hy, speed);
+  step(s, w, i, s.home.x0 + bx + 0.5, s.home.y0 + by + 0.5, speed);
+  return d;
 }
 
 const SYL = ['ka', 'ru', 'mi', 'to', 'sa', 'en', 'li', 'bo', 'ar', 'un', 'ta', 'ne', 'ko', 'ha', 'yi', 'du', 'ol', 'ma', 'ri', 'wa', 'ze', 'ip', 'na', 'go'];
@@ -148,7 +203,8 @@ function siteScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: numb
   const b = w.biome[i];
   if (b === Biome.Snow || b === Biome.Mountain || b === Biome.Marsh || b === Biome.Bog) return -1;
   const wd = fauna.waterDist[i];
-  const water = wd <= 2 ? 1 : wd <= 6 ? 0.7 : wd <= 15 ? 0.2 : -1;
+  // water is fetched many times a day: camps sit by it (a day is short; every walk counts)
+  const water = wd <= 2 ? 1 : wd <= 4 ? 0.6 : -1;
   if (water < 0) return -1;
   const warm = clamp01((w.temperature[i] - 0.15) * 2);
   const food = siteFood(w, eco, x, y, s.rng);
@@ -175,6 +231,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [],
     births: 0, deaths: [0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
+    home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1,
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -295,9 +352,12 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     if (c.fire === 0 && c.structures.some((t) => t.kind === 'hearth' && t.progress >= 1) && s.events.length && !s.events[s.events.length - 1].text.startsWith('The fire went out')) {
       if (!s.move) event(s, day, 'The fire went out.');
     }
-    c.food = Math.max(0, c.food - c.food * 0.07 * DAY);
+    // food keeps far better in the cold (frozen meat, dried berries)
+    const ct = tileOf(w, c.x, c.y);
+    const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
+    c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * DAY);
   }
-  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) bandCouncil(s, w, eco, fauna, day, phase);
+  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
@@ -421,6 +481,8 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   s.stalking[i] = 0;
 
   if (s.move) {
+    // on the march they eat from what they carry
+    if (s.energy[i] < 0.4 && c && c.food > 0.05) { const take = Math.min(c.food, 0.3); c.food -= take; s.energy[i] += take; s.foodEaten += take; }
     if (s.thirst[i] > 0.6 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty on the way'); return; }
     if (t === Task.Drink && s.thirst[i] > 0.05) return;
     if (t !== Task.Flee) set(s, i, Task.Travel, 'The band is moving camp');
@@ -454,7 +516,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (t === Task.Eat && s.energy[i] < 0.95 && c && c.food > 0) return;
 
   // sleep
-  if (night && s.fatigue[i] > 0.25) {
+  // foragers out working keep at it into the dusk; idle hands turn in early
+  const working = t === Task.Gather || t === Task.Hunt || t === Task.Fish || t === Task.Wood || t === Task.Scavenge;
+  if (night && s.fatigue[i] > (working ? 0.45 : 0.25)) {
     if (!atCamp) { set(s, i, Task.Return, 'Night is falling'); return; }
     set(s, i, Task.Sleep, 'Night'); return;
   }
@@ -483,14 +547,18 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (c.wood < 4 && busy(s, Task.Wood) < 3) options.push([Task.Wood, 0.55 + (4 - c.wood) * 0.08, 'Firewood is running low']);
   const unbuilt = c.structures.some((st) => st.progress < 1);
   if (unbuilt && busy(s, Task.Build) < 4) options.push([Task.Build, 0.7, 'The camp is still being made']);
-  const need = people * 0.1 * 4; // four days of food
+  // four days of food; in autumn they lay in stores for the lean winter
+  const autumn = phase > 0.45 && phase < 0.8;
+  const need = people * 0.1 * (autumn ? 10 : 4);
   if (adult && c.food < need) {
     const urgency = 0.5 + 0.45 * (1 - c.food / need);
     const carcass = nearestCarcass(fauna, c.x, c.y, 16);
     if (carcass >= 0 && fauna.meat[carcass] > 4 && busy(s, Task.Scavenge) < 2) options.push([Task.Scavenge, urgency + 0.1, 'Meat left by a kill nearby']);
-    options.push([Task.Hunt, urgency * (0.5 + s.hunterPref[i]), 'The food store is low']);
+    // when the land is bare (winter, snow, dry season) the band lives on meat
+    const bare = clamp01(1 - s.forage / 0.15);
+    options.push([Task.Hunt, urgency * (0.5 + s.hunterPref[i] + bare * 0.6), bare > 0.5 ? 'Nothing to gather; hunting' : 'The food store is low']);
     if (knows(s.knows[i], K.fishing)) options.push([Task.Fish, urgency * 0.95, 'The food store is low; there is water with fish']);
-    options.push([Task.Gather, urgency * (1.3 - s.hunterPref[i] * 0.6), 'The food store is low']);
+    options.push([Task.Gather, urgency * (1.3 - s.hunterPref[i] * 0.6) * (1 - bare * 0.6), 'The food store is low']);
   } else if (!adult) {
     options.push([Task.Gather, 0.45, 'Helping gather near camp']);
   }
@@ -509,7 +577,6 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   }
   if (task === Task.Gather || task === Task.Wood) pickSpot(s, w, eco, i, task);
   if (task === Task.Fish && !pickFishSpot(s, w, eco, i)) { set(s, i, Task.Gather, 'No fishing water near; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
-  void phase;
 }
 
 /** Game a person can take: animals that fear people, small enough (or young). */
@@ -527,15 +594,18 @@ function findPrey(s: Society, w: WorldData, fauna: Fauna, i: number): number {
   return best;
 }
 
-function pickSpot(s: Society, w: WorldData, eco: Ecology, i: number, task: number) {
+function pickSpot(s: Society, w: WorldData, eco: Ecology, i: number, task: number, fromHere = false) {
   const c = s.camps[s.camp];
   const r = s.rng;
   let best = -1, bx = c.x, by = c.y;
-  // days are short: foragers work close to camp and the band moves on when it's worked out
-  const range = s.age[i] < ADULT ? 4 : 7;
+  // days are short: foragers work close to camp and the band moves on when it's worked out;
+  // a picked-clean patch means moving a few steps on, not walking back out from camp
+  const range = s.age[i] < ADULT ? 3 : 5;
+  const ox = fromHere ? s.x[i] : c.x, oy = fromHere ? s.y[i] : c.y;
   for (let k = 0; k < 10; k++) {
-    const a = r() * Math.PI * 2, d = 2 + r() * range;
-    const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+    const a = r() * Math.PI * 2, d = fromHere ? 0.7 + r() * 2.5 : 1.5 + r() * range;
+    const x = ox + Math.cos(a) * d, y = oy + Math.sin(a) * d;
+    if (fromHere && Math.hypot(x - c.x, y - c.y) > range + 3) continue;
     const ti = tileOf(w, x, y);
     if (ti < 0 || isWater(w.biome[ti]) || !reachable(w, c.x, c.y, x, y, s.knows[i])) continue;
     const v = task === Task.Wood ? eco.trees[ti] + eco.shrub[ti] * 0.5 : eco.berries[ti] * 3 + eco.shrub[ti] * 0.8 + eco.grass[ti] * 0.9;
@@ -637,7 +707,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
   s.moving[i] = 0;
   const home = () => {
     const [hx, hy] = campSpot(s, i);
-    if (step(s, w, i, hx, hy, walk) < 0.3) { deposit(s, i, day); set(s, i, Task.Idle, 'Back at camp'); }
+    if (walkHome(s, w, i, hx, hy, walk) < 0.3) { deposit(s, i, day); set(s, i, Task.Idle, 'Back at camp'); }
   };
   switch (s.task[i]) {
     case Task.Idle:
@@ -645,13 +715,13 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     case Task.Knap: {
       if (!c) break;
       const [hx, hy] = campSpot(s, i);
-      if (step(s, w, i, hx, hy, WALK) < 0.3 && s.task[i] === Task.Socialize) socialize(s, i, day);
+      if (walkHome(s, w, i, hx, hy, WALK) < 0.3 && s.task[i] === Task.Socialize) socialize(s, i, day);
       if (s.task[i] === Task.Knap && s.rng() < DAY / 10 && !knows(s.knows[i], K.spear)) learn(s, i, K.spear, day, 'discovered how to bind a stone point to a spear');
       if (s.taskT[i] > 20) s.task[i] = Task.Idle;
       break;
     }
     case Task.Return: home(); break;
-    case Task.Sleep: { if (c) { const [hx, hy] = campSpot(s, i); step(s, w, i, hx, hy, WALK); } break; }
+    case Task.Sleep: { if (c) { const [hx, hy] = campSpot(s, i); walkHome(s, w, i, hx, hy, WALK); } break; }
     case Task.Eat: {
       if (!c || c.food <= 0) { set(s, i, Task.Idle, ''); break; }
       const take = Math.min(c.food, 0.02, 1 - s.energy[i]);
@@ -678,7 +748,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (eco.berries[ti] > 0.03) got = graze(eco, ti, 'berries', 0.015) * 3;
       else got = graze(eco, ti, 'shrub', 0.005) * 2.8 + graze(eco, ti, 'grass', 0.009) * 1.8; // roots, tubers, seeds
       if (s.energy[i] < 0.5) { s.energy[i] += got; s.foodField += got; } else s.carryFood[i] += got;
-      if (got < 0.0005) pickSpot(s, w, eco, i, Task.Gather);
+      if (got < 0.0005) pickSpot(s, w, eco, i, Task.Gather, true);
       break;
     }
     case Task.Fish: {
@@ -933,6 +1003,7 @@ function arrive(s: Society, w: WorldData, day: number) {
   }
   foundCamp(s, w, m.x, m.y, m.shelter, day, m.ember);
   planBeds(s, w, s.camps[s.camp]);
+  buildHomeField(s, w);
   event(s, day, `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
   s.move = null;
   for (let i = 0; i < s.n; i++) if (s.alive[i]) set(s, i, Task.Idle, 'Arrived');
@@ -941,6 +1012,7 @@ function arrive(s: Society, w: WorldData, day: number) {
 /** Called once after creation (beds need the people). */
 export function settleIn(s: Society, w: WorldData) {
   planBeds(s, w, s.camps[s.camp]);
+  buildHomeField(s, w);
 }
 
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
