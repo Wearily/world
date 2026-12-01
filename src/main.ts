@@ -1,5 +1,5 @@
 // Main thread: Pixi rendering. Holds a read-only snapshot of the world;
-// the worker owns the real state. No HUD for now: Space toggles play/pause,
+// the worker owns the real state. Almost no HUD: a speed label top-right; Space toggles play/pause,
 // the camera handles drag / WASD / wheel.
 
 import { Application, Container } from 'pixi.js';
@@ -137,6 +137,7 @@ async function start() {
       camera.fit();
     } else if (msg.type === 'time') {
       speed = msg.speed;
+      paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; showSpeed();
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
       if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
@@ -160,11 +161,32 @@ async function start() {
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
   (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
 
+  // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
+  // Space = pause (the label turns red while paused).
+  const SPEEDS = [1, 2, 4, 8, 16];
+  let chosen = 1; // the speed to run at when not paused
+  let paused = false;
+  const speedEl = document.createElement('div');
+  Object.assign(speedEl.style, {
+    position: 'fixed', top: '10px', right: '14px', font: 'bold 15px ui-monospace, Menlo, Consolas, monospace',
+    color: '#f4f1e8', textShadow: '1px 1px 0 #1a1210, -1px 0 0 #1a1210, 0 -1px 0 #1a1210', cursor: 'pointer',
+    userSelect: 'none', letterSpacing: '1px',
+  });
+  document.body.appendChild(speedEl);
+  const showSpeed = () => { speedEl.textContent = `${chosen}x`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
+  const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
+  const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
+  speedEl.onclick = () => { chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };
+  showSpeed();
+
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
       e.preventDefault();
-      send({ type: 'setSpeed', speed: speed === 0 ? 1 : 0 });
+      paused = !paused;
+      applySpeed();
     }
+    if (e.key === '.') stepSpeed(1);
+    if (e.key === ',') stepSpeed(-1);
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
   });
 

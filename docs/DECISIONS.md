@@ -34,3 +34,4 @@ Newest last. Add new decisions with the date and a one-line reason.
 | 28 | 2026-12-01 | **Religion emerges from the island** (plan) | Beliefs are generated from the land, the animals and remembered events, spread like knowledge, and organise with society (animism → shamans → seasonal religion → priesthoods). They change behaviour (taboos, rites, feasts) and politics. |
 | 29 | 2026-12-01 | **Foragers work close to camp; the band moves often** | With 12-second days a person walks ~12 tiles a day: gathering within ~7 tiles and moving camp as the surroundings are worked out is what kept bands alive (and is what real foraging bands do). |
 | 30 | 2026-12-01 | **Reset module-level sim state on creation** | Season/world refs leaked between runs and broke determinism in tests. |
+| 31 | 2026-12-01 | **Speed label, top-right, no background** | The first piece of UI back: just the speed, red while paused; click / `.` / `,`. |

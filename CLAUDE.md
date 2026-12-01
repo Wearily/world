@@ -26,7 +26,7 @@ npm run bandsim -- adrian 4                   # headless band run: chronicle + s
 ## Stack
 
 Vite + TypeScript (strict) + PixiJS v8 + simplex-noise + Vitest + Playwright (screenshots only).
-No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The only controls besides the camera are Space = play/pause and V = cycle debug heatmaps (a small label shows only while one is on). URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
+No React yet, and almost no HUD (the old one was removed 2026-12-01 because it looked bad). On screen: one bare speed label top-right (1x/2x/4x/8x/16x; click cycles, `.` faster, `,` slower; red while paused). Keys: Space = play/pause, V = cycle debug heatmaps (a small label shows only while one is on). URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
 
 ## Architecture rules (do not break)
 
