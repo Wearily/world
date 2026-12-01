@@ -1,4 +1,5 @@
 // Biome ids + display info. Ids are stored in a Uint8Array, so keep them < 256.
+// Ids 0–15 are the original set; 16+ were added with worldgen v2. Never renumber.
 
 export const Biome = {
   DeepOcean: 0,
@@ -17,8 +18,20 @@ export const Biome = {
   Mountain: 13,
   Snow: 14,
   Lake: 15,
+  Reef: 16,
+  Cliffs: 17,
+  Dunes: 18,
+  Mangrove: 19,
+  Bog: 20,
+  Steppe: 21,
+  Heath: 22,
+  Woodland: 23,
+  TemperateRainforest: 24,
+  AlpineMeadow: 25,
+  Badlands: 26,
 } as const;
 export type Biome = (typeof Biome)[keyof typeof Biome];
+export const BIOME_COUNT = 27;
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [
@@ -31,54 +44,111 @@ export interface BiomeInfo {
   name: string;
   /** [dark, base, light] — used for pixel dithering */
   palette: [RGB, RGB, RGB];
-  /** chance a tile gets a tree sprite */
+  /** chance a tile gets a tree / plant sprite */
   trees: number;
   water: boolean;
 }
 
+const B = (name: string, dark: string, base: string, light: string, trees: number, water = false): BiomeInfo =>
+  ({ name, palette: [hex(dark), hex(base), hex(light)], trees, water });
+
 export const BIOMES: Record<Biome, BiomeInfo> = {
-  [Biome.DeepOcean]: { name: 'Deep ocean', palette: [hex('#14324f'), hex('#183c5e'), hex('#1e486d')], trees: 0, water: true },
-  [Biome.Ocean]: { name: 'Ocean', palette: [hex('#1d4f7a'), hex('#225a88'), hex('#2a6798')], trees: 0, water: true },
-  [Biome.Shallows]: { name: 'Shallows', palette: [hex('#2f7aa3'), hex('#3a8ab2'), hex('#4b9cc0')], trees: 0, water: true },
-  [Biome.Beach]: { name: 'Beach', palette: [hex('#cdb77c'), hex('#dcc78d'), hex('#e8d6a0')], trees: 0.01, water: false },
-  [Biome.Grassland]: { name: 'Grassland', palette: [hex('#5b8f3c'), hex('#679e45'), hex('#78ae52')], trees: 0.05, water: false },
-  [Biome.Shrubland]: { name: 'Shrubland', palette: [hex('#7c8a45'), hex('#8a9850'), hex('#9aa75e')], trees: 0.12, water: false },
-  [Biome.Forest]: { name: 'Forest', palette: [hex('#3f7232'), hex('#4a7f3a'), hex('#568d44')], trees: 0.75, water: false },
-  [Biome.Rainforest]: { name: 'Rainforest', palette: [hex('#2a5e2c'), hex('#326b33'), hex('#3b783b')], trees: 0.92, water: false },
-  [Biome.Savanna]: { name: 'Savanna', palette: [hex('#a89a4e'), hex('#b8a958'), hex('#c6b866')], trees: 0.06, water: false },
-  [Biome.Desert]: { name: 'Desert', palette: [hex('#cfae6b'), hex('#dbbb78'), hex('#e6c887')], trees: 0, water: false },
-  [Biome.Marsh]: { name: 'Marsh', palette: [hex('#4d6e4a'), hex('#587b54'), hex('#64885f')], trees: 0.15, water: false },
-  [Biome.Taiga]: { name: 'Taiga', palette: [hex('#4e6e52'), hex('#5a7b5d'), hex('#678869')], trees: 0.7, water: false },
-  [Biome.Tundra]: { name: 'Tundra', palette: [hex('#8e9682'), hex('#9ca390'), hex('#aab19f')], trees: 0.02, water: false },
-  [Biome.Mountain]: { name: 'Mountain', palette: [hex('#6e6a66'), hex('#7d7873'), hex('#8e8984')], trees: 0, water: false },
-  [Biome.Snow]: { name: 'Snow', palette: [hex('#d9e2ea'), hex('#e8eef3'), hex('#f6f9fb')], trees: 0, water: false },
-  [Biome.Lake]: { name: 'Lake', palette: [hex('#2e78a6'), hex('#3584b3'), hex('#4192bf')], trees: 0, water: true },
+  [Biome.DeepOcean]: B('Deep ocean', '#14324f', '#183c5e', '#1e486d', 0, true),
+  [Biome.Ocean]: B('Ocean', '#1d4f7a', '#225a88', '#2a6798', 0, true),
+  [Biome.Shallows]: B('Shallows', '#2f7aa3', '#3a8ab2', '#4b9cc0', 0, true),
+  [Biome.Beach]: B('Beach', '#cdb77c', '#dcc78d', '#e8d6a0', 0.01),
+  [Biome.Grassland]: B('Grassland', '#5b8f3c', '#679e45', '#78ae52', 0.04),
+  [Biome.Shrubland]: B('Shrubland', '#8a8a4c', '#989857', '#a6a564', 0.3),
+  [Biome.Forest]: B('Broadleaf forest', '#3f7232', '#4a7f3a', '#568d44', 0.8),
+  [Biome.Rainforest]: B('Rainforest', '#2a5e2c', '#326b33', '#3b783b', 0.95),
+  [Biome.Savanna]: B('Savanna', '#a89a4e', '#b8a958', '#c6b866', 0.07),
+  [Biome.Desert]: B('Desert', '#cfa86b', '#dbb678', '#e6c487', 0.02),
+  [Biome.Marsh]: B('Marsh', '#4d6e4a', '#587b54', '#64885f', 0.35),
+  [Biome.Taiga]: B('Taiga', '#4e6e52', '#5a7b5d', '#678869', 0.75),
+  [Biome.Tundra]: B('Tundra', '#8e9682', '#9ca390', '#aab19f', 0.03),
+  [Biome.Mountain]: B('Mountain', '#6e6a66', '#7d7873', '#8e8984', 0),
+  [Biome.Snow]: B('Snow', '#d9e2ea', '#e8eef3', '#f6f9fb', 0),
+  [Biome.Lake]: B('Lake', '#2e78a6', '#3584b3', '#4192bf', 0, true),
+  [Biome.Reef]: B('Coral reef', '#2f8fa8', '#3a9fb5', '#55b5c4', 0, true),
+  [Biome.Cliffs]: B('Rocky shore', '#6f6a62', '#827c72', '#968f84', 0.02),
+  [Biome.Dunes]: B('Dunes', '#d8bd80', '#e3c98f', '#eed6a2', 0.03),
+  [Biome.Mangrove]: B('Mangrove', '#3d5a3a', '#476643', '#52724c', 0.8),
+  [Biome.Bog]: B('Bog', '#5a5a3e', '#666848', '#727654', 0.1),
+  [Biome.Steppe]: B('Steppe', '#a09c5c', '#ada966', '#b9b572', 0.01),
+  [Biome.Heath]: B('Heath', '#6b6448', '#776f52', '#837b5d', 0.5),
+  [Biome.Woodland]: B('Woodland', '#628f40', '#6e9c48', '#7ba953', 0.3),
+  [Biome.TemperateRainforest]: B('Temperate rainforest', '#2f5a3a', '#376642', '#40724a', 0.95),
+  [Biome.AlpineMeadow]: B('Alpine meadow', '#7ea05a', '#8aad64', '#97ba6f', 0.02),
+  [Biome.Badlands]: B('Badlands', '#a35d3b', '#b36b45', '#c27951', 0.02),
 };
 
-export const isOcean = (b: number) => b <= Biome.Shallows;
-export const isWater = (b: number) => b <= Biome.Shallows || b === Biome.Lake;
+export const isOcean = (b: number) => b <= Biome.Shallows || b === Biome.Reef;
+export const isWater = (b: number) => isOcean(b) || b === Biome.Lake;
 
-/** Pick a biome from elevation, moisture and temperature (Whittaker-style). */
-export function classify(e: number, m: number, t: number, sea: number): Biome {
+/** Everything the classifier needs to know about one land tile. */
+export interface TileClimate {
+  /** height above sea, 0 = coast, 1 = highest peak */
+  h: number;
+  /** 0..1 */
+  m: number;
+  /** 0..1, 1 = hot; already includes the altitude lapse */
+  t: number;
+  /** tiles to the nearest ocean tile (capped) */
+  coast: number;
+  /** tiles to the nearest river or lake (255 = far) */
+  fresh: number;
+  /** largest height difference to a neighbour (same units as h) */
+  slope: number;
+  /** 0..1 smooth noise, used to break up uniform areas */
+  patch: number;
+}
+
+/** Pick a land biome. Order matters: special terrain first, then Whittaker (t × m). */
+export function classifyLand(c: TileClimate): Biome {
+  const { h, m, t, coast, fresh, slope, patch } = c;
+
+  // Ice and bare rock
+  // (heights are rank^2.4: h > 0.87 is roughly the top 6% of land, h > 0.6 the top 20%)
+  if (h > 0.87 || (h > 0.7 && slope > 0.05)) return t < 0.16 ? Biome.Snow : Biome.Mountain;
+  if (t < 0.04 && h > 0.55) return Biome.Snow;
+  if (h > 0.6 && t < 0.36) return m > 0.28 ? Biome.AlpineMeadow : Biome.Tundra;
+
+  // Coast
+  if (coast <= 1 && (slope > 0.02 || h > 0.06)) return Biome.Cliffs;
+  if (coast <= 3 && h < 0.03 && t > 0.66 && m > 0.55 && patch > 0.4) return Biome.Mangrove;
+  if (coast <= 1 && h < 0.03) return Biome.Beach;
+  if (coast <= 6 && h < 0.05 && m < 0.4 && t > 0.45) return Biome.Dunes;
+
+  // Wetlands: flat, wet lowland beside fresh water (or very wet hollows)
+  if (h < 0.03 && slope < 0.006 && m > 0.7 && (fresh <= 3 || (m > 0.85 && patch > 0.6))) return t < 0.4 ? Biome.Bog : Biome.Marsh;
+
+  // Whittaker-style
+  if (t < 0.18) return Biome.Tundra;
+  if (t < 0.36) {
+    if (m < 0.3) return Biome.Steppe;
+    if (m < 0.62 && h > 0.12 && patch > 0.45) return Biome.Heath;
+    return Biome.Taiga;
+  }
+  if (t < 0.64) {
+    if (m < 0.18) return h > 0.25 && m < 0.13 ? Biome.Badlands : Biome.Steppe;
+    if (m < 0.3) return Biome.Steppe;
+    if (m < 0.36 && patch > 0.6) return Biome.Shrubland;
+    if (m < 0.5) return h > 0.15 && m > 0.4 && patch > 0.62 ? Biome.Heath : Biome.Grassland;
+    if (m < 0.6) return Biome.Woodland;
+    if (m < 0.86) return Biome.Forest;
+    return Biome.TemperateRainforest;
+  }
+  if (m < 0.18) return h > 0.25 && m < 0.13 ? Biome.Badlands : Biome.Desert;
+  if (m < 0.42) return Biome.Savanna;
+  if (m < 0.54) return Biome.Shrubland;
+  if (m < 0.74) return Biome.Forest;
+  return Biome.Rainforest;
+}
+
+/** Ocean tile by depth (e < sea). Warm, shallow, sheltered water grows reefs. */
+export function classifyOcean(e: number, sea: number, t: number, patch: number): Biome {
   if (e < sea - 0.15) return Biome.DeepOcean;
   if (e < sea - 0.045) return Biome.Ocean;
-  if (e < sea) return Biome.Shallows;
-  if (e < sea + 0.004) return Biome.Beach;
-
-  const h = (e - sea) / (1 - sea); // 0 = coast, 1 = highest peak
-  if (h > 0.92) return Biome.Snow;
-  if (h > 0.78) return Biome.Mountain;
-  if (h < 0.03 && m > 0.72) return Biome.Marsh;
-
-  if (t < 0.3) return m < 0.4 ? Biome.Tundra : Biome.Taiga;
-  if (t > 0.72) {
-    if (m < 0.3) return Biome.Desert;
-    if (m < 0.48) return Biome.Savanna;
-    if (m < 0.7) return Biome.Forest;
-    return Biome.Rainforest;
-  }
-  if (m < 0.2) return Biome.Desert;
-  if (m < 0.47) return Biome.Grassland;
-  if (m < 0.57) return Biome.Shrubland;
-  return Biome.Forest;
+  if (t > 0.68 && patch > 0.55) return Biome.Reef;
+  return Biome.Shallows;
 }

@@ -1,18 +1,37 @@
-// Island world generation. Pure TS, no DOM, no Pixi: runs in a Worker or in tests.
+// Island world generation (v2). Pure TS, no DOM, no Pixi: runs in a Worker or in tests.
+//
+// Feature sizes are in TILES, not fractions of the map, so a bigger map means more
+// mountain ranges, valleys and biome patches, not a blown-up copy of the same island.
 //
 // Pipeline:
-//   1. elevation  = fractal noise + island falloff (+ domain warp for ragged coasts)
-//   2. drainage   = priority-flood: every land tile gets a downstream neighbour,
-//                   guaranteed to reach the sea. Depressions become lakes.
-//   3. rivers     = tiles whose upstream catchment area passes a threshold
-//   4. moisture   = noise + bonus near water
-//   5. biomes     = classify(elevation, moisture, temperature)
+//   1. shape      = a main body + seeded lobes (peninsulas, bays), domain-warped, plus islets
+//   2. elevation  = shape + rolling hills + ridged mountain belts. Sea level is picked as a
+//                   percentile so land is always ~LAND_TARGET of the map. Land heights are
+//                   rank-redistributed (h = rank^2.4): mostly lowland, rare peaks.
+//   3. drainage   = priority-flood: every land tile gets a downstream neighbour that
+//                   reaches the sea. Depressions the flood had to fill become lakes.
+//                   Ties on flats are broken by smooth noise, so rivers meander.
+//   4. rain       = a prevailing wind carries humidity in from the ocean. Rising ground
+//                   squeezes rain out (wet windward slopes); air that crossed a range is
+//                   dry (rain shadows → steppe, desert, badlands behind mountains).
+//   5. rivers     = rain-weighted flow accumulation above a catchment threshold
+//   6. moisture   = rain percentile + per-seed aridity + a riparian bonus near rivers and lakes
+//   7. temperature= climate base (per seed) + latitude − altitude lapse + noise
+//   8. biomes     = classifyLand / classifyOcean (biomes.ts)
 
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
-import { Biome, classify } from './biomes';
-import { hashSeed, mulberry32 } from './rng';
+import { BIOME_COUNT, Biome, classifyLand, classifyOcean } from './biomes';
+import { hash2, hashSeed, mulberry32 } from './rng';
 
 export const SEA_LEVEL = 0.4;
+/** Tiles per side for the real game map. */
+export const DEFAULT_SIZE = 640;
+/** Fraction of the map that is land. */
+const LAND_TARGET = 0.4;
+/** Catchment (in average-rain tiles) needed for a stream, a river and a big river. */
+const RIVER_MIN = 450, RIVER_BIG = 3000, RIVER_HUGE = 12000;
+/** How deep (in raw height units) a filled depression must be to count as a lake. */
+const LAKE_DEPTH = 0.025;
 
 export interface WorldData {
   seed: string;
@@ -22,14 +41,25 @@ export interface WorldData {
   elevation: Float32Array;
   /** 0..1 */
   moisture: Float32Array;
-  /** 0..1, 1 = hot */
+  /** 0..1, 1 = hot; includes the altitude lapse */
   temperature: Float32Array;
   biome: Uint8Array;
-  /** 0 = none, 1 = stream, 2 = big river */
+  /** 0 = none, 1 = stream, 2 = river, 3 = big river */
   river: Uint8Array;
   /** index of the downstream tile, -1 for ocean. Useful later for irrigation, pollution, boats. */
   flow: Int32Array;
-  stats: { landFraction: number; riverTiles: number; lakeTiles: number; genMs: number };
+  /** tiles to the nearest ocean tile, capped at 255 (0 = ocean) */
+  coast: Uint8Array;
+  /** direction the prevailing wind blows toward, radians (0 = east, π/2 = south) */
+  windAngle: number;
+  stats: {
+    landFraction: number;
+    riverTiles: number;
+    lakeTiles: number;
+    genMs: number;
+    /** tile count per biome id */
+    biomeCounts: number[];
+  };
 }
 
 function fbm(noise: NoiseFunction2D, x: number, y: number, octaves: number, freq: number): number {
@@ -43,41 +73,59 @@ function fbm(noise: NoiseFunction2D, x: number, y: number, octaves: number, freq
   return sum / norm; // ~ -1..1
 }
 
+/** Ridged multifractal: sharp crests where the noise crosses zero. 0..1 */
+function ridged(noise: NoiseFunction2D, x: number, y: number, octaves: number, freq: number): number {
+  let amp = 1, sum = 0, norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    const r = 1 - Math.abs(noise(x * freq, y * freq));
+    sum += r * r * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
 
-/** Binary min-heap of tile indices keyed by a Float32Array. */
+/** Binary min-heap of tile indices keyed by a Float64Array. */
 class MinHeap {
-  private items: number[] = [];
-  constructor(private key: Float32Array) {}
-  get size() { return this.items.length; }
+  private items: Int32Array;
+  private key: Float64Array;
+  size = 0;
+  constructor(key: Float64Array) {
+    this.key = key;
+    this.items = new Int32Array(key.length);
+  }
   push(i: number) {
     const a = this.items, k = this.key;
-    a.push(i);
-    let c = a.length - 1;
+    let c = this.size++;
+    a[c] = i;
     while (c > 0) {
       const p = (c - 1) >> 1;
       if (k[a[p]] <= k[a[c]]) break;
-      [a[p], a[c]] = [a[c], a[p]];
+      const tmp = a[p]; a[p] = a[c]; a[c] = tmp;
       c = p;
     }
   }
   pop(): number {
     const a = this.items, k = this.key;
     const top = a[0];
-    const last = a.pop()!;
-    if (a.length) {
+    const last = a[--this.size];
+    if (this.size) {
       a[0] = last;
       let p = 0;
       for (;;) {
         const l = 2 * p + 1, r = l + 1;
         let m = p;
-        if (l < a.length && k[a[l]] < k[a[m]]) m = l;
-        if (r < a.length && k[a[r]] < k[a[m]]) m = r;
+        if (l < this.size && k[a[l]] < k[a[m]]) m = l;
+        if (r < this.size && k[a[r]] < k[a[m]]) m = r;
         if (m === p) break;
-        [a[p], a[m]] = [a[m], a[p]];
+        const tmp = a[p]; a[p] = a[m]; a[m] = tmp;
         p = m;
       }
     }
@@ -85,107 +133,18 @@ class MinHeap {
   }
 }
 
-export function generateWorld(seed: string, width = 256, height = 256): WorldData {
-  const t0 = performance.now();
-  const rng = mulberry32(hashSeed(seed));
-  const nElev = createNoise2D(rng);
-  const nWarp = createNoise2D(rng);
-  const nMoist = createNoise2D(rng);
-  const nTemp = createNoise2D(rng);
+const DX = [1, -1, 0, 0], DY = [0, 0, 1, -1];
 
+/** BFS distance (4-neighbour) from every tile where `src` is true, capped at `cap`. */
+function distanceField(width: number, height: number, src: (i: number) => boolean, cap: number): Uint8Array {
   const N = width * height;
-  const elevation = new Float32Array(N);
-  const moisture = new Float32Array(N);
-  const temperature = new Float32Array(N);
-  const biome = new Uint8Array(N);
-  const river = new Uint8Array(N);
-  const flow = new Int32Array(N).fill(-1);
-  const scale = 256 / Math.max(width, height); // keep feature size stable across map sizes
-
-  // 1. Elevation
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const nx = x / width - 0.5, ny = y / height - 0.5;
-      const warp = fbm(nWarp, x * scale, y * scale, 3, 1 / 90) * 0.22;
-      const d = Math.sqrt(nx * nx + ny * ny) * 2 + warp; // 0 centre, 1 edge midpoint
-      let e = fbm(nElev, x * scale, y * scale, 6, 1 / 80) * 0.5 + 0.5;
-      e += 0.22 * (1 - d); // lift the interior so mountains sit inland
-      const f = smoothstep(0.55, 0.98, d);
-      e = e * (1 - f) - 0.15 * f; // force ocean at the map edge
-      elevation[y * width + x] = e;
-    }
-  }
-  // Redistribute land heights by rank: h = rank². Most land ends up as lowland,
-  // with a few true peaks. Order is preserved, so drainage is unaffected.
-  const landIdx: number[] = [];
-  for (let i = 0; i < N; i++) if (elevation[i] >= SEA_LEVEL) landIdx.push(i);
-  landIdx.sort((a, b) => elevation[a] - elevation[b]);
-  for (let r = 0; r < landIdx.length; r++) {
-    const h = (r / landIdx.length) ** 2;
-    elevation[landIdx[r]] = SEA_LEVEL + h * (1 - SEA_LEVEL);
-  }
-
-  // 2. Drainage via priority-flood (Barnes et al.). Flood inward from the ocean,
-  //    always expanding the lowest frontier tile. Each tile drains to whoever reached it.
-  const filled = new Float32Array(elevation);
-  const closed = new Uint8Array(N);
-  const order = new Int32Array(N);
-  let orderLen = 0;
-  const heap = new MinHeap(filled);
-  for (let i = 0; i < N; i++) {
-    if (elevation[i] < SEA_LEVEL) { closed[i] = 1; heap.push(i); }
-  }
-  const DX = [1, -1, 0, 0], DY = [0, 0, 1, -1];
-  while (heap.size) {
-    const c = heap.pop();
-    order[orderLen++] = c;
-    const cx = c % width, cy = (c / width) | 0;
-    for (let k = 0; k < 4; k++) {
-      const x = cx + DX[k], y = cy + DY[k];
-      if (x < 0 || y < 0 || x >= width || y >= height) continue;
-      const n = y * width + x;
-      if (closed[n]) continue;
-      closed[n] = 1;
-      if (elevation[n] >= SEA_LEVEL) flow[n] = c;
-      filled[n] = Math.max(elevation[n], filled[c] + 1e-6);
-      heap.push(n);
-    }
-  }
-
-  // Lakes: noticeable depressions that the flood had to fill.
-  const lake = new Uint8Array(N);
-  let lakeTiles = 0;
-  for (let i = 0; i < N; i++) {
-    if (elevation[i] >= SEA_LEVEL && filled[i] - elevation[i] > 0.015) { lake[i] = 1; lakeTiles++; }
-  }
-
-  // 3. Flow accumulation (process from highest to lowest = reverse flood order).
-  const acc = new Float32Array(N);
-  let land = 0;
-  for (let i = 0; i < N; i++) if (elevation[i] >= SEA_LEVEL) { acc[i] = 1; land++; }
-  for (let j = orderLen - 1; j >= 0; j--) {
-    const i = order[j];
-    if (flow[i] >= 0) acc[flow[i]] += acc[i];
-  }
-  const threshold = Math.max(40, land * 0.006);
-  let riverTiles = 0;
-  for (let i = 0; i < N; i++) {
-    if (elevation[i] >= SEA_LEVEL && !lake[i] && acc[i] >= threshold) {
-      river[i] = acc[i] >= threshold * 10 ? 2 : 1;
-      riverTiles++;
-    }
-  }
-
-  // 4. Moisture: noise + bonus within ~12 tiles of any water (BFS distance).
   const dist = new Uint8Array(N).fill(255);
   const queue = new Int32Array(N);
   let qh = 0, qt = 0;
-  for (let i = 0; i < N; i++) {
-    if (elevation[i] < SEA_LEVEL || lake[i] || river[i]) { dist[i] = 0; queue[qt++] = i; }
-  }
+  for (let i = 0; i < N; i++) if (src(i)) { dist[i] = 0; queue[qt++] = i; }
   while (qh < qt) {
     const c = queue[qh++];
-    if (dist[c] >= 12) continue;
+    if (dist[c] >= cap) continue;
     const cx = c % width, cy = (c / width) | 0;
     for (let k = 0; k < 4; k++) {
       const x = cx + DX[k], y = cy + DY[k];
@@ -196,27 +155,276 @@ export function generateWorld(seed: string, width = 256, height = 256): WorldDat
       queue[qt++] = n;
     }
   }
+  return dist;
+}
 
-  // 5. Temperature + biomes
+/** Separable box blur, in place (`passes` passes ≈ a Gaussian). */
+function blur(f: Float32Array, width: number, height: number, radius: number, passes: number) {
+  const tmp = new Float32Array(f.length);
+  const line = new Float32Array(Math.max(width, height));
+  for (let p = 0; p < passes; p++) {
+    for (let axis = 0; axis < 2; axis++) {
+      const L = axis === 0 ? width : height, M = axis === 0 ? height : width;
+      for (let b = 0; b < M; b++) {
+        const idx = (a: number) => (axis === 0 ? b * width + a : a * width + b);
+        for (let a = 0; a < L; a++) line[a] = f[idx(a)];
+        let sum = 0;
+        for (let a = -radius; a <= radius; a++) sum += line[Math.min(L - 1, Math.max(0, a))];
+        for (let a = 0; a < L; a++) {
+          tmp[idx(a)] = sum / (2 * radius + 1);
+          sum += line[Math.min(L - 1, a + radius + 1)] - line[Math.max(0, a - radius)];
+        }
+      }
+      f.set(tmp);
+    }
+  }
+}
+
+export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width): WorldData {
+  const t0 = performance.now();
+  const seedHash = hashSeed(seed);
+  const rng = mulberry32(seedHash);
+  const nWarpX = createNoise2D(rng), nWarpY = createNoise2D(rng);
+  const nBase = createNoise2D(rng), nRidge = createNoise2D(rng), nRange = createNoise2D(rng);
+  const nIslet = createNoise2D(rng), nMeander = createNoise2D(rng);
+  const nRain = createNoise2D(rng), nMoist = createNoise2D(rng), nTemp = createNoise2D(rng);
+  const nPatch = createNoise2D(rng);
+
+  const N = width * height;
+  const S = Math.min(width, height);
+  const elevation = new Float32Array(N);
+  const moisture = new Float32Array(N);
+  const temperature = new Float32Array(N);
+  const biome = new Uint8Array(N);
+  const river = new Uint8Array(N);
+  const flow = new Int32Array(N).fill(-1);
+
+  // ── 1–2. Shape + raw elevation ──────────────────────────────────────────────
+  // Main body plus 3–5 lobes. Their sum (a soft union) gives peninsulas and bays.
+  const lobes = [{ x: 0, y: 0, r: 0.52, a: 1 }];
+  const lobeCount = 3 + Math.floor(rng() * 3);
+  for (let k = 0; k < lobeCount; k++) {
+    const ang = rng() * Math.PI * 2, d = 0.28 + rng() * 0.3;
+    lobes.push({ x: Math.cos(ang) * d, y: Math.sin(ang) * d, r: 0.16 + rng() * 0.18, a: 0.65 + rng() * 0.35 });
+  }
+  const raw = new Float32Array(N);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      // normalised coords in [-1, 1], domain-warped for a ragged coastline
+      const u = (x / width - 0.5) * 2 + fbm(nWarpX, x, y, 3, 1 / 160) * 0.2;
+      const v = (y / height - 0.5) * 2 + fbm(nWarpY, x, y, 3, 1 / 160) * 0.2;
+      let shape = 0;
+      for (const l of lobes) {
+        const dx = u - l.x, dy = v - l.y;
+        shape += l.a * Math.exp(-(dx * dx + dy * dy) / (l.r * l.r));
+      }
+      // The shape only decides where land is; it saturates inland (a plateau, not a dome),
+      // so interior relief comes from hills and mountain belts.
+      const inland = smoothstep(0.15, 0.6, shape);
+      const hills = fbm(nBase, x, y, 6, 1 / 120); // -1..1, rolling terrain
+      // Mountain belts: ridged crests, only where the low-frequency "range" field is high
+      const belt = smoothstep(0.1, 0.5, fbm(nRange, x, y, 2, 1 / 300));
+      const ridge = ridged(nRidge, x, y, 5, 1 / 170) * belt * inland;
+      const islets = Math.max(0, fbm(nIslet, x, y, 3, 1 / 28)) * 0.22 * (1 - inland);
+      // a gentle dome keeps the interior draining to the sea (otherwise it fills with lakes)
+      let e = Math.min(shape, 0.45) + Math.min(shape, 1) * 0.25 + hills * 0.2 + ridge * 0.45 + islets;
+      // force ocean near the map edge
+      const edge = Math.min(x, y, width - 1 - x, height - 1 - y) / S;
+      const f = smoothstep(0.015, 0.08, edge);
+      e = e * f - (1 - f);
+      raw[y * width + x] = e;
+    }
+  }
+  // Sea level as a percentile → land is always ~LAND_TARGET of the map.
+  const sorted = raw.slice().sort();
+  const thr = sorted[Math.floor(N * (1 - LAND_TARGET))];
+  const rawMin = sorted[0];
+
+  // Land heights by rank: h = rank^2.4. Ocean depth from distance to land + raw depth.
+  const landIdx: number[] = [];
+  for (let i = 0; i < N; i++) if (raw[i] >= thr) landIdx.push(i);
+  landIdx.sort((a, b) => raw[a] - raw[b]);
+  const land = landIdx.length;
+  for (let r = 0; r < land; r++) {
+    const h = (r / land) ** 2.4;
+    elevation[landIdx[r]] = SEA_LEVEL + h * (1 - SEA_LEVEL);
+  }
+  // A blurred land mask gives a smooth shelf around every coast (BFS distance would
+  // make diamond-shaped shallows around small islets).
+  const shelf = new Float32Array(N);
+  for (let i = 0; i < N; i++) shelf[i] = raw[i] >= thr ? 1 : 0;
+  blur(shelf, width, height, 3, 3);
+  for (let i = 0; i < N; i++) {
+    if (raw[i] >= thr) continue;
+    const depth = 0.07 * Math.sqrt(1 - shelf[i]) + 1.0 * ((thr - raw[i]) / (thr - rawMin + 1e-9));
+    elevation[i] = Math.max(0.01, SEA_LEVEL - 0.002 - depth);
+  }
+
+  // ── 3. Drainage via priority-flood (Barnes et al.) ──────────────────────────
+  // Runs on the raw heights: rank redistribution preserves order, so flow directions are
+  // the same, but depression depths stay comparable between lowland and highland.
+  // Flood inward from the ocean, always expanding the lowest frontier tile; each tile
+  // drains to whoever reached it. `spill` is the water level the flood needed.
+  // Inside a filled depression every tile has the same spill level, so ties are broken
+  // by a smooth seeded noise (`key`): rivers meander across flats instead of running in
+  // the straight lines a scan-order tie-break produces.
+  const spill = new Float64Array(N);
+  const key = new Float64Array(N);
+  const closed = new Uint8Array(N);
+  const order = new Int32Array(N);
+  let orderLen = 0;
+  const heap = new MinHeap(key);
+  const tie = (i: number) => {
+    const x = i % width, y = (i / width) | 0;
+    return (fbm(nMeander, x, y, 2, 1 / 10) * 0.5 + 0.5) * 3e-4 + hash2(x, y, seedHash) * 2e-5;
+  };
+  for (let i = 0; i < N; i++) {
+    if (raw[i] < thr) { closed[i] = 1; spill[i] = key[i] = raw[i]; heap.push(i); }
+  }
+  while (heap.size) {
+    const c = heap.pop();
+    order[orderLen++] = c;
+    const cx = c % width, cy = (c / width) | 0;
+    for (let k = 0; k < 4; k++) {
+      const x = cx + DX[k], y = cy + DY[k];
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const n = y * width + x;
+      if (closed[n]) continue;
+      closed[n] = 1;
+      flow[n] = c;
+      spill[n] = Math.max(raw[n], spill[c]);
+      key[n] = Math.max(spill[n] + tie(n), key[c] + 1e-9);
+      heap.push(n);
+    }
+  }
+  // Lakes: depressions the flood had to fill noticeably.
+  const lake = new Uint8Array(N);
+  let lakeTiles = 0;
+  for (let i = 0; i < N; i++) {
+    if (raw[i] >= thr && spill[i] - raw[i] > LAKE_DEPTH) { lake[i] = 1; lakeTiles++; }
+  }
+
+  // ── 4. Rain from a prevailing wind ──────────────────────────────────────────
+  // March along the wind's dominant axis; each tile takes its humidity from the tile
+  // one step upwind (interpolated across the minor axis).
+  const windAngle = rng() * Math.PI * 2;
+  const wx = Math.cos(windAngle), wy = Math.sin(windAngle);
+  const alongX = Math.abs(wx) >= Math.abs(wy);
+  const L = alongX ? width : height, M = alongX ? height : width;
+  const dir = Math.sign(alongX ? wx : wy) || 1;
+  const drift = alongX ? wy / Math.abs(wx) : wx / Math.abs(wy); // minor-axis offset per step
+  const at = (maj: number, min: number) => (alongX ? min * width + maj : maj * width + min);
+  const hum = new Float32Array(N);
+  const rain = new Float32Array(N);
+  for (let a = 0; a < L; a++) {
+    const maj = dir > 0 ? a : L - 1 - a;
+    for (let b = 0; b < M; b++) {
+      const i = at(maj, b);
+      let hu = 1, eUp = SEA_LEVEL;
+      if (a > 0) {
+        const fb = Math.min(M - 1, Math.max(0, b - drift));
+        const b0 = Math.floor(fb), b1 = Math.min(M - 1, b0 + 1), f = fb - b0;
+        const i0 = at(maj - dir, b0), i1 = at(maj - dir, b1);
+        hu = hum[i0] * (1 - f) + hum[i1] * f;
+        eUp = Math.max(SEA_LEVEL, elevation[i0] * (1 - f) + elevation[i1] * f);
+      }
+      const e = elevation[i];
+      if (e < SEA_LEVEL) {
+        hu += (1 - hu) * 0.06; // the sea recharges the air
+        rain[i] = hu * 0.004;
+      } else {
+        const climb = e - eUp;
+        // base drizzle + orographic rain on rising ground; descending air rains less
+        const rate = climb > 0 ? 0.0025 + climb * 10 : 0.0015;
+        const r = hu * Math.min(0.45, rate);
+        rain[i] = r;
+        hu -= r;
+        if (lake[i]) hu += (1 - hu) * 0.03; // lakes give a little back
+      }
+      hum[i] = hu;
+    }
+  }
+  blur(rain, width, height, 4, 2);
+  // Regional variety (storm tracks): ±35%
+  const landRain: number[] = [];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
-      const e = elevation[i];
-      const m0 = fbm(nMoist, x * scale, y * scale, 4, 1 / 70) * 0.5 + 0.5;
-      const wet = dist[i] === 255 ? 0 : Math.max(0, 1 - dist[i] / 12);
-      const m = Math.min(1, Math.max(0, m0 * 0.9 + wet * 0.22 - 0.06));
-      const h = Math.max(0, (e - SEA_LEVEL) / (1 - SEA_LEVEL));
-      // warmer to the south, colder with altitude, plus broad noise
+      rain[i] *= 1 + fbm(nRain, x, y, 3, 1 / 220) * 0.35;
+      if (elevation[i] >= SEA_LEVEL) landRain.push(rain[i]);
+    }
+  }
+  // Normalise by the median, not the mean: wet mountain slopes would inflate the mean
+  // and make ordinary lowland read as dry.
+  landRain.sort((a, b) => a - b);
+  const rainMedian = landRain[landRain.length >> 1] || 1;
+  for (let i = 0; i < N; i++) rain[i] /= rainMedian; // 1 = typical land rainfall
+  for (let k = 0; k < landRain.length; k++) landRain[k] /= rainMedian;
+  // Rain percentile among land tiles (0 = driest, 1 = wettest). Raw rain spans orders of
+  // magnitude (windward slopes vs rain shadows); the percentile spreads biomes evenly
+  // across the Whittaker bands while keeping the wet/dry geography.
+  const rainRank = (r: number) => {
+    let lo = 0, hi = landRain.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (landRain[mid] < r) lo = mid + 1; else hi = mid; }
+    return lo / landRain.length;
+  };
+
+  // ── 5. Rivers: rain-weighted flow accumulation (reverse flood order) ───────
+  const acc = new Float32Array(N);
+  // capped so a very wet coast doesn't sprout a stream every few tiles
+  for (let i = 0; i < N; i++) if (elevation[i] >= SEA_LEVEL) acc[i] = Math.min(rain[i], 2.5);
+  for (let j = orderLen - 1; j >= 0; j--) {
+    const i = order[j];
+    if (flow[i] >= 0) acc[flow[i]] += acc[i];
+  }
+  let riverTiles = 0;
+  for (let i = 0; i < N; i++) {
+    if (elevation[i] < SEA_LEVEL || lake[i] || acc[i] < RIVER_MIN) continue;
+    river[i] = acc[i] >= RIVER_HUGE ? 3 : acc[i] >= RIVER_BIG ? 2 : 1;
+    riverTiles++;
+  }
+
+  // ── 6–8. Moisture, temperature, biomes ──────────────────────────────────────
+  const coast = distanceField(width, height, (i) => elevation[i] < SEA_LEVEL, 254);
+  const fresh = distanceField(width, height, (i) => lake[i] === 1 || river[i] > 0, 6);
+  const climateBase = 0.4 + rng() * 0.22; // some seeds are cooler, some warmer
+  const aridity = (rng() - 0.5) * 0.16; // some seeds are drier, some wetter
+  const hOf = (i: number) => Math.max(0, (elevation[i] - SEA_LEVEL) / (1 - SEA_LEVEL));
+  const biomeCounts = new Array(BIOME_COUNT).fill(0);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const h = hOf(i);
+      // moisture: rain on a saturating curve, wetter beside rivers and lakes, a little noise
+      const riparian = fresh[i] === 255 ? 0 : (1 - fresh[i] / 6) * (river[i] === 0 ? 0.22 : 0.3);
+      const m = clamp01(0.1 + rainRank(rain[i]) * 0.8 - aridity + riparian + fbm(nMoist, x, y, 4, 1 / 50) * 0.11);
+      // temperature: north is cold, height is cold, the sea moderates the coast
       const lat = y / height - 0.5;
-      const t = Math.min(1, Math.max(0, 0.64 + lat * 0.6 - h * 0.5 + fbm(nTemp, x * scale, y * scale, 3, 1 / 120) * 0.3));
+      let t = climateBase + lat * 0.7 - h * 0.45 + fbm(nTemp, x, y, 3, 1 / 260) * 0.08;
+      t += (0.55 - t) * 0.12 * Math.exp(-coast[i] / 8);
+      t = clamp01(t);
       moisture[i] = m;
       temperature[i] = t;
-      biome[i] = lake[i] ? Biome.Lake : classify(e, m, t, SEA_LEVEL);
+      const patch = fbm(nPatch, x, y, 3, 1 / 36) * 0.5 + 0.5;
+      let b: Biome;
+      if (elevation[i] < SEA_LEVEL) b = classifyOcean(elevation[i], SEA_LEVEL, t, patch);
+      else if (lake[i]) b = Biome.Lake;
+      else {
+        let slope = 0;
+        for (let k = 0; k < 4; k++) {
+          const nx = x + DX[k], ny = y + DY[k];
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          slope = Math.max(slope, Math.abs(h - hOf(ny * width + nx)));
+        }
+        b = classifyLand({ h, m, t, coast: coast[i], fresh: fresh[i], slope, patch });
+      }
+      biome[i] = b;
+      biomeCounts[b]++;
     }
   }
 
   return {
-    seed, width, height, elevation, moisture, temperature, biome, river, flow,
-    stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0) },
+    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle,
+    stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },
   };
 }

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "shot": "node scripts/screenshot.mjs"
+    "shot": "node scripts/screenshot.mjs",
+    "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",
