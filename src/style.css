@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #183c5e; }
+body { font: 12px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: #e8eef3; }
+#app canvas { display: block; image-rendering: pixelated; cursor: grab; }
+
+.hud {
+  position: fixed; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center;
+  pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+.hud.top { top: 12px; }
+.hud.bottom { bottom: 12px; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+.title { letter-spacing: 2px; padding: 6px 10px; background: #0b1a29e6; border: 2px solid #2c4a66; }
+.sep { flex: 1; }
+
+input, button, #time {
+  font: inherit; color: inherit; background: #0b1a29e6; border: 2px solid #2c4a66;
+  padding: 5px 9px; border-radius: 0;
+}
+input { width: 120px; outline: none; }
+input:focus { border-color: #7fb4dc; }
+button { cursor: pointer; }
+button:hover { border-color: #7fb4dc; }
+#speeds, #eras { display: flex; gap: 4px; }
+#eras button.on, #speeds button.on { background: #2c4a66; border-color: #7fb4dc; }
+
+#inspect:not(:empty), #paint:not(:empty), #status, .help { background: #0b1a29e6; padding: 4px 8px; border: 2px solid #2c4a66; }
+.help { color: #8aa4bb; }

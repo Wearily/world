@@ -1,0 +1,117 @@
+// Pan/zoom camera. Drag to pan, wheel to zoom around the cursor, WASD/arrows to move.
+// Zoom snaps to fixed steps and positions round to whole pixels so pixel art stays crisp.
+
+import type { Container } from 'pixi.js';
+
+const ZOOMS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 6];
+
+export class Camera {
+  x = 0; // world px at screen top-left
+  y = 0;
+  private zi = 3;
+  private keys = new Set<string>();
+  private drag: { sx: number; sy: number; cx: number; cy: number } | null = null;
+  onChange?: () => void;
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private target: Container,
+    private worldW: number,
+    private worldH: number,
+  ) {
+    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', this.onDown);
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keyup', this.onKey);
+  }
+
+  get zoom() { return ZOOMS[this.zi]; }
+
+  setWorldSize(w: number, h: number) { this.worldW = w; this.worldH = h; }
+
+  /** Largest zoom step where the whole island fits, centred. */
+  fit() {
+    const sw = this.canvas.clientWidth, sh = this.canvas.clientHeight;
+    this.zi = 0;
+    for (let k = ZOOMS.length - 1; k >= 0; k--) {
+      if (this.worldW * ZOOMS[k] <= sw * 1.5 && this.worldH * ZOOMS[k] <= sh * 1.5) { this.zi = k; break; }
+    }
+    this.x = this.worldW / 2 - sw / 2 / this.zoom;
+    this.y = this.worldH / 2 - sh / 2 / this.zoom;
+    this.apply();
+  }
+
+  /** Centre on a world point at a given zoom step (e.g. 4 = 4×). */
+  focus(wx: number, wy: number, zoom: number) {
+    const k = ZOOMS.indexOf(zoom);
+    if (k >= 0) this.zi = k;
+    this.x = wx - this.canvas.clientWidth / 2 / this.zoom;
+    this.y = wy - this.canvas.clientHeight / 2 / this.zoom;
+    this.apply();
+  }
+
+  screenToWorld(sx: number, sy: number) {
+    return { x: this.x + sx / this.zoom, y: this.y + sy / this.zoom };
+  }
+
+  /** Call every frame (handles keyboard panning). */
+  update(dtMs: number) {
+    let dx = 0, dy = 0;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) dx--;
+    if (this.keys.has('d') || this.keys.has('arrowright')) dx++;
+    if (this.keys.has('w') || this.keys.has('arrowup')) dy--;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) dy++;
+    if (dx || dy) {
+      const speed = (700 * dtMs) / 1000 / this.zoom;
+      this.x += dx * speed;
+      this.y += dy * speed;
+      this.apply();
+    }
+  }
+
+  apply() {
+    const sw = this.canvas.clientWidth, sh = this.canvas.clientHeight;
+    const z = this.zoom;
+    const margin = 200 / z;
+    this.x = Math.min(Math.max(this.x, -margin - sw / z / 2), this.worldW + margin - sw / z / 2);
+    this.y = Math.min(Math.max(this.y, -margin - sh / z / 2), this.worldH + margin - sh / z / 2);
+    this.target.scale.set(z);
+    this.target.position.set(Math.round(-this.x * z), Math.round(-this.y * z));
+    this.onChange?.();
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const before = this.screenToWorld(e.offsetX, e.offsetY);
+    this.zi = Math.min(ZOOMS.length - 1, Math.max(0, this.zi + (e.deltaY < 0 ? 1 : -1)));
+    this.x = before.x - e.offsetX / this.zoom;
+    this.y = before.y - e.offsetY / this.zoom;
+    this.apply();
+  };
+
+  private onDown = (e: PointerEvent) => {
+    this.drag = { sx: e.clientX, sy: e.clientY, cx: this.x, cy: this.y };
+    this.canvas.style.cursor = 'grabbing';
+  };
+
+  private onMove = (e: PointerEvent) => {
+    if (!this.drag) return;
+    this.x = this.drag.cx - (e.clientX - this.drag.sx) / this.zoom;
+    this.y = this.drag.cy - (e.clientY - this.drag.sy) / this.zoom;
+    this.apply();
+  };
+
+  private onUp = () => {
+    this.drag = null;
+    this.canvas.style.cursor = '';
+  };
+
+  private onKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (e.type === 'keydown') this.keys.add(k);
+    else this.keys.delete(k);
+  };
+}

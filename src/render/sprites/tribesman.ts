@@ -1,0 +1,193 @@
+// Tribe member sprite, 10×15 px, built from parts (head + body + legs + role prop)
+// so one set of drawings covers every skin tone, hair style, outfit and role.
+//
+// Canvas rows:  0–1 headgear · 2–6 head · 7 chin · 8–11 body · 12–13 legs · 14 shadow
+// Canvas cols:  0 and 9 are free for held props; the body lives in cols 1–8.
+
+import type { Texture } from 'pixi.js';
+import { gridToTexture, layer, mirror, rgb, shadeOf, type Grid, type Palette, type RGBA } from './pixelArt';
+
+import { ROLES, type Role } from '../../sim/roles';
+
+export type Dir = 'down' | 'up' | 'right' | 'left';
+export type { Role };
+export type HairStyle = 'short' | 'long';
+
+export interface Look {
+  skin: number; // index into SKINS
+  hair: number; // index into HAIRS
+  hairStyle: HairStyle;
+  role: Role;
+}
+
+// ── Colours ─────────────────────────────────────────────────────────────
+export const SKINS: RGBA[] = [rgb('#f0c8a2'), rgb('#d9a477'), rgb('#b07a50'), rgb('#7d5235')];
+export const HAIRS: RGBA[] = [rgb('#2a201c'), rgb('#4a3020'), rgb('#6e4a2c'), rgb('#8c3c22'), rgb('#c9a055')];
+const ELDER_HAIR = rgb('#b4b0aa');
+const TUNIC: Record<Role, RGBA> = {
+  villager: rgb('#9a7a55'), // plain hide
+  gatherer: rgb('#5f8a4a'),
+  hunter: rgb('#6a4a30'),
+  farmer: rgb('#c2a46a'), // undyed linen
+  crafter: rgb('#5d6a78'), // dyed blue-grey
+  elder: rgb('#6a5a8c'),
+  leader: rgb('#b33a2c'),
+};
+
+function palette(look: Look): Palette {
+  const skin = SKINS[look.skin];
+  const hair = look.role === 'elder' ? ELDER_HAIR : HAIRS[look.hair];
+  const tunic = TUNIC[look.role];
+  return {
+    O: rgb('#2b1d16'), // outline
+    E: rgb('#1a1210'), // eyes
+    S: skin, s: shadeOf(skin, 0.82),
+    H: hair, h: shadeOf(hair, 0.72),
+    C: tunic, c: shadeOf(tunic, 0.75),
+    B: rgb('#5e4027'), // belt
+    F: rgb('#3e2a1c'), // feet
+    x: [0, 0, 0, 0.28], // ground shadow
+    T: rgb('#a29c94'), t: rgb('#6f6a64'), // stone
+    W: rgb('#8a5c34'), w: rgb('#5c3a1e'), // wood
+    G: rgb('#c49a55'), g: rgb('#8e6a34'), // basket weave
+    R: rgb('#d2452f'), Y: rgb('#e8b840'), K: rgb('#ece4d2'), // feathers, bone
+    Z: rgb('#f0dc98'), z: rgb('#a07c30'), // straw hat
+    A: rgb('#6e4a2e'), // leather apron
+  };
+}
+
+// ── Parts (8 px wide) ───────────────────────────────────────────────────
+const HEAD: Record<'down' | 'up' | 'right', Record<HairStyle, Grid>> = {
+  down: {
+    short: ['..OOOO..', '.OHHHHO.', 'OHHHHHhO', 'OHSSSShO', 'OSESSEsO', '.OSSSsO.'],
+    long: ['..OOOO..', '.OHHHHO.', 'OHHHHHhO', 'OHSSSShO', 'OHESSEhO', 'OHSSSshO'],
+  },
+  up: {
+    short: ['..OOOO..', '.OHHHHO.', 'OHHHHHhO', 'OHHHHHhO', 'OhHHHHhO', '.OSSSsO.'],
+    long: ['..OOOO..', '.OHHHHO.', 'OHHHHHhO', 'OHHHHHhO', 'OHHHHHhO', 'OhHHHHhO'],
+  },
+  right: {
+    short: ['..OOOO..', '.OHHHHO.', 'OHHHHHSO', 'OHhSSSSO', 'OHhSSESO', '.OsSSSO.'],
+    long: ['..OOOO..', '.OHHHHO.', 'OHHHHHSO', 'OHHhSSSO', 'OHHhSESO', 'OHhsSSO.'],
+  },
+};
+
+const BODY: Record<'down' | 'up' | 'right', Grid> = {
+  down: ['OCCCCCcO', 'SCCCCCcS', 'OBBBBBBO', '.OCCCcO.'],
+  up: ['OCCCCCcO', 'SCCCCCcS', 'OBBBBBBO', '.OCCCcO.'],
+  right: ['.OCCcCO.', '.OCCcCO.', '.OBBsBO.', '.OCCCcO.'],
+};
+
+// Walk cycle uses frames [stand, stepA, stand, stepB]
+const LEGS: Record<'down' | 'up' | 'right', [Grid, Grid, Grid]> = {
+  down: [['..s..s..', '..F..F..'], ['..s..F..', '..F.....'], ['..F..s..', '.....F..']],
+  up: [['..s..s..', '..F..F..'], ['..s..F..', '..F.....'], ['..F..s..', '.....F..']],
+  right: [['...ss...', '...FFF..'], ['..s..s..', '.FF..FF.'], ['...s.s..', '...FF.FF']],
+};
+const WALK = [0, 1, 0, 2] as const;
+
+// ── Role props (full 10×15 overlays) ────────────────────────────────────
+const blank = (): string[][] => Array.from({ length: 15 }, () => Array(10).fill('.'));
+const toGrid = (a: string[][]): Grid => a.map((r) => r.join(''));
+function draw(a: string[][], x: number, y: number, rows: string[]) {
+  rows.forEach((r, dy) => [...r].forEach((ch, dx) => {
+    if (ch !== '.' && a[y + dy] && x + dx >= 0 && x + dx < 10) a[y + dy][x + dx] = ch;
+  }));
+}
+
+function prop(role: Role, dir: 'down' | 'up' | 'right'): Grid {
+  const a = blank();
+  const pole = (col: number, top: number, bottom: number, tip?: string[]) => {
+    for (let y = top; y <= bottom; y++) a[y][col] = y % 3 === 0 ? 'w' : 'W';
+    if (tip) draw(a, col, top - tip.length, tip);
+  };
+  switch (role) {
+    case 'hunter': {
+      const col = dir === 'down' ? 9 : dir === 'up' ? 0 : 8;
+      pole(col, 3, 13, ['T', 't']);
+      break;
+    }
+    case 'elder': {
+      const col = dir === 'down' ? 9 : dir === 'up' ? 0 : 8;
+      pole(col, 3, 13);
+      a[2][col] = 'w';
+      if (dir !== 'up') draw(a, dir === 'down' ? 3 : 4, 7, dir === 'down' ? ['hHHh'] : ['hHH']); // beard
+      break;
+    }
+    case 'gatherer':
+      if (dir === 'down') draw(a, 7, 9, ['OOO', 'GgG', 'gGg']);
+      else if (dir === 'up') draw(a, 3, 8, ['OOOO', 'GgGg', 'gGgG']);
+      else draw(a, 0, 8, ['OOO', 'GgG', 'gGg']);
+      break;
+    case 'farmer': {
+      // straw hat with a wide brim + hoe
+      if (dir === 'right') draw(a, 1, 1, ['..ZZZZ..', 'zZZZZZZZ']);
+      else draw(a, 1, 1, ['..ZZZZ..', 'zZZZZZZz']);
+      const col = dir === 'down' ? 9 : dir === 'up' ? 0 : 8;
+      pole(col, 4, 13);
+      if (dir === 'up') draw(a, 0, 3, ['tt']);
+      else draw(a, col - 1, 3, ['tt']);
+      break;
+    }
+    case 'crafter': {
+      // leather apron + stone hammer
+      if (dir === 'down') draw(a, 3, 9, ['AAAA', 'AAAA', 'AAAA']);
+      if (dir === 'right') draw(a, 5, 9, ['AA', 'AA', 'AA']);
+      const col = dir === 'down' ? 9 : dir === 'up' ? 0 : 8;
+      if (dir !== 'up') { pole(col, 8, 12); draw(a, col - 1, 7, dir === 'down' ? ['tT'] : ['Tt']); }
+      break;
+    }
+    case 'leader':
+      if (dir === 'right') draw(a, 3, 0, ['R.Y.', 'RYRY']);
+      else draw(a, 3, 0, ['.R..', 'RYYR'].map((r) => r.padEnd(4, '.')));
+      if (dir === 'down') draw(a, 3, 8, ['KTKK']); // bone necklace
+      break;
+  }
+  return toGrid(a);
+}
+
+// ── Assembly ────────────────────────────────────────────────────────────
+const pad = (r: string) => `.${r}.`;
+
+function compose(look: Look, dir: 'down' | 'up' | 'right', frame: number): Grid {
+  const base: Grid = [
+    '..........',
+    '..........',
+    ...HEAD[dir][look.hairStyle].map(pad),
+    ...BODY[dir].map(pad),
+    ...LEGS[dir][WALK[frame]].map(pad),
+    '..xxxxxx..',
+  ];
+  return layer(base, prop(look.role, dir));
+}
+
+export type SpriteSet = Record<Dir, Texture[]>;
+
+/** Bake all 16 frames (4 directions × 4 walk frames) for one look. */
+export function bakeTribesman(look: Look): SpriteSet {
+  const pal = palette(look);
+  const set = { down: [], up: [], right: [], left: [] } as SpriteSet;
+  for (let f = 0; f < 4; f++) {
+    set.down.push(gridToTexture(compose(look, 'down', f), pal));
+    set.up.push(gridToTexture(compose(look, 'up', f), pal));
+    const side = compose(look, 'right', f);
+    set.right.push(gridToTexture(side, pal));
+    set.left.push(gridToTexture(mirror(side), pal));
+  }
+  return set;
+}
+
+export { ROLES };
+const COMMON: Role[] = ['villager', 'villager', 'gatherer', 'hunter', 'farmer', 'crafter'];
+
+export function randomLook(rand: () => number, role?: Role): Look {
+  return {
+    skin: Math.floor(rand() * SKINS.length),
+    hair: Math.floor(rand() * HAIRS.length),
+    hairStyle: rand() < 0.5 ? 'short' : 'long',
+    role: role ?? COMMON[Math.floor(rand() * COMMON.length)],
+  };
+}
+
+export const SPRITE_W = 10;
+export const SPRITE_H = 15;
