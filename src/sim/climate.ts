@@ -14,7 +14,7 @@ import { SEA_LEVEL, type WorldData } from './worldgen';
 
 export const WCELL = 16;
 /** How far fronts move, in weather cells per day. */
-const FRONT_SPEED = 2.5;
+const FRONT_SPEED = 0.8; // weather cells per day (~13 tiles): fronts drift, they don't race
 
 export interface Weather {
   gw: number;
@@ -90,7 +90,7 @@ export function updateWeather(wx: Weather, tick: number) {
   for (let cy = 0; cy < wx.gh; cy++) {
     for (let cx = 0; cx < wx.gw; cx++) {
       const k = cy * wx.gw + cx;
-      const x = (cx - dx) / 9, y = (cy - dy) / 9, z = days * 0.12;
+      const x = (cx - dx) / 9, y = (cy - dy) / 9, z = days * 0.08;
       const n = wx.noise(x, y, z) * 0.7 + wx.noise(x * 2.3, y * 2.3, z * 1.7) * 0.3;
       const v = n + (wx.wetness[k] - 0.5) * 0.7 + bias;
       wx.cloud[k] = smooth(-0.15, 0.45, v);
