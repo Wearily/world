@@ -70,7 +70,7 @@ export interface CampSnapshot {
   x: number; y: number;
   active: boolean;
   fire: number;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed'; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent'; x: number; y: number; progress: number; angle: number }[];
 }
 
 export type ToSim =

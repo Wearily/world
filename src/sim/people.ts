@@ -47,7 +47,7 @@ export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gatheri
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent';
 export interface Structure { kind: StructureKind; x: number; y: number; progress: number; angle: number }
 export interface Camp {
   id: number;
@@ -60,6 +60,8 @@ export interface Camp {
   fire: number;
   food: number; // stored food, in person-days × 0.3 (energy units)
   wood: number; // armfuls
+  /** scraped hides kept at camp (from kills): tents, later clothing */
+  hides: number;
   structures: Structure[];
 }
 
@@ -298,6 +300,8 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   const c: Camp = {
     id: s.camps.length, x, y, shelter, founded: day, left: -1,
     fire: ember ? 0.45 : 0, food: prev ? prev.food * 0.8 : 1.5, wood: prev ? Math.min(prev.wood, 3) : 2, structures: [],
+    // hides come along, and so do the tents (rolled up: their hides go up again at the new camp)
+    hides: prev ? prev.hides + prev.structures.filter((t) => t.kind === 'tent').length * TENT_HIDES : 0,
   };
   // plan the camp: a hearth, a bed per adult, windbreaks on the windward side (not in a cave)
   c.structures.push({ kind: 'hearth', x, y: y + 0.3, progress: 0, angle: 0 });
@@ -327,7 +331,46 @@ function dryGround(w: WorldData, x: number, y: number, r = 1): boolean {
   return true;
 }
 
+const SHELTER_CAP = { leanto: 4, tent: 5 } as const;
+const TENT_HIDES = 3;
+
+/**
+ * Shelters for sleeping in the open: lean-tos of poles and boughs (known from the start),
+ * hide tents once someone knows how and the camp has the hides. A cave or overhang needs none.
+ * Planned round the leeward side of the hearth; built like any structure.
+ */
+function planShelters(s: Society, w: WorldData, c: Camp) {
+  if (c.shelter !== 0 || c.left >= 0) return;
+  let sleepers = 0, mask = 0;
+  for (let i = 0; i < s.n; i++) if (s.alive[i]) { sleepers++; mask |= s.knows[i]; }
+  const shelters = c.structures.filter((t) => t.kind === 'leanto' || t.kind === 'tent');
+  const cap = shelters.reduce((n, t) => n + SHELTER_CAP[t.kind as 'leanto' | 'tent'], 0);
+  const tentKnown = knows(mask, K.hideTent);
+  const wantTent = tentKnown && c.hides >= TENT_HIDES;
+  // upgrade: a tent goes up where a lean-to stood (the lean-to is taken down for poles)
+  if (wantTent && cap >= sleepers) {
+    const lt = shelters.find((t) => t.kind === 'leanto');
+    if (!lt) return;
+    lt.kind = 'tent'; lt.progress = 0; c.hides -= TENT_HIDES;
+    return;
+  }
+  if (cap >= sleepers || (!wantTent && !knows(mask, K.leanTo))) return;
+  const wa = w.windAngle; // wind blows toward wa: shelters go on the leeward side, backs to the wind
+  for (let k = 0; k < 12; k++) {
+    const a = wa + ((shelters.length + k) * 0.95) % (Math.PI * 1.6) - 0.8;
+    const r = 2.4 + (k % 3) * 0.5;
+    const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r;
+    if (!dryGround(w, x, y, 0) || !reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
+    if (c.structures.some((t) => Math.hypot(t.x - x, t.y - y) < 1.6)) continue;
+    const kind = wantTent ? 'tent' : 'leanto';
+    if (kind === 'tent') c.hides -= TENT_HIDES;
+    c.structures.push({ kind, x, y, progress: 0, angle: wa + Math.PI });
+    return;
+  }
+}
+
 function planBeds(s: Society, w: WorldData, c: Camp) {
+  if (c.shelter === 0) return; // in the open they sleep under lean-tos and tents (planShelters)
   const want = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.age[i] > 12 * YEAR).length;
   const have = c.structures.filter((t) => t.kind === 'bed').length;
   const wa = w.windAngle;
@@ -371,7 +414,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
     c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * DAY);
   }
-  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
+  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); if (s.camps[s.camp]) planShelters(s, w, s.camps[s.camp]); if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
@@ -411,6 +454,12 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     if (c.fire > 0) protect += 0.7;
     if (c.shelter === 2) protect += 0.5; else if (c.shelter === 1) protect += 0.35;
     if (c.structures.some((st) => st.kind === 'windbreak' && st.progress >= 1)) protect += 0.25;
+    if (s.task[i] === Task.Sleep) {
+      // under a roof for the night: a hide tent is far warmer than boughs
+      let cap = 0, tent = false;
+      for (const st of c.structures) if ((st.kind === 'tent' || st.kind === 'leanto') && st.progress >= 1) { cap += SHELTER_CAP[st.kind]; tent ||= st.kind === 'tent'; }
+      if (cap > 0) protect += (tent ? 0.55 : 0.35) * Math.min(1, cap / Math.max(1, livingCount(s)));
+    }
   }
   const stress = Math.max(0, need - protect);
   s.cold[i] = stress;
@@ -576,6 +625,8 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   } else if (!adult) {
     options.push([Task.Gather, 0.45, 'Helping gather near camp']);
   }
+  // summer and autumn: hunters go out for hides as well as meat (tents, winter clothes)
+  if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.25 && dp < 0.65 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
   if (adult && !night && dp < 0.7) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
   if (dp > 0.7 || dp < 0.25) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
   options.push([Task.Idle, 0.2, 'Resting']);
@@ -698,8 +749,12 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
 /** Where person i sits/sleeps in camp: their bed, or a spot around the hearth. */
 function campSpot(s: Society, i: number): [number, number] {
   const c = s.camps[s.camp];
-  const beds = c.structures.filter((st) => st.kind === 'bed' && st.progress >= 1);
-  if (s.task[i] === Task.Sleep && beds.length) { const b = beds[i % beds.length]; return [b.x, b.y]; }
+  if (s.task[i] === Task.Sleep) {
+    const sh = c.structures.filter((st) => (st.kind === 'tent' || st.kind === 'leanto') && st.progress >= 1);
+    if (sh.length) { const b = sh[i % sh.length]; const o = ((i * 7) % 5 - 2) * 0.18; return [b.x + o, b.y + 0.15]; }
+    const beds = c.structures.filter((st) => st.kind === 'bed' && st.progress >= 1);
+    if (beds.length) { const b = beds[i % beds.length]; return [b.x, b.y]; }
+  }
   const a = (i * 2.399) % (Math.PI * 2);
   return [c.x + Math.cos(a) * 1.4, c.y + 0.3 + Math.sin(a) * 1.1];
 }
@@ -824,14 +879,20 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const st = c.structures[s.target[i]];
       if (!st || st.progress >= 1) { set(s, i, Task.Idle, ''); break; }
       if (step(s, w, i, st.x + 0.5, st.y + 0.6, WALK) > 0.4) break;
-      if (st.kind === 'windbreak' && st.progress === 0) {
-        if (c.wood < 1) { set(s, i, Task.Wood, 'Need branches for a windbreak'); pickSpot(s, w, eco, i, Task.Wood); break; }
-        c.wood -= 1;
+      if ((st.kind === 'windbreak' || st.kind === 'leanto' || st.kind === 'tent') && st.progress === 0) {
+        const need = st.kind === 'leanto' ? 2 : 1;
+        if (c.wood < need) { set(s, i, Task.Wood, st.kind === 'windbreak' ? 'Need branches for a windbreak' : 'Need poles for a shelter'); pickSpot(s, w, eco, i, Task.Wood); break; }
+        c.wood -= need;
       }
-      const secs = st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : 6;
+      // working hides and poles together, someone sees how hides could make a roof
+      if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DT / 25) {
+        learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
+      }
+      const secs = st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : 6;
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
-        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind}.`);
+        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? 'lean-to' : st.kind === 'tent' ? 'hide tent' : st.kind}.`);
+        if (st.kind === 'tent' && !s.events.some((e) => e.text.startsWith('The first hide tent'))) event(s, day, 'The first hide tent stands in the camp.');
         if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
         set(s, i, Task.Idle, '');
       }
@@ -858,6 +919,9 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
           const meat = cIdx >= 0 ? Math.min(fauna.meat[cIdx], 25) : 0;
           if (cIdx >= 0) fauna.meat[cIdx] -= meat;
           s.carryFood[i] += meat * MEAT;
+          // the skin comes home too: a big animal gives a hide (or two), small ones a pelt
+          const kg = sp.mass * (young ? 0.3 : 1);
+          if (c) c.hides += kg >= 150 ? 2 : kg >= 15 ? 1 : kg >= 2 ? 0.35 : 0;
           log(s, i, day, `Killed a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
           event(s, day, `${s.name[i]} brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
           s.stalking[i] = 0;
@@ -1017,6 +1081,7 @@ function arrive(s: Society, w: WorldData, day: number) {
   }
   foundCamp(s, w, m.x, m.y, m.shelter, day, m.ember);
   planBeds(s, w, s.camps[s.camp]);
+  planShelters(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
   event(s, day, `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
   s.move = null;

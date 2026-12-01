@@ -88,6 +88,66 @@ function bed(): Painter {
   return p;
 }
 
+/** Lean-to: boughs laid on a sloping frame, seen from the front-left; the open side in shade. */
+function leanto(): Painter {
+  const p = new Painter(24, 16);
+  const pole = [hex('#8a6a48'), hex('#5e4228')];
+  const leaf = [hex('#76904a'), hex('#5c743a'), hex('#8ea052'), hex('#7a6a40'), hex('#4c6232')];
+  const top = 2, bot = 13;
+  // the open gable end (right): a dark triangle under the roof, poles showing
+  for (let y = top; y <= bot; y++) {
+    const xr = 21, xl = Math.round(21 - ((y - top) / (bot - top)) * 6);
+    for (let x = xl; x <= xr; x++) p.set(x, y, y > bot - 1 ? hex('#3a2c20') : hex('#281e16'));
+  }
+  p.line(21, top, 21, bot, pole[1]);
+  p.line(21, top, 15, bot, pole[1]);
+  // the sloping bough roof: a parallelogram leaning down toward the front-left
+  for (let y = top; y <= bot; y++) {
+    const shift = Math.round(((y - top) / (bot - top)) * 6);
+    for (let x = 7 - shift; x <= 21 - shift; x++) {
+      const band = (y - top) % 3 === 2; // layered rows of boughs
+      const k = Math.floor(hash2(x, y, 13) * 3);
+      let c = band ? leaf[4] : leaf[k];
+      if (y === top) c = leaf[2]; // lit edge
+      if (hash2(x, y, 17) < 0.08) c = leaf[3]; // dead leaves
+      p.set(x, y, c);
+    }
+  }
+  // ridge pole sticking out both ends
+  p.line(5, top, 23, top, pole[0]);
+  p.outline(COL.outline);
+  return p;
+}
+
+/** Hide tent: scraped hides stitched over a cone of poles, door flap at the front. */
+function tent(): Painter {
+  const p = new Painter(18, 22);
+  const hideL = hex('#c8a878'), hide = hex('#a8885c'), hideD = hex('#86683f'), seam = hex('#6e5434');
+  const pole = hex('#5a3e26');
+  const apex = 4, base = 19;
+  for (let y = apex; y <= base; y++) {
+    const half = ((y - apex) / (base - apex)) * 8;
+    for (let x = Math.round(9 - half); x <= Math.round(9 + half); x++) {
+      const t = (x - (9 - half)) / Math.max(1, half * 2); // 0 left .. 1 right
+      let c = t < 0.3 ? hideL : t < 0.7 ? hide : hideD;
+      // stitched seams running up to the top, and a patch or two
+      if (Math.abs((x - 9) - (y - apex) * 0.42 * (x < 9 ? -1 : 1)) < 0.5 && y > apex + 2) c = seam;
+      if (hash2(x >> 1, y >> 1, 21) < 0.06) c = hideD;
+      p.set(x, y, c);
+    }
+  }
+  // door flap, a dark triangle at the bottom, one side pinned back
+  for (let y = 12; y <= base; y++) {
+    const h = (y - 12) * 0.45;
+    for (let x = Math.round(9 - h); x <= Math.round(9 + h * 0.6); x++) p.set(x, y, hex('#2c2018'));
+  }
+  // smoke flap and poles sticking out at the top
+  p.line(9, apex, 6, 0, pole); p.line(9, apex, 12, 0, pole); p.line(9, apex, 9, 0, pole);
+  p.hline(5, 13, base + 1, hex('#5c4a34'));
+  p.outline(COL.outline);
+  return p;
+}
+
 // ── layer ───────────────────────────────────────────────────────────────────
 
 interface Smoke { x: number; y: number; age: number; life: number; drift: number }
@@ -152,6 +212,9 @@ export class CampLayer {
           const vertical = Math.abs(Math.cos(st.angle)) > Math.abs(Math.sin(st.angle));
           const built = Math.max(0.15, st.progress);
           add(art(`wb:${vertical}:${Math.round(built * 6)}`, () => windbreak(vertical, Math.round(built * 6) / 6)), px, py, py, st.progress >= 1 ? 1 : 0.7);
+        } else if (st.kind === 'leanto' || st.kind === 'tent') {
+          const t = st.kind === 'tent' ? art('tent', tent) : art('leanto', leanto);
+          add(t, px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.25 + st.progress * 0.6);
         } else {
           add(art('bed', bed), px, py, -1e6 + py, st.progress >= 1 ? 1 : 0.35 + st.progress * 0.5);
         }
