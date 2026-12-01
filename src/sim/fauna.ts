@@ -640,6 +640,20 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
     // in a pack or pride only the leading pair breeds: a full pack stops growing
     if (!crowded && sp.group > 1 && f.herd[i] >= 0 && f.herdN[f.herd[i]] > sp.group * 1.3) crowded = true;
   }
+  if (f.preyMask[s] === 0) {
+    // grown young of solitary grazers leave the family (otherwise warrens snowball in one spot)
+    if (sp.group === 1 && f.herd[i] >= 0 && f.age[i] > sp.maturity && f.age[i] < sp.maturity * 2) {
+      f.herd[i] = -1;
+      if (pickSpot(f, world, eco, i, sp, true)) { setState(f, i, State.Seek); return; }
+    }
+    // crowding: too many of their own kind close by (competition, stress, disease) and they don't breed
+    if (ready(i) && inSeason(phase, sp.breed)) {
+      const limit = sp.group + sp.density * 1.2;
+      let n = 0;
+      near(f, f.x[i], f.y[i], 8, (j) => { if (j !== i && f.species[j] === s) n++; return n > limit; });
+      crowded = n > limit;
+    }
+  }
   // dispersal: a young adult hunter born into a full range leaves to find its own
   // (a young wolf leaves the pack and may found a new one elsewhere)
   if (crowded && f.age[i] < sp.maturity * 2 && !(st === State.Wander && f.stateT[i] < 25)) {
