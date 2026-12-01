@@ -17,10 +17,16 @@
 
 import { Container, Sprite, Texture } from 'pixi.js';
 import { BIOMES, Biome, isOcean, isWater } from '../sim/biomes';
+import { DAYS_PER_YEAR, seasonTemp } from '../sim/clock';
+import { BIOME_CAPACITY } from '../sim/ecology';
+import type { NatureSnapshot } from '../sim/protocol';
 import { hash2 } from '../sim/rng';
 import type { WorldData } from '../sim/worldgen';
 import { CHUNK, TILE } from './constants';
-import { BEACH_PALM, COLORS, DECOR, SPRITES, type Plant, type RGB } from './terrainArt';
+import {
+  BEACH_PALM, COLORS, DECIDUOUS, DECOR, GRASSY, ICE, LEAF, PLANT_GROUP, SNOW_COL, SPRITES,
+  mix, straw, type Plant, type RGB,
+} from './terrainArt';
 
 export { CHUNK, TILE };
 
@@ -45,7 +51,24 @@ function vnoise(x: number, y: number, cell: number, seed: number): number {
   return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
 }
 
-interface Chunk { sprite: Sprite; tex: Texture; lastSeen: number }
+interface Chunk { sprite: Sprite; tex: Texture; lastSeen: number; sig: Float32Array | null; dirty: boolean }
+
+/**
+ * Leaf stage for a deciduous plant: 0 green, 1 turning, 2 autumn colours, 3 bare, 4 budding.
+ * Colder places turn earlier and leaf out later.
+ */
+function leafStage(phase: number, baseTemp: number, jitter = 0): number {
+  const lp = (phase + (0.5 - baseTemp) * 0.12 + jitter + 2) % 1;
+  if (lp >= 0.5 && lp < 0.57) return 1;
+  if (lp >= 0.57 && lp < 0.67) return 2;
+  if (lp >= 0.67 && lp < 0.95) return 3;
+  if (lp >= 0.95 || lp < 0.03) return 4;
+  return 0;
+}
+
+/** Thresholds for "this chunk looks different enough to repaint". */
+const SIG_EPS = [0.06, 0.03, 0.05, 0.03, 0.05, 0.05, 0.5, 0.5];
+const sigChanged = (a: Float32Array, b: Float32Array) => a.some((v, k) => Math.abs(v - b[k]) > SIG_EPS[k]);
 
 export class TerrainRenderer {
   readonly view = new Container();
@@ -60,7 +83,14 @@ export class TerrainRenderer {
   /** 1 where every tile within 2 tiles has the same biome: the border warp can be skipped */
   private readonly uniform: Uint8Array;
   private cleared: Uint8Array;
-  private overview!: { canvas: HTMLCanvasElement; tex: Texture; sprite: Sprite };
+  private overview!: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData; tex: Texture; sprite: Sprite };
+  /** progressive overview repaint: next overview row, or -1 when idle */
+  private ovCursor = -1;
+  private ovSig: Float32Array | null = null;
+  private nature: NatureSnapshot | null = null;
+  /** year phase and season temperature offset of the current nature snapshot */
+  private phase = 0.2;
+  private seasonOff = 0;
   private readonly detail = new Container();
   private chunks = new Map<number, Chunk>();
   private queue: number[] = [];
@@ -78,8 +108,30 @@ export class TerrainRenderer {
     for (let i = 0; i < this.water.length; i++) this.water[i] = isWater(world.biome[i]) ? 1 : 0;
     this.shade = this.computeHillshade();
     this.uniform = this.computeUniform();
-    this.paintOverview();
+    this.initOverview();
+    this.paintOverviewRows(0, this.overview.canvas.height);
+    this.finishOverview();
     this.view.addChild(this.detail);
+  }
+
+  /**
+   * New ecology snapshot (daily). Chunks that now look different are marked dirty and
+   * repainted when in view (swapped in place, no flicker); the overview refreshes in the
+   * background.
+   */
+  setNature(n: NatureSnapshot) {
+    this.nature = n;
+    this.phase = (n.day / DAYS_PER_YEAR) % 1;
+    this.seasonOff = seasonTemp(this.phase);
+    for (const [k, c] of this.chunks) {
+      if (!c.sig || sigChanged(c.sig, this.chunkSig(k))) c.dirty = true;
+    }
+    const g = this.globalSig();
+    if (!this.ovSig || sigChanged(this.ovSig, g)) {
+      this.ovSig = g;
+      this.ovCursor = 0;
+    }
+    this.viewKey = ''; // re-plan (dirty chunks join the queue)
   }
 
   /** True when every chunk the current view needs has been painted. */
@@ -110,22 +162,34 @@ export class TerrainRenderer {
     const want: number[] = [];
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
       const k = cy * this.chunksX + cx;
-      if (!this.chunks.has(k)) want.push(k);
+      const c = this.chunks.get(k);
+      if (!c || c.dirty) want.push(k);
     }
-    want.sort((a, b) => {
-      const da = Math.hypot((a % this.chunksX) - midX, Math.floor(a / this.chunksX) - midY);
-      const db = Math.hypot((b % this.chunksX) - midX, Math.floor(b / this.chunksX) - midY);
-      return da - db;
-    });
+    // missing chunks first (they show the blurry overview), then stale ones; nearest first
+    const cost = (k: number) => (this.chunks.has(k) ? 1000 : 0) +
+      Math.hypot((k % this.chunksX) - midX, Math.floor(k / this.chunksX) - midY);
+    want.sort((a, b) => cost(a) - cost(b));
     this.queue = want;
     this.evict();
   }
 
   /** Paint queued chunks within a time budget (call every frame). */
   update(budgetMs = 10) {
-    if (!this.detailOn) return;
     const t0 = performance.now();
-    while (this.queue.length && performance.now() - t0 < budgetMs) this.paint(this.queue.shift()!);
+    if (this.detailOn) {
+      while (this.queue.length && performance.now() - t0 < budgetMs) this.paint(this.queue.shift()!);
+    }
+    // background overview refresh: a band of rows per frame, uploaded once at the end
+    if (this.ovCursor >= 0) {
+      const H = this.overview.canvas.height;
+      const until = t0 + Math.max(3, budgetMs - (performance.now() - t0));
+      while (this.ovCursor < H && performance.now() < until) {
+        const next = Math.min(H, this.ovCursor + 16);
+        this.paintOverviewRows(this.ovCursor, next);
+        this.ovCursor = next;
+      }
+      if (this.ovCursor >= H) { this.finishOverview(); this.ovCursor = -1; }
+    }
   }
 
   /** Paint everything the view needs now (tests/screenshots). */
@@ -179,12 +243,59 @@ export class TerrainRenderer {
     const canvas = this.paintChunk(cx, cy);
     const tex = Texture.from(canvas);
     tex.source.scaleMode = 'nearest';
-    const sprite = new Sprite(tex);
-    sprite.position.set(cx * CHUNK * TILE, cy * CHUNK * TILE);
-    this.detail.addChild(sprite);
-    this.chunks.set(k, { sprite, tex, lastSeen: this.frame });
+    const sig = this.nature ? this.chunkSig(k) : null;
+    const old = this.chunks.get(k);
+    if (old) { // repaint: swap the texture in place
+      old.sprite.texture = tex;
+      old.tex.destroy(true);
+      old.tex = tex;
+      old.sig = sig;
+      old.dirty = false;
+      old.lastSeen = this.frame;
+    } else {
+      const sprite = new Sprite(tex);
+      sprite.position.set(cx * CHUNK * TILE, cy * CHUNK * TILE);
+      this.detail.addChild(sprite);
+      this.chunks.set(k, { sprite, tex, lastSeen: this.frame, sig, dirty: false });
+    }
     this.painted++;
     this.evict();
+  }
+
+  /** What a chunk looks like, coarsely: mean vigor, snow, grass, trees, shrub, berries, leaf stage, ice. */
+  private chunkSig(k: number): Float32Array {
+    const w = this.world, n = this.nature!;
+    const cx = k % this.chunksX, cy = Math.floor(k / this.chunksX);
+    const out = new Float32Array(8);
+    let cnt = 0, temp = 0, frozen = 0;
+    for (let y = cy * CHUNK; y < Math.min(w.height, (cy + 1) * CHUNK); y++) {
+      for (let x = cx * CHUNK; x < Math.min(w.width, (cx + 1) * CHUNK); x++) {
+        const i = y * w.width + x;
+        if (w.biome[i] === Biome.Lake && w.temperature[i] + this.seasonOff < 0.07) frozen++;
+        if (this.water[i]) continue;
+        out[0] += n.vigor[i]; out[1] += n.snow[i]; out[2] += n.grass[i]; out[3] += n.trees[i]; out[4] += n.shrub[i]; out[5] += n.berries[i];
+        temp += w.temperature[i];
+        cnt++;
+      }
+    }
+    for (let j = 0; j < 6; j++) out[j] /= Math.max(1, cnt) * 255;
+    out[6] = leafStage(this.phase, cnt ? temp / cnt : 0.5);
+    out[7] = frozen;
+    return out;
+  }
+
+  private globalSig(): Float32Array {
+    const n = this.nature!, out = new Float32Array(8);
+    let cnt = 0;
+    for (let i = 0; i < n.vigor.length; i += 7) {
+      if (this.water[i]) continue;
+      out[0] += n.vigor[i]; out[1] += n.snow[i]; out[2] += n.grass[i]; out[3] += n.trees[i]; out[4] += n.shrub[i]; out[5] += n.berries[i];
+      cnt++;
+    }
+    for (let j = 0; j < 6; j++) out[j] /= Math.max(1, cnt) * 255;
+    out[6] = leafStage(this.phase, 0.5);
+    out[7] = Math.round(this.seasonOff * 20);
+    return out;
   }
 
   // ── shared pixel functions (global pixel coords) ───────────────────────────
@@ -296,6 +407,52 @@ export class TerrainRenderer {
     return Biome.Shallows;
   }
 
+  /** Bilinear nature field (0..1) at a pixel. */
+  private natAt(f: Uint8Array, gx: number, gy: number): number {
+    const { width, height } = this.world;
+    const fx = Math.max(0, gx / TILE - 0.5), fy = Math.max(0, gy / TILE - 0.5);
+    const x0 = Math.min(width - 1, Math.floor(fx)), y0 = Math.min(height - 1, Math.floor(fy));
+    const x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+    const tx = fx - x0, ty = fy - y0;
+    const a = f[y0 * width + x0] * (1 - tx) + f[y0 * width + x1] * tx;
+    const b = f[y1 * width + x0] * (1 - tx) + f[y1 * width + x1] * tx;
+    return (a * (1 - ty) + b * ty) / 255;
+  }
+
+  /** Season and ecology on the ground: snow cover, dormant/dry browning, grazed bare patches. */
+  private natureGround(col: RGB, b: Biome, gx: number, gy: number): RGB {
+    const n = this.nature;
+    if (!n || b === Biome.Snow) return col;
+    const snow = this.natAt(n.snow, gx, gy);
+    if (snow > 0.03) {
+      const v = vnoise(gx, gy, 11, 120) * 0.6 + vnoise(gx, gy, 4, 124) * 0.28 + hash2(gx, gy, 121) * 0.12;
+      if (v < snow * 1.7) return hash2(gx >> 1, gy >> 1, 122) < 0.12 ? COLORS.snowShadow : SNOW_COL;
+    }
+    const grassy = GRASSY[b] ?? 0;
+    if (grassy > 0) {
+      const dorm = (1 - this.natAt(n.vigor, gx, gy)) * grassy;
+      col = mix(col, straw(col), Math.min(1, dorm * 0.85));
+    }
+    // leaf litter under deciduous canopy from autumn until spring
+    if (b === Biome.Forest || b === Biome.Woodland) {
+      const stage = leafStage(this.phase, this.world.temperature[(gy >> 4) * this.world.width + (gx >> 4)]);
+      if (stage >= 1 && stage <= 3) {
+        const amount = (stage === 1 ? 0.25 : stage === 2 ? 0.55 : 0.3) * this.natAt(n.trees, gx, gy);
+        const r = hash2(gx >> 1, gy >> 1, 125);
+        if (r < amount) {
+          if (stage === 3) col = mix(LEAF.litter, col, r < amount * 0.5 ? 0.15 : 0.5); // old, sodden leaves
+          else col = r < amount * 0.3 ? LEAF.orange[1] : r < amount * 0.6 ? LEAF.brown[1] : LEAF.yellow[2];
+        }
+      }
+    }
+    const cap = BIOME_CAPACITY[b];
+    if (cap && cap[0] > 0.3) {
+      const g = this.natAt(n.grass, gx, gy) / cap[0];
+      if (g < 0.5 && hash2(gx >> 1, gy >> 1, 123) < (0.5 - g) * 1.6) col = mix(COLORS.dirt[1], col, 0.25);
+    }
+    return col;
+  }
+
   /** Ground colour of a land pixel (before shading), with each biome's own texture. */
   private groundColor(b: Biome, gx: number, gy: number, l: number): RGB {
     const pal = BIOMES[b].palette;
@@ -352,6 +509,14 @@ export class TerrainRenderer {
   }
 
   private waterColor(b: Biome, gx: number, gy: number, l: number): RGB {
+    if (b === Biome.Lake && this.nature) {
+      const i = (gy >> 4) * this.world.width + (gx >> 4);
+      const t = this.world.temperature[i] + this.seasonOff;
+      if (t < 0.07 + (vnoise(gx, gy, 12, 130) - 0.5) * 0.03) { // frozen: ice with cracks
+        const v = vnoise(gx, gy, 9, 131);
+        return Math.abs(v - 0.5) < 0.02 ? ICE[1] : hash2(gx >> 1, gy >> 1, 132) < 0.1 ? ICE[2] : ICE[0];
+      }
+    }
     const pal = BIOMES[b].palette;
     const r = hash2(gx >> 1, gy >> 1, 1) * 0.7 + hash2(gx, gy, 3) * 0.3;
     let col: RGB = r < 0.06 ? pal[0] : r > 0.94 ? pal[2] : pal[1];
@@ -367,37 +532,56 @@ export class TerrainRenderer {
 
   // ── overview (whole map, OVERVIEW_PX per tile) ─────────────────────────────
 
-  private paintOverview() {
+  private initOverview() {
     const w = this.world;
-    const P = OVERVIEW_PX, step = TILE / P;
     const canvas = document.createElement('canvas');
-    canvas.width = w.width * P;
-    canvas.height = w.height * P;
+    canvas.width = w.width * OVERVIEW_PX;
+    canvas.height = w.height * OVERVIEW_PX;
     const ctx = canvas.getContext('2d')!;
     const img = ctx.createImageData(canvas.width, canvas.height);
+    const tex = Texture.from(canvas);
+    tex.source.scaleMode = 'nearest';
+    const sprite = new Sprite(tex);
+    sprite.scale.set(TILE / OVERVIEW_PX);
+    this.view.addChild(sprite);
+    this.overview = { canvas, ctx, img, tex, sprite };
+  }
+
+  private finishOverview() {
+    this.overview.ctx.putImageData(this.overview.img, 0, 0);
+    this.overview.tex.source.update();
+  }
+
+  private paintOverviewRows(oy0: number, oy1: number) {
+    const w = this.world;
+    const P = OVERVIEW_PX, step = TILE / P;
+    const { canvas, img } = this.overview;
     const px = img.data;
-    for (let oy = 0; oy < canvas.height; oy++) {
+    for (let oy = oy0; oy < oy1; oy++) {
       for (let ox = 0; ox < canvas.width; ox++) {
         const gx = Math.floor((ox + 0.5) * step), gy = Math.floor((oy + 0.5) * step);
-        const i = (oy / P | 0) * w.width + (ox / P | 0);
+        const tx = (ox / P) | 0, ty = (oy / P) | 0;
+        const i = ty * w.width + tx;
         const l = this.landness(gx, gy);
         let col: RGB;
         let shade = 1;
         if (l >= 0.5) {
           const b = this.landBiomeAt(gx, gy);
-          col = this.groundColor(b, gx, gy, l);
+          col = this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
           if (this.cleared[i]) col = COLORS.dirt[1];
           shade = this.shadeAt(gx, gy);
           // plants as dots: a canopy pixel + its shadow
           const d = DECOR[b];
-          if (d && !this.cleared[i] && (ox & 1) === 0 && (oy & 1) === 0 && hash2(ox, oy, 40) < d.density * d.spots * 0.3 * this.clump(d, gx, gy)) {
-            col = this.pickPlant(d, hash2(ox, oy, 41)).colors[1];
-          } else if (d && (ox & 1) === 1 && (oy & 1) === 1 && hash2(ox - 1, oy - 1, 40) < d.density * d.spots * 0.3 * this.clump(d, gx - step, gy - step)) {
-            col = this.pickPlant(d, hash2(ox - 1, oy - 1, 41)).colors[2];
+          const cx = ox & ~1, cy = oy & ~1, corner = (ox & 1) === (oy & 1);
+          if (d && !this.cleared[i] && corner && hash2(cx, cy, 40) < d.density * d.spots * 0.3 * this.clump(d, gx, gy)) {
+            const p = this.pickPlant(d, hash2(cx, cy, 41));
+            const look = this.plantLook(p, i, tx, ty, 0);
+            if (look.ratio >= hash2(cx, cy, 42)) {
+              col = look.bare ? LEAF.twig : (ox & 1) === 0 ? (look.snowy ? SNOW_COL : look.colors[1]) : look.colors[2];
+            }
           }
           if (w.river[i]) { // rivers: a band toward downstream and upstream river tiles
-            const lx = ox % P, ly = oy % P;
-            if (this.overviewRiver(i, lx, ly)) { col = COLORS.river[1]; shade = 1; }
+            if (this.overviewRiver(i, ox % P, oy % P)) { col = COLORS.river[1]; shade = 1; }
           }
         } else {
           col = this.waterColor(this.waterBiomeAt(gx, gy), gx, gy, l);
@@ -409,13 +593,40 @@ export class TerrainRenderer {
         px[o + 3] = 255;
       }
     }
-    ctx.putImageData(img, 0, 0);
-    const tex = Texture.from(canvas);
-    tex.source.scaleMode = 'nearest';
-    const sprite = new Sprite(tex);
-    sprite.scale.set(step);
-    this.view.addChild(sprite);
-    this.overview = { canvas, tex, sprite };
+  }
+
+  /**
+   * How a plant looks today on tile i: its seasonal colours, whether it's bare or snowy,
+   * and `ratio` = its current cover / capacity (thins plants the ecology has thinned).
+   */
+  private plantLook(p: Plant, i: number, tx: number, ty: number, k: number) {
+    const w = this.world, n = this.nature;
+    const b = w.biome[i] as Biome;
+    let colors = p.colors, accent = p.accent, bare = false, snowy = false, ratio = 1;
+    if (!n) return { colors, accent, bare, snowy, ratio };
+    const group = PLANT_GROUP[p.sprite];
+    const cap = BIOME_CAPACITY[b];
+    if (group !== -1 && cap && cap[group] > 0) {
+      const f = group === 2 ? n.trees : group === 1 ? n.shrub : n.grass;
+      ratio = Math.min(1, f[i] / 255 / (cap[group] * 0.85));
+    }
+    const base = w.temperature[i];
+    const tropical = b === Biome.Rainforest || b === Biome.Mangrove || base > 0.62;
+    if (DECIDUOUS.has(p.sprite) && !tropical) {
+      const stage = leafStage(this.phase, base, (hash2(tx, ty, 90 + k) - 0.5) * 0.05);
+      const pick = hash2(tx, ty, 94 + k);
+      if (stage === 1 && pick < 0.5) colors = pick < 0.2 ? LEAF.yellow : pick < 0.35 ? LEAF.orange : LEAF.red;
+      else if (stage === 2) colors = pick < 0.35 ? LEAF.yellow : pick < 0.65 ? LEAF.orange : pick < 0.85 ? LEAF.red : LEAF.brown;
+      else if (stage === 3) bare = true;
+      else if (stage === 4) colors = LEAF.bud;
+    }
+    if (group === 0) { // grasses brown with dormancy like the ground
+      const dorm = 1 - n.vigor[i] / 255;
+      colors = [mix(colors[0], straw(colors[0]), dorm), mix(colors[1], straw(colors[1]), dorm), mix(colors[2], straw(colors[2]), dorm)];
+    }
+    if (p.sprite === 'berryBush' && n.berries[i] < 40) accent = colors[1];
+    snowy = n.snow[i] > 60 && !bare;
+    return { colors, accent, bare, snowy, ratio };
   }
 
   /** Is overview pixel (lx, ly) inside tile i on its river band? */
@@ -497,7 +708,7 @@ export class TerrainRenderer {
         if (l >= 0.5) {
           land[ly * size + lx] = rv === 1 ? 0 : 1;
           const b = this.landBiomeAt(gx, gy);
-          col = this.cleared[ti] ? COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1] : this.groundColor(b, gx, gy, l);
+          col = this.cleared[ti] ? COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1] : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
           shade = this.shadeAt(gx, gy);
           if (rv === 2) col = [col[0] * 0.78, col[1] * 0.78, col[2] * 0.74];
           else if (rv === 1) {
@@ -532,7 +743,7 @@ export class TerrainRenderer {
     const isLandPx = (lx: number, ly: number) => lx >= 0 && ly >= 0 && lx < size && ly < size && land[ly * size + lx] === 1;
 
     // 3. Ground details (tufts, flowers) and plant placements
-    type Stamp = { plant: Plant; ax: number; ay: number };
+    type Stamp = { plant: Plant; look: ReturnType<TerrainRenderer['plantLook']>; ax: number; ay: number; seed: number };
     const stamps: Stamp[] = [];
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
@@ -541,17 +752,22 @@ export class TerrainRenderer {
         const b = w.biome[i] as Biome;
         const d = DECOR[b];
         const ox = tx * TILE - gx0, oy = ty * TILE - gy0;
-        if (d?.tuft && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
+        const nat = this.nature;
+        const tileSnow = nat ? nat.snow[i] / 255 : 0;
+        if (d?.tuft && tileSnow < 0.3 && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
+          const tuftCol = nat && GRASSY[b] ? mix(d.tuft, straw(d.tuft), (1 - nat.vigor[i] / 255) * 0.9) : d.tuft;
           for (let k = 0; k < 3; k++) {
             if (hash2(tx, ty, 50 + k) >= (d.tuftChance ?? 0)) continue;
             const sx = ox + Math.floor(hash2(tx, ty, 52 + k) * (TILE - 3)), sy = oy + Math.floor(hash2(tx, ty, 55 + k) * (TILE - 2));
             const s = SPRITES.tuft;
             for (let r = 0; r < s.length; r++) for (let q = 0; q < s[r].length; q++) {
-              if (s[r][q] !== '.' && isLandPx(sx + q, sy + r) && river[(sy + r) * size + sx + q] === 0) put(sx + q, sy + r, d.tuft);
+              if (s[r][q] !== '.' && isLandPx(sx + q, sy + r) && river[(sy + r) * size + sx + q] === 0) put(sx + q, sy + r, tuftCol);
             }
           }
         }
-        if (d?.flowers && hash2(tx, ty, 56) < (d.flowerChance ?? 0) * 3) {
+        // flowers bloom spring to midsummer, and only on vigorous ground
+        const blooming = !nat || ((this.phase < 0.45 || this.phase > 0.97) && nat.vigor[i] > 110 && tileSnow < 0.05);
+        if (d?.flowers && blooming && hash2(tx, ty, 56) < (d.flowerChance ?? 0) * 3) {
           for (let k = 0; k < 3; k++) {
             const f = d.flowers[Math.floor(hash2(tx, ty, 57 + k) * d.flowers.length)];
             const sx = ox + 1 + Math.floor(hash2(tx, ty, 60 + k) * (TILE - 2)), sy = oy + 1 + Math.floor(hash2(tx, ty, 63 + k) * (TILE - 2));
@@ -565,13 +781,15 @@ export class TerrainRenderer {
         for (let k = 0; k < deco.spots; k++) {
           const ax = tx * TILE + Math.floor(hash2(tx, ty, 70 + k) * TILE);
           const ay = ty * TILE + Math.floor(hash2(tx, ty, 74 + k) * TILE);
-          if (hash2(tx, ty, 78 + k) >= deco.density * this.clump(deco, ax, ay)) continue;
+          const plant = this.pickPlant(deco, hash2(tx, ty, 82 + k));
+          const look = this.plantLook(plant, i, tx, ty, k);
+          if (hash2(tx, ty, 78 + k) >= deco.density * this.clump(deco, ax, ay) * look.ratio) continue;
           const lx = ax - gx0, ly = ay - gy0;
           // plant only on solid land (checked inside this chunk; outside, trust the tile)
           if (lx >= 0 && ly >= 0 && lx < size && ly < size) {
             if (!land[ly * size + lx] || river[ly * size + lx] !== 0) continue;
           } else if (this.landness(ax, ay) < 0.6) continue;
-          stamps.push({ plant: this.pickPlant(deco, hash2(tx, ty, 82 + k)), ax: lx, ay: ly });
+          stamps.push({ plant, look, ax: lx, ay: ly, seed: i * 8 + k });
         }
       }
     }
@@ -579,6 +797,7 @@ export class TerrainRenderer {
     // 4. Plants: shadows first, then sprites back to front
     stamps.sort((a, b) => a.ay - b.ay || a.ax - b.ax);
     for (const s of stamps) {
+      if (s.look.bare) continue;
       const sw = SPRITES[s.plant.sprite][0].length;
       const rx = Math.max(2, sw / 2), cx2 = s.ax + 2;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
@@ -591,12 +810,19 @@ export class TerrainRenderer {
       const sh = spr.length, sw = spr[0].length;
       const sx = s.ax - (sw >> 1), sy = s.ay - sh + 1;
       if (sx + sw < 0 || sy + sh < 0 || sx >= size || sy >= size) continue;
-      const [hi, mid, lo] = s.plant.colors;
+      const { colors, accent, bare, snowy } = s.look;
+      const [hi, mid, lo] = colors;
       for (let r = 0; r < sh; r++) {
         for (let q = 0; q < sw; q++) {
           const ch = spr[r][q];
           if (ch === '.') continue;
-          const col = ch === '+' ? hi : ch === '#' ? mid : ch === 'o' ? lo : ch === 't' ? trunk[0] : ch === 'T' ? trunk[1] : (s.plant.accent ?? hi);
+          let col: RGB;
+          if (ch === 't' || ch === 'T') col = trunk[ch === 't' ? 0 : 1];
+          else if (bare) { // winter: trunk and a sparse tracery of twigs
+            if (hash2(s.seed, r * 16 + q, 95) > (ch === 'o' ? 0.55 : ch === '#' ? 0.38 : 0.2)) continue;
+            col = ch === '+' ? LEAF.twigLight : LEAF.twig;
+          } else if (snowy && (ch === '+' || (ch === '#' && hash2(s.seed, r * 16 + q, 96) < 0.35))) col = SNOW_COL;
+          else col = ch === '+' ? hi : ch === '#' ? mid : ch === 'o' ? lo : (accent ?? hi);
           put(sx + q, sy + r, col);
         }
       }

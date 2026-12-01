@@ -8,6 +8,8 @@ import { DEFAULT_SIZE, type WorldData } from './sim/worldgen';
 import { Camera } from './render/camera';
 import { TILE } from './render/constants';
 import { TerrainRenderer } from './render/terrain';
+import { Atmosphere } from './render/atmosphere';
+import { Heatmap } from './render/heatmap';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
 import { showSpriteSheet } from './render/spriteSheet';
@@ -46,13 +48,19 @@ async function start() {
   const worldLayer = new Container();
   app.stage.addChild(worldLayer);
   const groundLayer = new Container();
+  const overlayLayer = new Container(); // debug heatmaps
   const entities = new Container({ sortableChildren: true }); // buildings + people, sorted by y
-  worldLayer.addChild(groundLayer, entities);
+  const skyLayer = new Container(); // cloud shadows and tops
+  worldLayer.addChild(groundLayer, overlayLayer, entities, skyLayer);
+  const screenLayer = new Container(); // rain, snow, daylight
+  app.stage.addChild(screenLayer);
 
   const camera = new Camera(app.canvas, worldLayer, MAP_SIZE * TILE, MAP_SIZE * TILE);
   let world: WorldData | null = null;
   let terrain: TerrainRenderer | null = null;
   let tribe: TribeDemo | null = null;
+  let atmosphere: Atmosphere | null = null;
+  let heatmap: Heatmap | null = null;
   let speed = 1;
 
   app.ticker.add((t) => {
@@ -62,6 +70,7 @@ async function start() {
       const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
       terrain.setView(camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       terrain.update(12);
+      atmosphere?.frame(t.deltaMS, camera.x, camera.y, z, sw, sh, speed > 0);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -78,9 +87,20 @@ async function start() {
       delete document.body.dataset.ready;
       terrain?.destroy();
       tribe?.destroy();
+      atmosphere?.destroy();
+      heatmap?.destroy();
       world = msg.world;
       terrain = new TerrainRenderer(world);
       groundLayer.addChild(terrain.view);
+      const w = world;
+      atmosphere = new Atmosphere((wx, wy) => {
+        const x = Math.min(w.width - 1, Math.max(0, Math.floor(wx / TILE))), y = Math.min(w.height - 1, Math.max(0, Math.floor(wy / TILE)));
+        return w.temperature[y * w.width + x];
+      });
+      skyLayer.addChild(atmosphere.world);
+      screenLayer.addChild(atmosphere.screen);
+      heatmap = new Heatmap(world);
+      overlayLayer.addChild(heatmap.sprite);
       if (showHumans) {
         const camp = findCampSite(world);
         const town = new SettlementDemo(world, terrain, entities, camp);
@@ -93,6 +113,11 @@ async function start() {
       camera.fit();
     } else if (msg.type === 'time') {
       speed = msg.speed;
+      if (msg.weather) atmosphere?.setWeather(msg.weather);
+      atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
+    } else if (msg.type === 'nature') {
+      terrain?.setNature(msg.nature);
+      heatmap?.setNature(msg.nature);
     }
   };
 
@@ -101,11 +126,14 @@ async function start() {
       e.preventDefault();
       send({ type: 'setSpeed', speed: speed === 0 ? 1 : 0 });
     }
+    if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
   });
 
   const seed = params.get('seed') || randomSeed();
-  history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}`);
-  send({ type: 'generate', seed, size: MAP_SIZE });
+  // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
+  const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));
+  history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}`);
+  send({ type: 'generate', seed, size: MAP_SIZE, startDay });
 }
 
 start();

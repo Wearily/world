@@ -78,6 +78,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       eco = createEcology(world);
       tick = 0;
       updateWeather(weather, tick);
+      for (let t = 0; t < (msg.startDay ?? 0) * TICKS_PER_DAY; t++) step();
       // Structured clone (~8 MB at 640²) so the worker keeps its own copy.
       send({ type: 'world', world });
       sendNature();

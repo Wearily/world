@@ -19,7 +19,7 @@
 - **Hide the demos.** Add a `?humans=0` default (or a HUD toggle) that hides `TribeDemo` and `SettlementDemo`. Keep the code for later.
 - **Fix the straight rivers** (known issue): add seeded jitter (±1e-4) to elevation before the drainage pass.
 
-### 2.1 Seasons and climate (global)
+### 2.1 Seasons and climate (global) ✅
 - **Season curve:** `seasonTemp(tick)` is a smooth sine over the year, plus a daily cycle. Each tile's temperature = base `temperature[i]` + the season offset.
 - **Growth multiplier per season:** spring high, summer high (low if it's dry), autumn medium, winter ~0. Snow cover in winter applies to cold tiles only.
 - **Weather field:**
@@ -27,7 +27,7 @@
   - It produces per-tile `rainfall` this tick, plus regional events: storm, drought, cold snap.
 - **New sim state:** `soilWater: Float32Array` per tile. Rain raises it; evaporation (by temperature) and plant use lower it. Neighbouring water tiles keep it high.
 
-### 2.2 Vegetation (fields, not entities)
+### 2.2 Vegetation (fields, not entities) ✅ (fertility not yet)
 Per-tile `Float32Array`s, all 0..1:
 - **`grass`:** fast, eaten by grazers.
 - **`shrub`:** berries and browse. Fruits seasonally into a separate `berries` field.
@@ -83,7 +83,7 @@ How the fields behave:
   - Assert that no species goes extinct, no population exceeds a cap, total biomass stays bounded, and there are no NaNs.
   - Log population curves to CSV for inspection.
 
-### 2.5 Map update (rendering)
+### 2.5 Map update (rendering) — seasons, vegetation, snow, lake ice, weather, day/night and heatmaps ✅; animal sprites, population graph pending
 - **Season visuals:** spring is greener, summer lusher or drier, autumn tints trees orange and brown, winter adds snow on cold tiles.
   - Cheapest path: a per-season palette for the terrain painter, repainting chunks gradually when the season changes (the same progressive queue).
   - Alternative: a tint or snow overlay layer.

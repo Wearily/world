@@ -18,6 +18,7 @@ npm test               # Vitest: worldgen invariants (must stay green)
 npm run build          # tsc --noEmit + vite build (must stay clean)
 npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headless screenshot
 npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, no browser (for tuning)
+npm run ecosim -- adrian 3                    # headless nature run: seasonal averages over N years
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -25,7 +26,7 @@ npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, 
 ## Stack
 
 Vite + TypeScript (strict) + PixiJS v8 + simplex-noise + Vitest + Playwright (screenshots only).
-No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The only control besides the camera is Space = play/pause; the seed comes from `?seed=`. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
+No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The only controls besides the camera are Space = play/pause and V = cycle debug heatmaps (a small label shows only while one is on). URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
 
 ## Architecture rules (do not break)
 
@@ -51,15 +52,19 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
 - `src/sim/`
   - `worldgen.ts`: the world pipeline: shape → elevation → drainage → wind rain → rivers and lakes → moisture/temperature → biomes
   - `biomes.ts`, `clock.ts`, `rng.ts`
+  - `climate.ts`: weather grid (cloud/rain fronts drifting with the wind, wet/dry anomaly)
+  - `ecology.ts`: per-tile soil water, snow, grass/shrub/trees, berries, vigor; one rolling pass per day
   - `roles.ts`, `buildingTypes.ts`: catalogs (pure data)
   - `sim.worker.ts`, `protocol.ts`
 - `src/render/`
   - `terrain.ts`: overview + detail chunks (shores, rivers, ground textures, plants); `terrainArt.ts`: plant sprites and per-biome decoration
+  - `atmosphere.ts`: cloud shadows/tops, rain/snow particles, day/night tint
+  - `heatmap.ts`: debug heatmaps of ecology fields (V key)
   - `camera.ts`
   - `constants.ts`: `TILE`, `CHUNK`
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
   - `spriteSheet.ts` (`?sprites`), `buildingSheet.ts` (`?buildings`): debug pages
-- `tests/worldgen.test.ts`
+- `tests/`: `worldgen`, `ecology`, `camera`
 
 ## Docs
 

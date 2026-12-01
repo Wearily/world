@@ -30,7 +30,8 @@ export interface WeatherSnapshot {
 }
 
 export type ToSim =
-  | { type: 'generate'; seed: string; size: number }
+  /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
+  | { type: 'generate'; seed: string; size: number; startDay?: number }
   | { type: 'setSpeed'; speed: number }; // 0 = paused
 
 export type FromSim =

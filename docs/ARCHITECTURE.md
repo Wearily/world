@@ -46,8 +46,25 @@ Feature sizes are in tiles. Default map: 640×640, ~40% land.
 **Tests** (`tests/worldgen.test.ts`): determinism, ocean border, land ~40%, fields finite and in range, sea level matches ocean biomes, every river drains to the sea, lakes < 8% of land, ≥ 13 land biomes and none over 25%, no inland beaches.
 
 ### `clock.ts`
-- 120 ticks/day, 10 days/season, 4 seasons/year.
-- `timeFromTick(tick)` → `{ day, season, year, dayProgress }`.
+- 120 ticks/day, 10 days/season, 4 seasons/year (a year is 8 minutes at 1×).
+- `timeFromTick(tick)` → `{ day, season, year, dayProgress, yearPhase }`; `seasonTemp(phase)` (±0.2, peak mid-summer), `dailyTemp`.
+
+### `climate.ts` (weather)
+- A grid of 16×16-tile cells (40×40 on the default map): `cloud`, `rain` (now) and `rainDay` (EMA over a day).
+- 3D noise sampled in a frame moving with the wind (which wobbles ±25° around the prevailing direction): fronts sweep across the island.
+- Rain bias = cell climatology (worldgen moisture) + season (wetter spring/autumn) + a slow multi-year anomaly (droughts, wet spells).
+
+### `ecology.ts` (plants as fields)
+- Per tile: `soil` water, `snow`, `grass`/`shrub`/`trees` cover, `berries`, `vigor` (today's growth multiplier). Capacities per biome (`BIOME_CAPACITY`), ±15% per tile.
+- Each land tile updates once per in-game day (exactly `height` rows per day, a slice per tick).
+- Daily: snow falls below freezing and melts into the soil; soil gains rain, loses evaporation and plant uptake, stays damp beside rivers/lakes; vigor = temperature window (dormant below ~0.25) × water × no snow; logistic growth to capacity × vigor, trees shade grass, spread from greener neighbours, drought/frost stress; berries ripen in late summer–autumn.
+- `graze(eco, i, kind, amount)` is the hook for animals.
+- Cost: ~0.35 ms per tick on 640².
+- **Tests** (`tests/ecology.test.ts`): determinism, one pass per day, fields in range and zero on water, seasons (vigor, snow, berries), stability over 3 years, grazing and regrowth.
+
+### Snapshots
+- `time` (every 100 ms): GameTime, speed, the weather grid, the season temperature offset.
+- `nature` (once per day): ecology fields quantised to bytes, transferred. `?day=N` fast-forwards N days at generation.
 
 ### Catalogs (pure data)
 - **`roles.ts`:** 7 roles (villager, gatherer, hunter, farmer, crafter, elder, leader) and 3 eras (Camp, Village, Town).
@@ -67,6 +84,9 @@ Feature sizes are in tiles. Default map: 640×640, ~40% land.
   - **Ground:** 3-tone grain, bilinear hillshade, broad tone patches, and per-biome textures (strata, ripples, pools, faceted rock, heather, lichen, coral).
   - **Plants:** per-biome weighted sprite lists, candidate spots jittered across tile edges, thinned by a clumping noise into groves and clearings, soft shadows, drawn back to front.
   - **`setCleared(mask)`** turns tiles into trodden dirt with no plants (used by the settlement demo; later roads, fields, fire).
+- **Nature on the map** (`terrain.setNature`): ground browns with low vigor (drought, winter), grazed grass shows dirt, snow cover in patches, lakes freeze when cold, leaf litter under deciduous trees. Plants are drawn in proportion to their cover; deciduous trees turn (colder first), go bare and bud; conifers carry snow; berry bushes fruit only with berries. Each chunk stores a coarse signature (mean vigor, snow, cover, leaf stage, ice); only chunks that changed visibly are repainted, swapped in place. The overview refreshes in the background and uploads once.
+- **Atmosphere** (`atmosphere.ts`): cloud shadows (and white cloud tops when zoomed out) from the weather grid, upsampled with noise; rain streaks or snowflakes spawned only where it rains in view; a night tint and warm dawn/dusk, darker under storms.
+- **Heatmaps** (`heatmap.ts`, V key): grass, shrub, trees, soil, snow, vigor, berries.
 - **Camera** (`camera.ts`):
   - Zoom steps are `[0.125 … 6]` and positions round to whole pixels, so pixel art stays crisp.
   - Drag, wheel and WASD.

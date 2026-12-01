@@ -169,7 +169,8 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
   soil = clamp01(soil);
 
   // Vigor: temperature window × water. Frozen or snow-covered = dormant.
-  const tf = clamp01((t - 0.12) / 0.2) * clamp01((1.02 - t) / 0.2);
+  // growth starts around t 0.25 (so temperate winters go dormant, tropics stay evergreen)
+  const tf = clamp01((t - 0.24) / 0.2) * clamp01((1.05 - t) / 0.2);
   const wf = clamp01((soil - 0.06) / 0.35);
   const vigor = tf * wf * (1 - snow * 0.9);
   e.vigor[i] += (vigor - e.vigor[i]) * 0.5;

@@ -193,3 +193,42 @@ export const COLORS = {
   crack: rgb('#4e4a46'),
   snowShadow: rgb('#c4d2e0'),
 };
+
+// ── Seasons ─────────────────────────────────────────────────────────────────
+
+/** Sprites that lose their leaves (outside the tropics). */
+export const DECIDUOUS = new Set<SpriteName>(['broadleaf', 'oak', 'sapling', 'bush', 'berryBush']);
+/** What each sprite's density follows in the ecology: tree / shrub / grass cover, or nothing. */
+export const PLANT_GROUP: Record<SpriteName, 0 | 1 | 2 | -1> = {
+  broadleaf: 2, oak: 2, sapling: 2, pine: 2, spruce: 2, palm: 2, acacia: 2, mangrove: 2, deadTree: -1,
+  bush: 1, berryBush: 1, heather: 1, cactus: 1,
+  reeds: 0, cattail: 0, tallGrass: 0, tuft: 0,
+  rock: -1, pebble: -1, boulder: -1,
+};
+export const LEAF = {
+  yellow: [rgb('#f0d058'), rgb('#cfa232'), rgb('#946c1e')] as [RGB, RGB, RGB],
+  orange: [rgb('#f0a050'), rgb('#cc6c2c'), rgb('#8e4620')] as [RGB, RGB, RGB],
+  red: [rgb('#dc6048'), rgb('#a8382a'), rgb('#6e2418')] as [RGB, RGB, RGB],
+  brown: [rgb('#b08a58'), rgb('#86643a'), rgb('#5e4428')] as [RGB, RGB, RGB],
+  bud: [rgb('#a6d27a'), rgb('#7cb056'), rgb('#5a8a3e')] as [RGB, RGB, RGB],
+  twig: rgb('#5e5248'),
+  twigLight: rgb('#7a6e62'),
+  litter: rgb('#6e6252'),
+};
+export const SNOW_COL = rgb('#eef3f7');
+export const ICE = [rgb('#cfe3ee'), rgb('#b4d0e0'), rgb('#e6f0f6')] as [RGB, RGB, RGB];
+
+/** How much of a biome's ground colour is living plants (browns when dormant/dry). */
+export const GRASSY: Partial<Record<Biome, number>> = {
+  [Biome.Grassland]: 0.9, [Biome.Savanna]: 0.8, [Biome.Steppe]: 0.7, [Biome.Woodland]: 0.7,
+  [Biome.AlpineMeadow]: 0.8, [Biome.Tundra]: 0.5, [Biome.Heath]: 0.4, [Biome.Shrubland]: 0.5,
+  [Biome.Forest]: 0.35, [Biome.Taiga]: 0.2, [Biome.TemperateRainforest]: 0.1, [Biome.Rainforest]: 0.05,
+  [Biome.Marsh]: 0.6, [Biome.Bog]: 0.4, [Biome.Mangrove]: 0.2, [Biome.Dunes]: 0.1, [Biome.Cliffs]: 0.1,
+};
+
+/** Green → straw/tan, keeping brightness. */
+export function straw(c: RGB): RGB {
+  const l = (c[0] + c[1] + c[2]) / 3;
+  return [l * 1.2 + 22, l * 1.02 + 8, l * 0.6];
+}
+export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

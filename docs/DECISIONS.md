@@ -20,3 +20,5 @@ Newest last. Add new decisions with the date and a one-line reason.
 | 14 | 2026-12-01 | **Rain from a prevailing wind; moisture = rain percentile** | Orographic rain gives real geography (wet windward slopes, rain shadows). Raw rain spans orders of magnitude, so biomes use its percentile (+ per-seed aridity) to spread across the Whittaker bands. |
 | 15 | 2026-12-01 | **Terrain LOD: overview texture + in-view detail chunks** | Full detail for 400 chunks would be ~400 MB of GPU memory. A 4 px/tile overview covers zoomed-out views; detail paints only in view, max 64 chunks. |
 | 16 | 2026-12-01 | **Demos hidden by default (`?humans=1` shows them)** | Phase 2 is nature only. |
+| 17 | 2026-12-01 | **Plants are fields updated once per day; the renderer repaints only chunks that look different** | Cheap (0.35 ms/tick) and deterministic. Visual change is slow (daily), so per-chunk signatures avoid repainting the whole view every day. |
+| 18 | 2026-12-01 | **Growth needs t ≳ 0.25 (season-adjusted)** | With a lower threshold temperate tiles kept growing all winter; now mid-latitudes go dormant and brown, the tropics stay evergreen. |

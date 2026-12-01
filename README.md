@@ -21,7 +21,7 @@ npm run shot -- "/?seed=adrian" shots/map.png   # headless screenshot (needs dev
 3. A suggested first prompt:
    > Read CLAUDE.md and docs/ROADMAP.md. We're starting Phase 2 (world and ecology, no humans). Do 2.0 (hide demos, fix straight rivers), then plan 2.1 and 2.2 (seasons, soilWater, vegetation fields with a heatmap overlay). Show me the plan before writing code.
 
-Controls: drag or WASD to pan · mouse wheel to zoom · space to play/pause. No HUD for now; the seed comes from `?seed=`.
+Controls: drag or WASD to pan · mouse wheel to zoom · space to play/pause · V cycles ecology heatmaps. No HUD for now. URL: `?seed=…`, `?day=25` (start in autumn), `?humans=1` (old demos).
 Open `/?sprites` for the character sheet and `/?buildings` for the building sheet. The demo settlement is fixed at the Village era.
 
 ## Layout
