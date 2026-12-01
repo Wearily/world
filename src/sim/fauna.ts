@@ -131,6 +131,8 @@ export function chooseCast(world: WorldData): { cast: number[]; area: Float32Arr
 }
 
 export function createFauna(world: WorldData): Fauna {
+  // module state must not leak from a previous run (determinism)
+  seasonNow = seasonTemp(0); worldNow = world; ecoNow = null; humans = null;
   const S = SPECIES.length;
   const { cast, area } = chooseCast(world);
   const gw = Math.ceil(world.width / CELL), gh = Math.ceil(world.height / CELL);

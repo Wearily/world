@@ -1,0 +1,58 @@
+// The founding band: invariants and survival, run headless.
+import { describe, expect, it } from 'vitest';
+import { DAYS_PER_YEAR, TICKS_PER_DAY } from '../src/sim/clock';
+import { createWeather, updateWeather } from '../src/sim/climate';
+import { createEcology, stepEcology } from '../src/sim/ecology';
+import { createFauna, stepFauna } from '../src/sim/fauna';
+import { KNOWLEDGE } from '../src/sim/knowledge';
+import { createSociety, livingCount, personWalkable, settleIn, stepSociety, type Society } from '../src/sim/people';
+import { generateWorld } from '../src/sim/worldgen';
+
+function run(seed: string, days: number, every?: (s: Society) => void) {
+  const world = generateWorld(seed);
+  const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
+  const soc = createSociety(world, eco, fauna);
+  settleIn(soc, world);
+  for (let tick = 1; tick <= days * TICKS_PER_DAY; tick++) {
+    updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(soc, world, eco, fauna, tick);
+    if (every && tick % TICKS_PER_DAY === 0) every(soc);
+  }
+  return { world, soc };
+}
+
+describe('people (the founding band)', () => {
+  it('starts with 14 people, a camp, and no one able to make fire', () => {
+    const { soc } = run('adrian', 0);
+    expect(livingCount(soc)).toBe(14);
+    expect(soc.camps.length).toBe(1);
+    const fire = 1 << KNOWLEDGE.findIndex((k) => k.key === 'fireMaking');
+    for (let i = 0; i < soc.n; i++) expect(soc.knows[i] & fire).toBe(0);
+  });
+
+  it('is deterministic', () => {
+    const a = run('det', 8).soc, b = run('det', 8).soc;
+    expect(a.x.slice(0, a.n)).toEqual(b.x.slice(0, b.n));
+    expect(a.events).toEqual(b.events);
+  }, 60_000);
+
+  describe.each(['adrian', 'warm42'])('seed %s over 2 years', (seed) => {
+    const errors: string[] = [];
+    const { world, soc } = run(seed, DAYS_PER_YEAR * 2, (s) => {
+      const c = s.camps[s.camp];
+      if (!(c.food >= 0 && c.wood >= 0 && c.fire >= 0 && c.fire <= 1)) errors.push(`camp ${c.food} ${c.wood} ${c.fire}`);
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i]) continue;
+        for (const v of [s.energy[i], s.thirst[i], s.health[i]]) if (!(v >= -0.01 && v <= 1.01)) errors.push(`${s.name[i]} need ${v}`);
+        if (!Number.isFinite(s.x[i]) || !Number.isFinite(s.y[i])) errors.push(`${s.name[i]} at NaN`);
+      }
+    });
+    it('keeps needs, stores and positions valid', () => expect(errors.slice(0, 5)).toEqual([]));
+    it('survives', () => expect(livingCount(soc)).toBeGreaterThanOrEqual(8));
+    it('people stand on ground they can walk on', () => {
+      let bad = 0;
+      for (let i = 0; i < soc.n; i++) if (soc.alive[i] && !personWalkable(world, soc.x[i], soc.y[i], soc.knows[i])) bad++;
+      expect(bad).toBeLessThanOrEqual(1);
+    });
+    it('keeps a chronicle', () => expect(soc.events.length).toBeGreaterThan(2));
+  });
+});
