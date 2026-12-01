@@ -112,7 +112,7 @@ How the fields behave:
 - People become sim entities: needs (hunger, thirst, rest, safety, social, status), the same state-machine framework as animals, utility scores to pick actions, a job board (RimWorld-style).
 - Gathering, hunting (hooks into the animal sim), farming (farm plots plus the season system), building (construction stages already drawn), roads that emerge from foot traffic.
 - A visible **intent and memory log** per person ("Hungry → berries at (40,12) → saw wolf → fled").
-- The building catalog becomes real: costs, build days, housing caps, storage.
+- Settlements, building and town life: see **`docs/SETTLEMENTS.md`** (stone-age start with eras 0–4, parts-based buildings, regional and cultural variation, emergent layouts, daily life and work chains, milestones).
 
 ### Humans and animals (starts in Phase 3, domestication matures in Phase 4)
 
@@ -150,7 +150,7 @@ Animals already have fear, herds, hunger and breeding (`fauna.ts`), so people pl
 - Relationship graph (opinion values) and a values vector per person → factions (clustering) → leaders (an influence score).
 - Knowledge system: discoveries earned by doing things; knowledge held by individuals, taught, lost on death, documented (oral → symbols → writing).
 - Domestication: taming → penning → husbandry → domestic breeds (see "Humans and animals" under Phase 3).
-- Era progression Camp → Village → Town via the `upgradesFrom` paths.
+- Era progression Band → Camp → Hamlet → Village → Town as knowledge accumulates (`SETTLEMENTS.md`); can regress when knowledge is lost.
 
 ## Phase 5: LLM decisions
 - State machine for routine behavior, LLM for **state changes at decision points** for important characters, batched and asynchronous, never per tick. Each character's context = memories, knowledge, relationships, current situation.

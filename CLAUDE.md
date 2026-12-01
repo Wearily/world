@@ -74,6 +74,7 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
 - `docs/VISION.md`: the full game idea, including the AI characters, the mic, and the knowledge system
 - `docs/ARCHITECTURE.md`: how the pieces fit, data flow, worldgen details
 - `docs/ROADMAP.md`: phases, and the detailed Phase 2 design (ecology)
+- `docs/SETTLEMENTS.md`: plan for settlements, building, town life and the stone-age start (Phase 3+)
 - `docs/ART-GUIDE.md`: pixel-art conventions, how to add sprites, buildings and roles
 - `docs/DECISIONS.md`: decisions made so far, and why
 - `docs/notes/`: Adrian's original idea sticky notes. `docs/screenshots/`: the current look.
