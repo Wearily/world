@@ -1,7 +1,7 @@
 // The simulation lives here, off the main thread, so the UI never stutters.
 // The worker owns the authoritative state; the main thread only gets snapshots.
 
-import { TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp, timeFromTick } from './clock';
+import { START_TICK, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp, timeFromTick } from './clock';
 import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
@@ -16,7 +16,7 @@ let eco: Ecology | null = null;
 let fauna: Fauna | null = null;
 let society: Society | null = null;
 let tick = 0;
-let speed = 1;
+let speed = 0; // main starts it once the first view is on screen
 
 const send = (msg: FromSim, transfer: Transferable[] = []) => self.postMessage(msg, { transfer });
 
@@ -111,7 +111,7 @@ function societySnapshot(): SocietySnapshot | undefined {
   }
   // the camp in use plus the last few abandoned ones (their traces)
   for (const c of s.camps.slice(-6)) {
-    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, fire: c.fire, structures: c.structures.map((t) => ({ ...t })) });
+    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, structures: c.structures.map((t) => ({ ...t })) });
   }
   return out;
 }
@@ -142,8 +142,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       fauna = createFauna(world);
       society = createSociety(world, eco, fauna);
       settleIn(society, world);
-      tick = 0;
-      updateWeather(weather, tick);
+      tick = START_TICK;
       for (let t = 0; t < (msg.startDay ?? 0) * TICKS_PER_DAY; t++) step();
       // Structured clone (~8 MB at 640²) so the worker keeps its own copy.
       send({ type: 'world', world });

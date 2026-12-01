@@ -52,7 +52,7 @@ export function createWeather(world: WorldData): Weather {
       wetness[cy * gw + cx] = sum / n;
     }
   }
-  return {
+  const wx: Weather = {
     gw, gh, wetness,
     cloud: new Float32Array(gw * gh),
     rain: new Float32Array(gw * gh),
@@ -63,6 +63,9 @@ export function createWeather(world: WorldData): Weather {
     noise: createNoise3D(rng),
     slow: createNoise3D(rng),
   };
+  // the weather at tick 0, so every caller (worker, scripts, tests) starts from the same state
+  updateWeather(wx, 0);
+  return wx;
 }
 
 /** Wetter in spring and autumn, driest in high summer. */

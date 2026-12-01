@@ -148,6 +148,9 @@ function tent(): Painter {
   return p;
 }
 
+/** Radius (tiles) of trodden ground: a fresh camp is a small scuffed patch that spreads with use. */
+const groundR = (c: CampSnapshot) => (c.active ? Math.min(2.6, 0.9 + c.age * 0.22) : Math.min(1.2, 0.6 + c.age * 0.1));
+
 // ── layer ───────────────────────────────────────────────────────────────────
 
 interface Smoke { x: number; y: number; age: number; life: number; drift: number }
@@ -172,7 +175,7 @@ export class CampLayer {
 
   /** Rebuild when the camps change (cheap: a handful of sprites). Returns the trodden-ground tiles. */
   setCamps(camps: CampSnapshot[], width: number, height: number): Uint8Array | null {
-    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${c.structures.map((t) => Math.round(t.progress * 4)).join('')}`).join('|');
+    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${c.structures.map((t) => Math.round(t.progress * 4)).join('')}`).join('|');
     this.fires = camps.filter((c) => c.active && c.fire > 0).map((c) => ({ x: c.x * TILE, y: (c.y + 0.3) * TILE, strength: c.fire }));
     if (key === this.key) return null;
     this.key = key;
@@ -191,7 +194,7 @@ export class CampLayer {
       return s;
     };
     for (const c of camps) {
-      const r = c.active ? 2.6 : 1.2;
+      const r = groundR(c);
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
         const tx = Math.floor(c.x) + dx, ty = Math.floor(c.y) + dy;
         if (tx < 0 || ty < 0 || tx >= width || ty >= height || Math.hypot(dx, dy) > r) continue;
@@ -202,8 +205,10 @@ export class CampLayer {
         if (st.kind === 'hearth') {
           const lit = c.active && c.fire > 0;
           add(art(`hearth:${lit}`, () => hearth(lit)), px, py, -1e6 + py, st.progress >= 1 ? 1 : 0.4 + st.progress * 0.6);
-          if (lit && st.progress >= 1) {
-            const f = add(art('flame:0', () => flame(0)), px, py - 3, py + 1);
+          if (lit) {
+            // before the stones are laid the carried embers burn as a small fire on bare ground
+            const f = add(art('flame:0', () => flame(0)), px, py - (st.progress >= 1 ? 3 : 1), py + 1);
+            if (st.progress < 1) f.scale.set(0.6);
             this.flames.push({ s: f, seed: c.id });
           }
         } else if (!c.active) {

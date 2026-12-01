@@ -3,6 +3,7 @@
 //
 //   npm run ecosim -- <seed> [years] [size]
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
+import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, ecologyStats, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna, Cause } from '../src/sim/fauna.ts';
@@ -29,7 +30,7 @@ const row = (label: string) => {
   console.log(`${label} ${s.grass.toFixed(2)}  ${s.shrub.toFixed(2)}  ${s.trees.toFixed(2)}  ${s.vigor.toFixed(2)} |` + fauna.cast.map((sp) => String(fauna.count[sp]).padStart(6)).join(''));
 };
 row('start       ');
-for (let tick = 1; tick <= ticks; tick++) {
+for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   updateWeather(wx, tick);
   stepEcology(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);
