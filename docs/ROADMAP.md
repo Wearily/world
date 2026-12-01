@@ -11,7 +11,7 @@
 
 ## Phase 2: world and ecology, no humans ⬅ CURRENT
 
-**Done so far (2026-12-01):** 2.0, plus worldgen v2 (640² map, tile-scale features, wind + rain shadows, 27 biomes, meandering rivers) and an LOD terrain renderer (overview + in-view detail chunks, organic shores and biome borders, curved rivers, per-biome plants and ground textures).
+**Done so far (2026-12-01):** animals (see 2.3/2.4), weather/seasons/vegetation (2.1/2.2/2.5), and before that 2.0, plus worldgen v2 (640² map, tile-scale features, wind + rain shadows, 27 biomes, meandering rivers) and an LOD terrain renderer (overview + in-view detail chunks, organic shores and biome borders, curved rivers, per-biome plants and ground textures).
 
 **Goal:** the island is alive with no people on it. Plants grow and spread with the seasons, weather moves across the map, animals eat, flee, hunt, breed and die, and the food chain stays stable on its own for many in-game years.
 
@@ -40,7 +40,7 @@ How the fields behave:
 - **Update cadence:** these fields don't need to update every tick. Update a rolling slice of rows each tick so the whole map refreshes about once per in-game day.
 - **Nutrients (optional, closes the loop):** dead animals and dropped leaves raise `fertility`; growth multiplies by it.
 
-### 2.3 Animals (entities, struct-of-arrays)
+### 2.3 Animals (entities, struct-of-arrays) ✅ first pass (23 species; fish and birds not yet)
 - **Species catalog** (`src/sim/species.ts`, pure data). Starting set:
 
 | Species | Diet | Biomes | Notes |
@@ -70,7 +70,7 @@ How the fields behave:
   - Corpses become `carrion` with a decay timer. Scavengers (boar, wolf) eat it. When it's gone, its nutrients go to the soil.
 - **Spawning:** initial populations come from each biome's carrying capacity, about 1,500–3,000 animals on a 320² map. Target sim cost is under 5 ms per tick.
 
-### 2.4 Food-chain balance (the hard part)
+### 2.4 Food-chain balance (the hard part) — in progress: herbivores stable; predators cycle and rely on seasonal migrants when they crash
 - **Tune toward stable predator–prey cycles** (Lotka–Volterra-like), not extinction or explosion.
 - **Stabilisers:**
   - Prey refuges (dense forest slows chasers).

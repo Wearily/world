@@ -178,8 +178,8 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
   // Growth: logistic toward capacity; trees shade out grass and shrubs
   let G = e.grass[i], S = e.shrub[i], T = e.trees[i];
   const kG = e.capG[i] * (1 - T * 0.55), kS = e.capS[i] * (1 - T * 0.35), kT = e.capT[i];
-  // seed bank: bare ground re-sprouts from a little cover
-  const g0 = Math.max(G, kG > 0 ? 0.02 : 0), s0 = Math.max(S, kS > 0 ? 0.01 : 0), t0 = Math.max(T, kT > 0 ? 0.004 : 0);
+  // grasses regrow from their crowns and shrubs resprout, so cropped ground recovers in days
+  const g0 = kG > 0 ? G + 0.15 : 0, s0 = kS > 0 ? S + 0.06 : 0, t0 = Math.max(T, kT > 0 ? 0.004 : 0);
   G += RATE.grass * g0 * (1 - G / Math.max(kG, 1e-3)) * vigor;
   S += RATE.shrub * s0 * (1 - S / Math.max(kS, 1e-3)) * vigor;
   T += RATE.trees * t0 * (1 - T / Math.max(kT, 1e-3)) * vigor;

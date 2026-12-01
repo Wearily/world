@@ -4,12 +4,15 @@
 import { TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp, timeFromTick } from './clock';
 import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
-import type { FromSim, NatureSnapshot, ToSim, WeatherSnapshot } from './protocol';
+import { createFauna, stepFauna, type Fauna } from './fauna';
+import { SPECIES } from './species';
+import type { FaunaSnapshot, FromSim, NatureSnapshot, ToSim, WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
 
 let world: WorldData | null = null;
 let weather: Weather | null = null;
 let eco: Ecology | null = null;
+let fauna: Fauna | null = null;
 let tick = 0;
 let speed = 1;
 
@@ -17,15 +20,16 @@ const send = (msg: FromSim, transfer: Transferable[] = []) => self.postMessage(m
 
 /**
  * One fixed simulation step. Systems run in this order:
- *   weather → ecology (a slice of rows) → (animals, humans later)
+ *   weather → ecology (a slice of rows) → animals → (humans later)
  * Rule: systems only read/write sim state and use seeded RNG, never Math.random()
  * or wall-clock time, so a seed + inputs always replays the same history.
  */
 function step() {
-  if (!world || !weather || !eco) return;
+  if (!world || !weather || !eco || !fauna) return;
   tick++;
   updateWeather(weather, tick);
   stepEcology(eco, world, weather, tick);
+  stepFauna(fauna, world, eco, tick);
   if (tick % TICKS_PER_DAY === 0) sendNature();
 }
 
@@ -57,9 +61,36 @@ function weatherSnapshot(): WeatherSnapshot | undefined {
   };
 }
 
+function faunaSnapshot(): FaunaSnapshot | undefined {
+  const f = fauna;
+  if (!f) return undefined;
+  let n = 0;
+  for (let i = 0; i < f.n; i++) if (f.alive[i]) n++;
+  const s: FaunaSnapshot = {
+    count: n, uid: new Uint32Array(n), x: new Float32Array(n), y: new Float32Array(n),
+    species: new Uint8Array(n), anim: new Uint8Array(n), facing: new Int8Array(n), flags: new Uint8Array(n),
+    carcX: new Float32Array(0), carcY: new Float32Array(0),
+  };
+  let k = 0;
+  for (let i = 0; i < f.n; i++) {
+    if (!f.alive[i]) continue;
+    s.uid[k] = f.uid[i]; s.x[k] = f.x[i]; s.y[k] = f.y[i]; s.species[k] = f.species[i];
+    s.anim[k] = f.anim[i]; s.facing[k] = f.facing[i];
+    s.flags[k] = (f.sex[i] ? 1 : 0) | (f.age[i] < SPECIES[f.species[i]].maturity ? 2 : 0);
+    k++;
+  }
+  const cs: number[] = [];
+  for (let c = 0; c < f.cN; c++) if (f.meat[c] > 0) cs.push(c);
+  s.carcX = Float32Array.from(cs, (c) => f.cx[c]);
+  s.carcY = Float32Array.from(cs, (c) => f.cy[c]);
+  return s;
+}
+
 function sendTime() {
   const time = timeFromTick(tick);
-  send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase) });
+  const fs = faunaSnapshot();
+  const transfer = fs ? [fs.uid, fs.x, fs.y, fs.species, fs.anim, fs.facing, fs.flags, fs.carcX, fs.carcY].map((a) => a.buffer as ArrayBuffer) : [];
+  send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs }, transfer);
 }
 
 // Fixed timestep: every 100 ms run `speed` ticks (0 = paused).
@@ -76,6 +107,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       world = generateWorld(msg.seed, msg.size, msg.size);
       weather = createWeather(world);
       eco = createEcology(world);
+      fauna = createFauna(world);
       tick = 0;
       updateWeather(weather, tick);
       for (let t = 0; t < (msg.startDay ?? 0) * TICKS_PER_DAY; t++) step();

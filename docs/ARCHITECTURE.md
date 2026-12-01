@@ -62,8 +62,20 @@ Feature sizes are in tiles. Default map: 640×640, ~40% land.
 - Cost: ~0.35 ms per tick on 640².
 - **Tests** (`tests/ecology.test.ts`): determinism, one pass per day, fields in range and zero on water, seasons (vigor, snow, berries), stability over 3 years, grazing and regrowth.
 
+### `species.ts` + `fauna.ts` (animals)
+- **Catalog:** 23 species (rabbit, hare, marmot, tortoise, capybara, deer, elk, reindeer, bison, horse, antelope, goat, tapir, boar, monkey, bear, fox, lynx, wolf, lion, jaguar, snow leopard, crocodile). Habitat per biome and temperature, diet (`eats`) and `prey`, mass, walk/run speed, stamina, sight, group size, litter, gestation, breeding window, maturity, lifespan, metabolism, thirst, active hours, hibernation, defence, kill chance, fishing, scavenging.
+- **Cast per island** (`chooseCast`): species with enough weighted habitat (> 0.6% of land) are eligible; a seeded ~80% of plant eaters (at least 3), then ~75% of hunters whose prey is present.
+- **State (struct-of-arrays):** position, target, age, lifespan, energy, thirst, stamina, state + timer, target, herd, pregnancy, facing, animation hint; free list; `uid` for the renderer.
+- **Each tick:** rebuild a spatial hash (8×8-tile cells); herd centroids every 10 ticks; carcasses rot. Per animal: physiology (energy burn ×2 running, more in the cold for non-hardy species, much less hibernating; thirst eased by damp forage), death (starved, thirst, age), a decision every 4 ticks, then the action.
+- **Decisions (priority):** flee the nearest visible predator (stalking hunters are only noticed close up; grazing/drowsy animals notice less) → hibernate / sleep outside active hours (unless hungry) → drink (fresh-water flow field; skips very far water unless desperate) → carrion → hunt (stalk briskly, creep, burst sprint; packs and lions take bigger prey) or track toward prey up to 40 tiles → graze/browse (grazing walk across neighbouring tiles; eats the ecology fields) → mate in season (solitary species find the nearest ready partner anywhere) → rest / wander with the herd toward good habitat.
+- **Feeding:** daily intake ∝ mass^0.75. Physiology runs at `METABOLISM_SCALE` 0.35 because days are short next to walking distance (a hungry animal has about a week).
+- **Carcasses:** kills and deaths leave meat that rots over ~6 days; killers, their pack and scavengers eat from it.
+- **Migrants:** each season, a species down to < 3 animals gets 4 migrants on good habitat (small populations die out by chance).
+- **Cost:** ~1–2 ms per tick with ~2–3k animals.
+- **Tests** (`tests/fauna.test.ts`): determinism, sensible casts (≥ 3 plant eaters, hunters have prey), casts differ between islands, finite positions and needs in range, animals on walkable ground, bounded populations, most of the cast alive after 2 years, births and kills happen, migrants restore a lost species.
+
 ### Snapshots
-- `time` (every 100 ms): GameTime, speed, the weather grid, the season temperature offset.
+- `time` (every 100 ms): GameTime, speed, the weather grid, the season temperature offset, and every live animal (uid, position, species, animation, facing, sex/young flags) plus carcass positions (transferred).
 - `nature` (once per day): ecology fields quantised to bytes, transferred. `?day=N` fast-forwards N days at generation.
 
 ### Catalogs (pure data)
@@ -87,6 +99,7 @@ Feature sizes are in tiles. Default map: 640×640, ~40% land.
 - **Nature on the map** (`terrain.setNature`): ground browns with low vigor (drought, winter), grazed grass shows dirt, snow cover in patches, lakes freeze when cold, leaf litter under deciduous trees. Plants are drawn in proportion to their cover; deciduous trees turn (colder first), go bare and bud; conifers carry snow; berry bushes fruit only with berries. Each chunk stores a coarse signature (mean vigor, snow, cover, leaf stage, ice); only chunks that changed visibly are repainted, swapped in place. The overview refreshes in the background and uploads once.
 - **Atmosphere** (`atmosphere.ts`): cloud shadows (and white cloud tops when zoomed out) from the weather grid, upsampled with noise; rain streaks or snowflakes spawned only where it rains in view; a night tint and warm dawn/dusk, darker under storms.
 - **Heatmaps** (`heatmap.ts`, V key): grass, shrub, trees, soil, snow, vigor, berries.
+- **Animals** (`animals.ts`): a sprite per live animal, interpolated between snapshots, culled to the view, shown at zoom ≥ 0.5; walk/run cycles, eat and sleep poses, mirrored when facing left; carcass marks. Art from `sprites/animals.ts`: one procedural quadruped generator driven by a body plan per species (torso, legs, neck, head, snout, ears, tail, horns/antlers, mane, hump, beard, tusks, coat pattern), plus tortoise and crocodile shapes; male/female/young variants.
 - **Camera** (`camera.ts`):
   - Zoom steps are `[0.125 … 6]` and positions round to whole pixels, so pixel art stays crisp.
   - Drag, wheel and WASD.

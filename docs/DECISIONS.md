@@ -22,3 +22,8 @@ Newest last. Add new decisions with the date and a one-line reason.
 | 16 | 2026-12-01 | **Demos hidden by default (`?humans=1` shows them)** | Phase 2 is nature only. |
 | 17 | 2026-12-01 | **Plants are fields updated once per day; the renderer repaints only chunks that look different** | Cheap (0.35 ms/tick) and deterministic. Visual change is slow (daily), so per-chunk signatures avoid repainting the whole view every day. |
 | 18 | 2026-12-01 | **Growth needs t ≳ 0.25 (season-adjusted)** | With a lower threshold temperate tiles kept growing all winter; now mid-latitudes go dormant and brown, the tropics stay evergreen. |
+| 19 | 2026-12-01 | **Animal physiology at 0.35× nominal rates** | A day is 12 sim-seconds, an animal walks ~10–15 tiles a day. At nominal rates hunters starved before they could cover enough ground to find prey. |
+| 20 | 2026-12-01 | **Intake ∝ mass^0.75; grazing walks** | Big grazers strip grass fast; they graze while ambling to the best neighbouring tile instead of walking off to a new spot each time. |
+| 21 | 2026-12-01 | **Carcasses + scavenging** | A kill used to top the hunter up and vanish; real kills feed a pack for days. Also feeds foxes, bears, boar (roadmap's carrion). |
+| 22 | 2026-12-01 | **Seasonal migrants for near-extinct species** | Thinly spread predators die out by chance even when balanced; 4 migrants arrive when a species is down to < 3. A stabiliser, not a fix for bad balance — `npm run ecosim` shows the real dynamics. |
+| 23 | 2026-12-01 | **Each island gets its own cast** | Habitat decides eligibility, a seeded draw picks the cast, hunters only with prey. Islands differ (tropical: tapir, jaguar, crocodile; cold: reindeer, lynx, snow leopard). |

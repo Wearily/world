@@ -10,10 +10,12 @@ import { TILE } from './render/constants';
 import { TerrainRenderer } from './render/terrain';
 import { Atmosphere } from './render/atmosphere';
 import { Heatmap } from './render/heatmap';
+import { AnimalLayer } from './render/animals';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
 import { showSpriteSheet } from './render/spriteSheet';
 import { showBuildingSheet } from './render/buildingSheet';
+import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
 import './style.css';
 
@@ -36,8 +38,9 @@ async function start() {
 
   // ?sprites / ?buildings → debug sheets instead of the map
   const params = new URLSearchParams(location.search);
-  if (params.has('sprites') || params.has('buildings')) {
+  if (params.has('sprites') || params.has('buildings') || params.has('animals')) {
     if (params.has('sprites')) showSpriteSheet(app);
+    else if (params.has('animals')) showAnimalSheet(app);
     else showBuildingSheet(app);
     return;
   }
@@ -61,6 +64,7 @@ async function start() {
   let tribe: TribeDemo | null = null;
   let atmosphere: Atmosphere | null = null;
   let heatmap: Heatmap | null = null;
+  let animals: AnimalLayer | null = null;
   let speed = 1;
 
   app.ticker.add((t) => {
@@ -71,6 +75,7 @@ async function start() {
       terrain.setView(camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       terrain.update(12);
       atmosphere?.frame(t.deltaMS, camera.x, camera.y, z, sw, sh, speed > 0);
+      animals?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -89,6 +94,7 @@ async function start() {
       tribe?.destroy();
       atmosphere?.destroy();
       heatmap?.destroy();
+      animals?.destroy();
       world = msg.world;
       terrain = new TerrainRenderer(world);
       groundLayer.addChild(terrain.view);
@@ -101,6 +107,8 @@ async function start() {
       screenLayer.addChild(atmosphere.screen);
       heatmap = new Heatmap(world);
       overlayLayer.addChild(heatmap.sprite);
+      animals = new AnimalLayer();
+      entities.addChild(animals.view);
       if (showHumans) {
         const camp = findCampSite(world);
         const town = new SettlementDemo(world, terrain, entities, camp);
@@ -115,11 +123,15 @@ async function start() {
       speed = msg.speed;
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
+      if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
     } else if (msg.type === 'nature') {
       terrain?.setNature(msg.nature);
       heatmap?.setNature(msg.nature);
     }
   };
+
+  // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
+  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; } };
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {

@@ -13,12 +13,12 @@ Read `docs/ROADMAP.md` → "Phase 2" before starting. It has the design and the 
 
 ```bash
 npm install
-npm run dev            # http://localhost:5173  (?seed=anything, ?sprites, ?buildings)
+npm run dev            # http://localhost:5173  (?seed=anything, ?sprites, ?buildings, ?animals)
 npm test               # Vitest: worldgen invariants (must stay green)
 npm run build          # tsc --noEmit + vite build (must stay clean)
 npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headless screenshot
 npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, no browser (for tuning)
-npm run ecosim -- adrian 3                    # headless nature run: seasonal averages over N years
+npm run ecosim -- adrian 3                    # headless nature run: plants + every species' population each half-season, births/deaths/hunts
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -54,17 +54,20 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
   - `biomes.ts`, `clock.ts`, `rng.ts`
   - `climate.ts`: weather grid (cloud/rain fronts drifting with the wind, wet/dry anomaly)
   - `ecology.ts`: per-tile soil water, snow, grass/shrub/trees, berries, vigor; one rolling pass per day
+  - `species.ts`: 23 animal species (pure data: habitat, diet, prey, size, speeds, breeding, lifespan…)
+  - `fauna.ts`: animals as struct-of-arrays agents: cast per island, state machine, spatial hash, carcasses, migrants
   - `roles.ts`, `buildingTypes.ts`: catalogs (pure data)
   - `sim.worker.ts`, `protocol.ts`
 - `src/render/`
   - `terrain.ts`: overview + detail chunks (shores, rivers, ground textures, plants); `terrainArt.ts`: plant sprites and per-biome decoration
   - `atmosphere.ts`: cloud shadows/tops, rain/snow particles, day/night tint
   - `heatmap.ts`: debug heatmaps of ecology fields (V key)
+  - `animals.ts`: animal sprites on the map, interpolated between snapshots; `sprites/animals.ts`: procedural animal art (body plans); `animalSheet.ts` (`?animals`)
   - `camera.ts`
   - `constants.ts`: `TILE`, `CHUNK`
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
   - `spriteSheet.ts` (`?sprites`), `buildingSheet.ts` (`?buildings`): debug pages
-- `tests/`: `worldgen`, `ecology`, `camera`
+- `tests/`: `worldgen`, `ecology`, `fauna`, `camera`
 
 ## Docs
 

@@ -29,6 +29,24 @@ export interface WeatherSnapshot {
   windAngle: number;
 }
 
+/** Every live animal (index i across the arrays), plus carcasses. Sent with every time update. */
+export interface FaunaSnapshot {
+  count: number;
+  uid: Uint32Array;
+  /** tile coordinates (float) */
+  x: Float32Array;
+  y: Float32Array;
+  /** index into SPECIES */
+  species: Uint8Array;
+  /** Anim: 0 stand, 1 walk, 2 run, 3 eat, 4 sleep */
+  anim: Uint8Array;
+  facing: Int8Array;
+  /** bit 0 = male, bit 1 = young */
+  flags: Uint8Array;
+  carcX: Float32Array;
+  carcY: Float32Array;
+}
+
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
   | { type: 'generate'; seed: string; size: number; startDay?: number }
@@ -36,5 +54,5 @@ export type ToSim =
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
-  | { type: 'time'; time: GameTime; speed: number; weather?: WeatherSnapshot; seasonTemp: number }
+  | { type: 'time'; time: GameTime; speed: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot }
   | { type: 'nature'; nature: NatureSnapshot };
