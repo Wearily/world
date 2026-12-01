@@ -208,6 +208,8 @@ function siteScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: numb
   if (water < 0) return -1;
   const warm = clamp01((w.temperature[i] - 0.15) * 2);
   const food = siteFood(w, eco, x, y, s.rng);
+  // by a stream, not in it: the hearth wants dry ground a couple of steps from the water
+  if (!dryGround(w, x, y, 2)) return -1;
   const flood = w.river[i] >= 2 ? 0.3 : 0;
   return food * 2 + water * 0.6 + warm * 0.5 + (shelter === 2 ? 0.9 : shelter === 1 ? 0.5 : 0) * (0.3 + cold) - flood;
 }
@@ -304,7 +306,8 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   if (shelter === 0) {
     for (let k = 0; k < 2; k++) {
       const side = (k - 0.5) * 2.2;
-      c.structures.push({ kind: 'windbreak', x: x + upX * 2.6 - upY * side, y: y + upY * 2.6 + upX * side, progress: 0, angle: wa + Math.PI });
+      const wx = x + upX * 2.6 - upY * side, wy = y + upY * 2.6 + upX * side;
+      if (dryGround(w, wx, wy, 0)) c.structures.push({ kind: 'windbreak', x: wx, y: wy, progress: 0, angle: wa + Math.PI });
     }
   }
   if (prev) { prev.left = day; prev.fire = 0; }
@@ -313,6 +316,17 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
 }
 
 /** Beds: one per adult or elder (children share), arranged around the hearth, away from the wind. */
+/** Dry ground for a bed or windbreak: walkable, and no stream through it or right beside it. */
+function dryGround(w: WorldData, x: number, y: number, r = 1): boolean {
+  if (!personWalkable(w, x, y)) return false;
+  const tx = Math.floor(x), ty = Math.floor(y);
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const i = tileOf(w, tx + dx, ty + dy);
+    if (i < 0 || w.river[i] > 0 || isWater(w.biome[i])) return false;
+  }
+  return true;
+}
+
 function planBeds(s: Society, w: WorldData, c: Camp) {
   const want = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.age[i] > 12 * YEAR).length;
   const have = c.structures.filter((t) => t.kind === 'bed').length;
@@ -321,7 +335,7 @@ function planBeds(s: Society, w: WorldData, c: Camp) {
     const a = wa + (k / Math.max(1, want)) * Math.PI * 1.4 - 0.7;
     const r = 1.8 + (k % 2) * 0.9;
     const bx = c.x + Math.cos(a) * r, by = c.y + Math.sin(a) * r;
-    if (personWalkable(w, bx, by)) c.structures.push({ kind: 'bed', x: bx, y: by, progress: 0, angle: a });
+    if (dryGround(w, bx, by, 0)) c.structures.push({ kind: 'bed', x: bx, y: by, progress: 0, angle: a });
   }
 }
 
