@@ -184,7 +184,7 @@ Defences are not a stage every settlement reaches. A settlement builds them when
 
 | Threat | Band / Camp | Hamlet / Village | Town |
 |---|---|---|---|
-| Predators | Fire kept all night, thorn-brush ring around the camp, sleeping in caves or up high | Thorn fences and pens for animals, a palisade, dogs | Walls (already there for other reasons) |
+| Predators | Fire kept all night, thorn-brush ring around the camp, sleeping in caves or up high | Thorn corrals, wattle fences and stone folds for livestock, guard dogs, spears and slings, traps, herders with the flock, culling hunts against a pack that keeps taking stock | Byres and stables inside the walls, organised hunts |
 | Nature | Camp on high ground, out of the floodplain | Raised floors and stilts, flood banks, firebreaks | Dykes, drained land, stone buildings |
 | People | Lookouts, hiding stores, moving away | Ditch and bank, palisade, watchtower, a gate | Stone walls, towers, gatehouses, a citadel or hillfort; later a fortress |
 

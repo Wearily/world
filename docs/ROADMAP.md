@@ -143,6 +143,11 @@ Animals already have fear, herds, hunger and breeding (`fauna.ts`), so people pl
   3. *Husbandry:* controlled breeding in pens. Each generation's offspring drift toward tameness (an inherited `tameness` trait), and a lineage becomes the domestic form after enough generations (new sprite variant).
   4. *Uses:* milking, shearing, ploughing (farm plots yield more), riding and pack animals (travel speed, trade range), guard dogs (wolf attacks fail more often).
 - **New buildings:** pen/corral (Village), stable, kennel, byre (Town); later a herder's hut. **New role:** herder.
+- **Protecting the herds** (ties into the predator sim and `SETTLEMENTS.md` §7 Defences): once people own animals, predators become a real threat to their wealth, so they invest in protection, in proportion to their losses:
+  - *Infrastructure:* thorn and brush corrals at night, then wattle fences, stone-walled folds, byres and stables; pens placed inside or beside the settlement; herders' huts and night watch fires at the pasture.
+  - *Weaponry and tools:* spears, slings, bows, later metal blades; pit traps and snares around folds; guard dogs (bred from wolves) that raise the alarm and fight.
+  - *Behaviour:* a herder stays with the flock by day, animals are brought in at dusk, the settlement mounts a hunt against a wolf pack or bear that keeps taking stock (culling, visible in the predator numbers).
+  - Each is a discovery or a building with a cost; losses fade from memory, so protection lapses in quiet years and wolves return.
 - **Living with it:** escaped or abandoned animals go feral and rejoin the wild sim; wild predators hunt livestock, which pressures people to cull wolves (a visible ecological effect); herds need water and pasture, which shapes where villages grow; animals feature in people's memories and values (a herder grieves a lost dog, a hunter gains status from a bear).
 - **Tests:** livestock counts and fodder conserved, tameness bounded, no domestic animal on unwalkable ground, determinism with herds.
 
