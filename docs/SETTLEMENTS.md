@@ -8,6 +8,7 @@ Status: plan (2026-12-01). Nothing here is built yet. It replaces the "building 
 2. **Towns grow; nobody places them.** People put things where their needs, the land and their culture say. The player (later an embodied character) influences, but doesn't drag-and-drop.
 3. **Lots of variation.** Two settlements of the same age look and work differently because of terrain, materials, climate, culture and history.
 4. **A town is busy.** Visible daily life: work chains, social rituals, repairs, events. Every person's reasons can be inspected (VISION: legibility).
+5. **One people.** The game starts with a single founding group. There are no other cultures to meet. All later diversity — factions, leaders, rival settlements, different customs — grows *inside* that group and its descendants.
 
 ## 1. Eras, starting much earlier
 
@@ -46,7 +47,7 @@ The current `Era` (1 Camp, 2 Village, 3 Town) becomes 0–4. Eras are **labels f
 - Wet ground or floods (from river and soil water data) → raised floors, stilts, building off the floodplain.
 - Doors face away from the prevailing wind (`windAngle`).
 
-**c. Culture.** Each group carries a culture vector, inherited and slowly drifting, mixing on contact. Two groups in the same forest still differ. It covers:
+**c. Tradition.** The founding group has one shared tradition (a vector of preferences). It drifts slowly. When a faction splits off and founds its own settlement, the tradition forks: the two drift apart under different land, leaders and experiences, so daughter settlements become recognisably different over generations. Nothing comes from outside. It covers:
 - house shape (round or rectangular)
 - family or communal housing (longhouse)
 - layout preference (ring, rows, scattered, compound)
@@ -65,7 +66,7 @@ The current `Era` (1 Camp, 2 Village, 3 Town) becomes 0–4. Eras are **labels f
 
 ## 3. How settlements form and grow
 
-**Settlement types** (one culture can have several, with people moving between them):
+**Settlement types** (all founded by the one people and its offshoots, with people moving between them):
 - band camp
 - seasonal camp (fishing, berry, hunting)
 - base camp
@@ -83,13 +84,13 @@ The current `Era` (1 Camp, 2 Village, 3 Town) becomes 0–4. Eras are **labels f
 - flood risk (river class, low elevation)
 - materials nearby
 - danger (predators, rivals)
-- what the culture wants
+- what the tradition prefers, and what the leader wants
 - memory ("we wintered here before")
 
 **Placing things inside a settlement:**
 - The hearth comes first, then sleeping places around it, then work spots (knapping floor downwind, butchery away from sleeping, drying racks in sun and wind), then storage near homes. Middens and latrines go downhill and downwind, graves at the edge.
 - Families cluster. Newcomers fill gaps, or start a new cluster if crowded.
-- The culture's layout preference bends all of this: ring around a plaza, rows along a river or shore, terraces on slopes, a compound with a wall.
+- The tradition's layout preference (and later the leader's or a faction's) bends all of this: ring around a plaza, rows along a river or shore, terraces on slopes, a compound with a wall.
 
 **The land changes as people use it** (a per-tile ground overlay, generalising `setCleared`):
 - **Paths from foot traffic:** a wear field per tile turns grass into a trail, then a path, then a road. Paths plus the materials layer let roads, bridges and fords emerge later.
@@ -116,7 +117,7 @@ People keep the animals' state machine and utility scores, plus a **job board** 
 - Teaching apprentices; children playing and copying adults, which is how skills start.
 - Shared meals, and feasts after a big hunt or harvest.
 - Burials and ancestor rites.
-- Seasonal festivals at sacred sites, where bands meet, swap partners and ideas, and trade.
+- Seasonal gatherings at a sacred site where the group's families — later its separate settlements — come together: feasts, pairings, gift exchange, settling disputes, choosing leaders.
 - Courtship and pair bonds; gift exchange.
 - Disputes, fights, exile; councils.
 
@@ -124,18 +125,65 @@ People keep the animals' state machine and utility scores, plus a **job board** 
 - They have slots (sleeping spots, work spots, storage piles) and inventories you can see: wood stacks, hides on frames, pots, drying fish.
 - They wear out: rain, snow load and storms damage roofs, rot sets in, and owners repair.
 - Fire can spread between thatched roofs. Floods follow the river data, and wildfire comes out of dry summers.
-- Animals raid stores, and rival groups raid.
+- Animals raid stores; later a hostile faction or a split-off settlement may steal or raid.
 
 **Making it visible:** smoke from hearths, figures at work spots holding the right tool, worn paths, middens growing, graves accumulating. Each person's intent and memory log explains what they are doing and why.
 
-## 5. Data model (sim side, pure TS)
+## 5. Politics: one group, many interests
 
-- `Settlement`: id, type, culture id, member list, building list, stockpiles by resource, zones (plaza, fields, midden, graves, pens), claimed tiles, local memory (good spots, dangers), knowledge it holds.
+Politics emerges from people, not from a menu. Everyone has relationships (opinion of each other person), a values vector, kin, and interests that follow from their work and status.
+
+**Cooperation.** The default at the start: a band survives by sharing food, hunting together, keeping the fire, defending each other. Shared projects (a drive hunt, a pit house, a palisade, a field) need people to agree and show up; whether they do depends on relationships and on who asks.
+
+**Factions.** Groups of people with aligned values and interests, found by clustering relationships and values (Phase 4 plan). They form around:
+- kin (families and lineages)
+- work and interests (hunters vs farmers, herders vs field-owners, crafters)
+- values (tradition vs change, sharing vs ownership, war vs peace)
+- age and status (elders vs the young)
+- a person (followers of a charismatic hunter, the leader's favourites)
+
+**Leadership.** Who leads, how they got there, and whether others accept it (legitimacy):
+- no formal leader: decisions by talk around the fire; respected elders and skilled hunters carry weight
+- a "big man": status from generosity and success; lasts while the feasts and hunts go well
+- a chief: inherited or chosen, controls stores and land, settles disputes
+- later: a council of family heads, a priesthood with its own claim, a king with guards
+Leaders set priorities (where to camp, what to build, whether to fight), and people decide whether to follow. Succession on death or failure: a vote at a gathering, inheritance, or a fight.
+
+**Political systems drift** with population, surplus and events — e.g. band consensus → big man → chiefdom → council or kingship or theocracy — and can fall back after a famine, a defeat or a leader's death. No fixed path.
+
+**Conflict**, escalating:
+- disagreements, gossip, refusing to work with someone
+- disputes over food, mates, land, insults; settled by elders, a leader, a fight, compensation
+- feuds between families; theft
+- exile of troublemakers
+- **fission:** a faction leaves and founds its own settlement (this is how the second settlement appears)
+- coups, and later raids or wars between settlements founded by the same people
+
+**Norms and law.** Taboos and customs at first (what you don't eat, how you share a kill), then explicit rules a leader or council sets, enforced or not. Breaking them affects reputation and relationships.
+
+Everything is logged per person: who they support, why, what they resent.
+
+## 6. Between settlements: roads and trade (later, and only sometimes)
+
+Once the people have split into several settlements:
+- **Relations** between them are political: allied, kin-friendly, tributary, wary, hostile. They come from the factions that founded them, their leaders, and history.
+- **Trade** happens when it pays and relations allow: settlements on different land have different surpluses (flint, salt, fish, grain, hides, metal). Traders carry goods along routes; exchange starts as gift-giving at gatherings and becomes regular exchange, later markets.
+- **Roads** are not built by decree: repeated trips wear trails (the `wear` field), and busy trails become paths, then, with the knowledge and a leader to organise it, built roads, fords and bridges.
+- **Sometimes nothing:** isolated, self-sufficient or hostile settlements stay unconnected. Roads fall back into grass when trade stops.
+
+## 7. Data model (sim side, pure TS)
+
+- `Settlement`: id, type, tradition, founding faction, leader/polity, relations to other settlements, member list, building list, stockpiles by resource, zones (plaza, fields, midden, graves, pens), claimed tiles, local memory (good spots, dangers), knowledge it holds.
 - `Building` instance: function type, part recipe and appearance seed, tile footprint, construction stage (0–3, already drawn) and condition, slots, inventory, owner/family, built-on day.
 - Per-tile layers (typed arrays): `occupant` (building id), `wear` (foot traffic), `ground` overlay (path, field, midden, burnt, clearing), `materials` (deposits).
-- `Culture`: a vector of preferences plus palette and motif seeds; inherited, drifting, mixing.
+- `Tradition`: a vector of preferences plus palette and motif seeds; drifts, forks when a settlement splits off.
+- `Faction`: members, shared values, grievances, leader; recomputed periodically from relationships.
+- `Polity`: leadership form, current leader(s), legitimacy, norms/laws, succession rule.
+- Per person: relationships (opinion per known person), values, kin, status, allegiance.
 - Catalogs stay pure data: functions, parts, materials, tools, recipes (inputs → outputs, tools needed, time, skill).
 - The renderer reads building instances and ground layers from snapshots and draws them from parts, with procedural art as today.
+
+**Tests (also):** relationships and legitimacy bounded; a split moves people and stock without loss; trade conserves goods.
 
 **Tests:**
 - Conserved stockpiles (nothing from nothing).
@@ -145,17 +193,17 @@ People keep the animals' state machine and utility scores, plus a **job board** 
 - A camp abandoned for N years decays.
 - A settlement on a floodplain floods.
 
-## 6. Milestones (each playable and screenshot-able)
+## 8. Milestones (each playable and screenshot-able)
 
 1. **Band:** about 15 people with needs; gathering, scavenging and hunting in the existing animal sim; sleep at a fire or in a rock shelter (worldgen adds caves and overhangs). Seasonal moves; camps leave traces. Fire as a carried ember.
 2. **Materials and the building grammar:** a materials layer, the parts-based building generator, windbreaks, lean-tos and tents in 3–4 regional styles, with a debug page like `?buildings`.
 3. **Camp life:** caches, drying, knapping and hide chains, fishing, paths from wear, middens, burials, storytelling and knowledge transfer.
-4. **Settling down:** pit houses, then houses; fields and pens (domestication plan); site selection and layouts; culture vectors and their visible differences.
-5. **Villages to towns:** specialist chains, repairs and decay, fire and flood events, multiple settlements, trade, splitting into daughter villages.
-6. **Many cultures:** migration, contact, mixing, conflict, ruins of earlier peoples.
+4. **Settling down:** pit houses, then houses; fields and pens (domestication plan); site selection and layouts; the tradition and how it shows.
+5. **Politics:** relationships, factions, leaders and legitimacy, disputes and norms, fission into a second settlement with a forked tradition.
+6. **Villages to towns:** specialist chains, repairs and decay, fire and flood events.
+7. **Between settlements (sometimes):** relations, raids or alliances, trade routes, roads worn in by traffic.
 
 ## Questions for Adrian
 
 - **Who builds?** Recommendation: fully emergent (people decide). The player, as a character later, can persuade or lead, but there is no build menu. That fits VISION's "you try to lead, they decide whether to follow".
 - **Era renumbering:** making Camp era 1 → 0..4 changes `roles.ts`, `buildingTypes.ts` and the demo. Fine to change?
-- **Scale:** one band at the start, or several bands on the island from day one (which gives contact and mixing earlier)?

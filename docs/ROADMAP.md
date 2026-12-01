@@ -147,7 +147,7 @@ Animals already have fear, herds, hunger and breeding (`fauna.ts`), so people pl
 - **Tests:** livestock counts and fodder conserved, tameness bounded, no domestic animal on unwalkable ground, determinism with herds.
 
 ## Phase 4: society
-- Relationship graph (opinion values) and a values vector per person → factions (clustering) → leaders (an influence score).
+- Relationship graph (opinion values) and a values vector per person → factions (clustering) → leaders (an influence score). One founding group only: factions, conflict, cooperation, leadership and political systems grow inside it; splits found new settlements (`SETTLEMENTS.md` §5–6).
 - Knowledge system: discoveries earned by doing things; knowledge held by individuals, taught, lost on death, documented (oral → symbols → writing).
 - Domestication: taming → penning → husbandry → domestic breeds (see "Humans and animals" under Phase 3).
 - Era progression Band → Camp → Hamlet → Village → Town as knowledge accumulates (`SETTLEMENTS.md`); can regress when knowledge is lost.
