@@ -6,8 +6,7 @@ Owner: Adrian. Solo project, built with Claude Code.
 
 ## Current phase
 
-**Phase 2: world & ecology, no humans yet.** Plants, weather and seasons, animals, food chain, and a map update to show them. Human AI comes later.
-Read `docs/ROADMAP.md` → "Phase 2" before starting. It has the design and the task order.
+**Phase 2 (world & ecology) is largely done; Phase 3 has started with the stone-age band** (`docs/SETTLEMENTS.md`, milestone 1): one founding band of ~14 people, no structures but hearth/windbreak/beds, fire carried as embers (fire-making not yet known), gathering, hunting, fishing, scavenging, camp moves. Read `docs/SETTLEMENTS.md` and `docs/ROADMAP.md` before starting.
 
 ## Commands
 
@@ -18,7 +17,8 @@ npm test               # Vitest: worldgen invariants (must stay green)
 npm run build          # tsc --noEmit + vite build (must stay clean)
 npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headless screenshot
 npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, no browser (for tuning)
-npm run ecosim -- adrian 3                    # headless nature run: plants + every species' population each half-season, births/deaths/hunts
+npm run ecosim -- adrian 3 640 --no-migrants  # headless nature run: plants + populations, births/deaths/hunts
+npm run bandsim -- adrian 4                   # headless band run: chronicle + status each half-season
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -56,18 +56,21 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
   - `ecology.ts`: per-tile soil water, snow, grass/shrub/trees, berries, vigor; one rolling pass per day
   - `species.ts`: 23 animal species (pure data: habitat, diet, prey, size, speeds, breeding, lifespan…)
   - `fauna.ts`: animals as struct-of-arrays agents: cast per island, state machine, spatial hash, carcasses, migrants
-  - `roles.ts`, `buildingTypes.ts`: catalogs (pure data)
+  - `knowledge.ts`: discoveries (bit masks per person; taught, lost on death)
+  - `people.ts`: the band: needs, tasks, camps, council moves, logs (`npm run bandsim`)
+  - `roles.ts`, `buildingTypes.ts`: catalogs (pure data; eras 0 Band … 4 Town)
   - `sim.worker.ts`, `protocol.ts`
 - `src/render/`
   - `terrain.ts`: overview + detail chunks (shores, rivers, ground textures, plants); `terrainArt.ts`: plant sprites and per-biome decoration
   - `atmosphere.ts`: cloud shadows/tops, rain/snow particles, day/night tint
   - `heatmap.ts`: debug heatmaps of ecology fields (V key)
   - `animals.ts`: animal sprites on the map, interpolated between snapshots; `sprites/animals.ts`: procedural animal art (body plans); `animalSheet.ts` (`?animals`)
+  - `people.ts`, `camp.ts`: the band and its camps (hearth, fire, smoke, windbreaks, beds, old camps)
   - `camera.ts`
   - `constants.ts`: `TILE`, `CHUNK`
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
   - `spriteSheet.ts` (`?sprites`), `buildingSheet.ts` (`?buildings`): debug pages
-- `tests/`: `worldgen`, `ecology`, `fauna`, `camera`
+- `tests/`: `worldgen`, `ecology`, `fauna`, `people`, `camera`
 
 ## Docs
 
@@ -89,6 +92,7 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
 
 ## Known issues
 
-- Demo walkers can walk through buildings and across rivers (no pathfinding yet).
+- No pathfinding: people and animals steer in straight lines; people only pick reachable spots, animals give up when boxed in.
+- Predator balance still fails on some seeds (warm42: wolves crowd out cats; b: small prey eaten out); seasonal migrants are the safety net.
 - Painting a detail chunk takes ~50 ms on the main thread (a small hitch while zooming in). Move chunk painting to a worker (OffscreenCanvas) if it bothers.
 - Worldgen at 640² takes ~1.3 s in the worker; the overview paints in ~1 s.

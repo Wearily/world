@@ -6,13 +6,15 @@ import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
-import type { FaunaSnapshot, FromSim, NatureSnapshot, ToSim, WeatherSnapshot } from './protocol';
+import { Task, createSociety, settleIn, stepSociety, type Society } from './people';
+import type { FaunaSnapshot, FromSim, NatureSnapshot, SocietySnapshot, ToSim, WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
 
 let world: WorldData | null = null;
 let weather: Weather | null = null;
 let eco: Ecology | null = null;
 let fauna: Fauna | null = null;
+let society: Society | null = null;
 let tick = 0;
 let speed = 1;
 
@@ -20,7 +22,7 @@ const send = (msg: FromSim, transfer: Transferable[] = []) => self.postMessage(m
 
 /**
  * One fixed simulation step. Systems run in this order:
- *   weather → ecology (a slice of rows) → animals → (humans later)
+ *   weather → ecology (a slice of rows) → animals → people
  * Rule: systems only read/write sim state and use seeded RNG, never Math.random()
  * or wall-clock time, so a seed + inputs always replays the same history.
  */
@@ -30,6 +32,7 @@ function step() {
   updateWeather(weather, tick);
   stepEcology(eco, world, weather, tick);
   stepFauna(fauna, world, eco, tick);
+  if (society) stepSociety(society, world, eco, fauna, tick);
   if (tick % TICKS_PER_DAY === 0) sendNature();
 }
 
@@ -86,11 +89,40 @@ function faunaSnapshot(): FaunaSnapshot | undefined {
   return s;
 }
 
+const YEAR_DAYS = 40;
+function societySnapshot(): SocietySnapshot | undefined {
+  const s = society;
+  if (!s) return undefined;
+  let n = 0;
+  for (let i = 0; i < s.n; i++) if (s.alive[i]) n++;
+  const out: SocietySnapshot = {
+    count: n, uid: new Uint32Array(n), x: new Float32Array(n), y: new Float32Array(n), dir: new Uint8Array(n),
+    moving: new Uint8Array(n), task: new Uint8Array(n), look: new Uint8Array(n), flags: new Uint8Array(n), camps: [],
+  };
+  let k = 0;
+  for (let i = 0; i < s.n; i++) {
+    if (!s.alive[i]) continue;
+    out.uid[k] = s.uid[i]; out.x[k] = s.x[i]; out.y[k] = s.y[i]; out.dir[k] = s.dir[i]; out.moving[k] = s.moving[i];
+    out.task[k] = s.task[i]; out.look[k] = s.look[i];
+    const years = s.age[i] / YEAR_DAYS;
+    out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
+      (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] + s.carryWood[i] > 0.3 ? 16 : 0);
+    k++;
+  }
+  // the camp in use plus the last few abandoned ones (their traces)
+  for (const c of s.camps.slice(-6)) {
+    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, fire: c.fire, structures: c.structures.map((t) => ({ ...t })) });
+  }
+  return out;
+}
+
 function sendTime() {
   const time = timeFromTick(tick);
   const fs = faunaSnapshot();
   const transfer = fs ? [fs.uid, fs.x, fs.y, fs.species, fs.anim, fs.facing, fs.flags, fs.carcX, fs.carcY].map((a) => a.buffer as ArrayBuffer) : [];
-  send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs }, transfer);
+  const ss = societySnapshot();
+  if (ss) transfer.push(...[ss.uid, ss.x, ss.y, ss.dir, ss.moving, ss.task, ss.look, ss.flags].map((a) => a.buffer as ArrayBuffer));
+  send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs, society: ss }, transfer);
 }
 
 // Fixed timestep: every 100 ms run `speed` ticks (0 = paused).
@@ -108,6 +140,8 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       weather = createWeather(world);
       eco = createEcology(world);
       fauna = createFauna(world);
+      society = createSociety(world, eco, fauna);
+      settleIn(society, world);
       tick = 0;
       updateWeather(weather, tick);
       for (let t = 0; t < (msg.startDay ?? 0) * TICKS_PER_DAY; t++) step();

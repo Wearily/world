@@ -108,7 +108,7 @@ How the fields behave:
 5. Seasonal terrain repaint, weather visuals, day/night.
 6. Animal sprites, interpolation, inspector, population graph.
 
-## Phase 3: humans, rule-based
+## Phase 3: humans, rule-based ⬅ STARTED (the stone-age band: `SETTLEMENTS.md` milestone 1 is in the game)
 - People become sim entities: needs (hunger, thirst, rest, safety, social, status), the same state-machine framework as animals, utility scores to pick actions, a job board (RimWorld-style).
 - Gathering, hunting (hooks into the animal sim), farming (farm plots plus the season system), building (construction stages already drawn), roads that emerge from foot traffic.
 - A visible **intent and memory log** per person ("Hungry → berries at (40,12) → saw wolf → fled").

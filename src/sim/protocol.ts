@@ -47,6 +47,32 @@ export interface FaunaSnapshot {
   carcY: Float32Array;
 }
 
+/** The people and their camps, sent with every time update. */
+export interface SocietySnapshot {
+  count: number;
+  uid: Uint32Array;
+  x: Float32Array;
+  y: Float32Array;
+  /** 0 down, 1 up, 2 right, 3 left */
+  dir: Uint8Array;
+  /** 0 still, 1 walk, 2 run */
+  moving: Uint8Array;
+  /** index into people.TASK_NAMES */
+  task: Uint8Array;
+  /** skin | hair << 2 | long hair << 5 */
+  look: Uint8Array;
+  /** bit 0 male, bit 1 child, bit 2 elder, bit 3 hunter, bit 4 carrying */
+  flags: Uint8Array;
+  camps: CampSnapshot[];
+}
+export interface CampSnapshot {
+  id: number;
+  x: number; y: number;
+  active: boolean;
+  fire: number;
+  structures: { kind: 'hearth' | 'windbreak' | 'bed'; x: number; y: number; progress: number; angle: number }[];
+}
+
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
   | { type: 'generate'; seed: string; size: number; startDay?: number }
@@ -54,5 +80,5 @@ export type ToSim =
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
-  | { type: 'time'; time: GameTime; speed: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot }
+  | { type: 'time'; time: GameTime; speed: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
   | { type: 'nature'; nature: NatureSnapshot };

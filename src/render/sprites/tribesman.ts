@@ -18,12 +18,16 @@ export interface Look {
   hair: number; // index into HAIRS
   hairStyle: HairStyle;
   role: Role;
+  /** stone-age clothing: an index into HIDES instead of the role's dyed tunic */
+  hide?: number;
 }
 
 // ── Colours ─────────────────────────────────────────────────────────────
 export const SKINS: RGBA[] = [rgb('#f0c8a2'), rgb('#d9a477'), rgb('#b07a50'), rgb('#7d5235')];
 export const HAIRS: RGBA[] = [rgb('#2a201c'), rgb('#4a3020'), rgb('#6e4a2c'), rgb('#8c3c22'), rgb('#c9a055')];
 const ELDER_HAIR = rgb('#b4b0aa');
+/** undyed skins and furs worn before weaving and dye */
+export const HIDES: RGBA[] = [rgb('#8a6a48'), rgb('#9a7a55'), rgb('#7a5a3a'), rgb('#a68a62')];
 const TUNIC: Record<Role, RGBA> = {
   villager: rgb('#9a7a55'), // plain hide
   gatherer: rgb('#5f8a4a'),
@@ -37,7 +41,7 @@ const TUNIC: Record<Role, RGBA> = {
 function palette(look: Look): Palette {
   const skin = SKINS[look.skin];
   const hair = look.role === 'elder' ? ELDER_HAIR : HAIRS[look.hair];
-  const tunic = TUNIC[look.role];
+  const tunic = look.hide !== undefined ? HIDES[look.hide % HIDES.length] : TUNIC[look.role];
   return {
     O: rgb('#2b1d16'), // outline
     E: rgb('#1a1210'), // eyes

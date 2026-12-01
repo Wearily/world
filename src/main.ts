@@ -11,6 +11,8 @@ import { TerrainRenderer } from './render/terrain';
 import { Atmosphere } from './render/atmosphere';
 import { Heatmap } from './render/heatmap';
 import { AnimalLayer } from './render/animals';
+import { PeopleLayer } from './render/people';
+import { CampLayer } from './render/camp';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
 import { showSpriteSheet } from './render/spriteSheet';
@@ -66,6 +68,10 @@ async function start() {
   let heatmap: Heatmap | null = null;
   let animals: AnimalLayer | null = null;
   let town: SettlementDemo | null = null;
+  let people: PeopleLayer | null = null;
+  let camps: CampLayer | null = null;
+  let focused = false;
+  let dayProgress = 0.4;
   let speed = 1;
 
   app.ticker.add((t) => {
@@ -77,6 +83,9 @@ async function start() {
       terrain.update(12);
       atmosphere?.frame(t.deltaMS, camera.x, camera.y, z, sw, sh, speed > 0);
       animals?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
+      people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
+      const night = Math.max(0, Math.min(1, (-(-Math.cos(2 * Math.PI * dayProgress)) - 0.15) / 0.55));
+      camps?.frame(performance.now(), t.deltaMS, z, night);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -96,6 +105,9 @@ async function start() {
       atmosphere?.destroy();
       heatmap?.destroy();
       animals?.destroy();
+      people?.destroy();
+      camps?.destroy();
+      focused = false;
       world = msg.world;
       terrain = new TerrainRenderer(world);
       groundLayer.addChild(terrain.view);
@@ -110,6 +122,9 @@ async function start() {
       overlayLayer.addChild(heatmap.sprite);
       animals = new AnimalLayer();
       entities.addChild(animals.view);
+      camps = new CampLayer();
+      people = new PeopleLayer();
+      entities.addChild(camps.view, people.view);
       if (showHumans) {
         const camp = findCampSite(world);
         town = new SettlementDemo(world, terrain, entities, camp);
@@ -125,6 +140,16 @@ async function start() {
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
       if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
+      dayProgress = msg.time.dayProgress;
+      if (msg.weather) camps?.setWind(msg.weather.windAngle);
+      if (msg.society && world) {
+        people?.setSnapshot(msg.society, performance.now());
+        const ground = camps?.setCamps(msg.society.camps, world.width, world.height);
+        if (ground && !showHumans) terrain?.setCleared(ground);
+        // start the camera on the band
+        const home = msg.society.camps.find((c) => c.active);
+        if (!focused && home) { focused = true; camera.focus(home.x * TILE, home.y * TILE, 2); }
+      }
     } else if (msg.type === 'nature') {
       terrain?.setNature(msg.nature);
       town?.setSnow(msg.nature.snow);
@@ -133,7 +158,7 @@ async function start() {
   };
 
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
-  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; }, get tribe() { return tribe; } };
+  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
