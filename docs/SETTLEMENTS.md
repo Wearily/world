@@ -171,9 +171,36 @@ Once the people have split into several settlements:
 - **Roads** are not built by decree: repeated trips wear trails (the `wear` field), and busy trails become paths, then, with the knowledge and a leader to organise it, built roads, fords and bridges.
 - **Sometimes nothing:** isolated, self-sufficient or hostile settlements stay unconnected. Roads fall back into grass when trade stops.
 
-## 7. Data model (sim side, pure TS)
+## 7. Defences: walls, forts and fortresses (only when a settlement feels threatened)
 
-- `Settlement`: id, type, tradition, founding faction, leader/polity, relations to other settlements, member list, building list, stockpiles by resource, zones (plaza, fields, midden, graves, pens), claimed tiles, local memory (good spots, dangers), knowledge it holds.
+Defences are not a stage every settlement reaches. A settlement builds them when it **feels threatened**, in proportion to the threat, and lets them decay when the threat goes away.
+
+**Threat memory.** Each settlement keeps a memory of harm and danger, fading with time. Leaders and factions weigh it against cost and labour: a cautious leader builds early, a bold one late; a poor settlement may not manage it at all.
+- **Predators:** people mauled, livestock taken, stores raided (wolves, bears, big cats, crocodiles at the waterside).
+- **Nature:** floods (river data), storms, wildfire, deep winters.
+- **People:** raids, theft and killings by a hostile faction or a split-off settlement of the same people (§5–6). This is the main driver of real fortification.
+
+**What gets built, by era and threat:**
+
+| Threat | Band / Camp | Hamlet / Village | Town |
+|---|---|---|---|
+| Predators | Fire kept all night, thorn-brush ring around the camp, sleeping in caves or up high | Thorn fences and pens for animals, a palisade, dogs | Walls (already there for other reasons) |
+| Nature | Camp on high ground, out of the floodplain | Raised floors and stilts, flood banks, firebreaks | Dykes, drained land, stone buildings |
+| People | Lookouts, hiding stores, moving away | Ditch and bank, palisade, watchtower, a gate | Stone walls, towers, gatehouses, a citadel or hillfort; later a fortress |
+
+**Siting.** A threatened people choose (or move to) defensible ground: hilltops, spurs, river bends, peninsulas, islands in lakes, cliff edges. This uses the terrain and elevation (passability, cliffs). A fortress might stand apart from the town it protects, or a whole village might move uphill into a hillfort.
+
+**What defences do in the sim:**
+- Walls and fences block animals and raiders except at gates; gates close at night or when raiders are seen.
+- Watchtowers extend how far threats are seen (earlier warning, people flee inside).
+- Ditches and banks slow attackers; garrisons fight from walls; a fort holds the stores in a siege.
+- They cost wood, earth and stone and many work-days, and need upkeep: a palisade rots without repairs.
+
+**Variation:** materials decide the look (thorn, wattle, timber, earth, dry stone, mortared stone); tradition and leaders decide the shape (ring, rectangle, following the contour, multiple rings). Old forts become ruins after peace, and later generations reuse them.
+
+## 8. Data model (sim side, pure TS)
+
+- `Settlement`: id, type, tradition, threat memory, defences, founding faction, leader/polity, relations to other settlements, member list, building list, stockpiles by resource, zones (plaza, fields, midden, graves, pens), claimed tiles, local memory (good spots, dangers), knowledge it holds.
 - `Building` instance: function type, part recipe and appearance seed, tile footprint, construction stage (0–3, already drawn) and condition, slots, inventory, owner/family, built-on day.
 - Per-tile layers (typed arrays): `occupant` (building id), `wear` (foot traffic), `ground` overlay (path, field, midden, burnt, clearing), `materials` (deposits).
 - `Tradition`: a vector of preferences plus palette and motif seeds; drifts, forks when a settlement splits off.
@@ -193,7 +220,7 @@ Once the people have split into several settlements:
 - A camp abandoned for N years decays.
 - A settlement on a floodplain floods.
 
-## 8. Milestones (each playable and screenshot-able)
+## 9. Milestones (each playable and screenshot-able)
 
 1. **Band:** about 15 people with needs; gathering, scavenging and hunting in the existing animal sim; sleep at a fire or in a rock shelter (worldgen adds caves and overhangs). Seasonal moves; camps leave traces. Fire as a carried ember.
 2. **Materials and the building grammar:** a materials layer, the parts-based building generator, windbreaks, lean-tos and tents in 3–4 regional styles, with a debug page like `?buildings`.
@@ -202,6 +229,7 @@ Once the people have split into several settlements:
 5. **Politics:** relationships, factions, leaders and legitimacy, disputes and norms, fission into a second settlement with a forked tradition.
 6. **Villages to towns:** specialist chains, repairs and decay, fire and flood events.
 7. **Between settlements (sometimes):** relations, raids or alliances, trade routes, roads worn in by traffic.
+8. **Defences:** threat memory, thorn rings to palisades to stone walls and forts, defensible siting, gates and garrisons.
 
 ## Questions for Adrian
 
