@@ -586,7 +586,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (task === Task.Scavenge) s.target[i] = nearestCarcass(fauna, c.x, c.y, 16);
   if (task === Task.Hunt) {
     const prey = findPrey(s, w, fauna, i);
-    if (prey < 0) set(s, i, Task.Gather, 'No game about; gathering instead');
+    if (prey < 0) { set(s, i, Task.Gather, 'No game about; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
     else { s.target[i] = prey; log(s, i, day, `Went hunting ${SPECIES[fauna.species[prey]].name.toLowerCase()}.`); }
   }
   if (task === Task.Gather || task === Task.Wood) pickSpot(s, w, eco, i, task);
