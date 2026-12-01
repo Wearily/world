@@ -50,7 +50,7 @@ src/
     sprites/tribesman.ts tribe member: 10×15 px, head/body/legs/prop parts, 4 dirs × 4 walk frames
     spriteSheet.ts     ?sprites debug page: every role/direction/frame + a random crowd
     tribeDemo.ts       DEMO ONLY: 20 wanderers on the main thread; delete once the sim moves people
-tests/worldgen.test.ts determinism, ocean border, land %, every river drains to the sea
+tests/worldgen.test.ts determinism, ocean border, land %, ranges, drainage, lake share, biome diversity
 ```
 
 ## Rules
@@ -91,6 +91,4 @@ The art is in `sprites/buildings.ts`. Each sprite is its footprint × 16 px wide
 
 ## Known issues
 
-- In flat areas some rivers run in straight lines, because the drainage pass breaks ties in a fixed order. Fix: add tiny seeded jitter to the elevation before the drainage pass.
 - Demo walkers move in straight lines and can walk through buildings, so they can cut across rivers or rocky ground. That's fine until real pathfinding exists.
-- Low ground next to inland lakes gets classified as beach.

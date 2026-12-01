@@ -1,132 +1,221 @@
-// Procedural pixel-art terrain at 16 px per tile. Every tile is painted
-// pixel-by-pixel from the world data and baked into one texture per chunk.
-// Chunks paint progressively (nearest the centre first) so the page never freezes.
+// Procedural pixel-art terrain at 16 px per tile, in two levels of detail:
+//
+//  • Overview: one texture at OVERVIEW_PX pixels per tile for the whole map, painted once.
+//    Shown on its own when zoomed out, and underneath the detail chunks as a fallback.
+//  • Detail: one 512×512 canvas per 32×32-tile chunk, painted only for chunks in view when
+//    zoom ≥ DETAIL_ZOOM, nearest the view centre first, a few per frame. At most MAX_CHUNKS
+//    stay in GPU memory; the least recently seen are dropped.
+//
+// Everything is computed from global pixel coordinates with seeded hashes, so chunk seams
+// match and a repaint gives the same pixels. Shapes avoid the tile grid:
+//  • coastlines/lake shores: a per-pixel "landness" interpolated between tile centres and
+//    perturbed with noise, then foam, wet sand and mud along the edge;
+//  • rivers: each river tile draws a curve from where its tributaries enter to where it
+//    leaves, widening downstream, with darker banks;
+//  • biome borders: the biome lookup is domain-warped, so borders wander;
+//  • plants: placed at jittered points across tile edges, clumped by noise, depth-sorted.
 
 import { Container, Sprite, Texture } from 'pixi.js';
-import { BIOMES, Biome, isWater } from '../sim/biomes';
+import { BIOMES, Biome, isOcean, isWater } from '../sim/biomes';
 import { hash2 } from '../sim/rng';
 import type { WorldData } from '../sim/worldgen';
 import { CHUNK, TILE } from './constants';
+import { BEACH_PALM, COLORS, DECOR, SPRITES, type Plant, type RGB } from './terrainArt';
 
 export { CHUNK, TILE };
 
-type RGB = readonly [number, number, number];
-const c = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+/** Overview pixels per tile. */
+export const OVERVIEW_PX = 4;
+/** Detail chunks are painted at this zoom and above. */
+export const DETAIL_ZOOM = 0.5;
+/** Detail chunk textures kept on the GPU (1 MB each). */
+const MAX_CHUNKS = 64;
+/** River half-widths in px by class (0 = none, 1 stream, 2 river, 3 big river). */
+const RIVER_W = [0, 1.6, 2.6, 4.2];
 
-// Sprites: '+' highlight, '#' mid, 'o' shadow, 't'/'T' trunk light/dark
-const ROUND_TREE = [
-  '...++##...', '.++++###o.', '+++#####oo', '++######oo', '+#######oo',
-  '.######ooo', '..#oooooo.', '...ooooo..', '....tT....', '....tT....', '....tT....',
-];
-const PINE = [
-  '....+....', '...+#o...', '...+#o...', '..+##oo..', '..+#ooo..', '.+###ooo.',
-  '.+##oooo.', '+####oooo', '+###ooooo', '..ooooo..', '....T....', '....T....',
-];
-const ACACIA = ['..++###oo...', '.++#####ooo.', '+++######ooo', '..oooooooo..', '.....tT.....', '....tT......', '....tT......', '....tT......'];
-const BUSH = ['.++#o..', '++###o.', '+####oo', '.#oooo.'];
-const REEDS = ['+..+..+', '#.+#.+#', '#.##.##', '#.#..#.'];
-const ROCK = ['..+##..', '.+###o.', '+####oo', '####ooo', '.ooooo.'];
-const TUFT = ['#.#', '.#.'];
+/** Smooth value noise in [0,1): bilinear between hashed lattice points `cell` px apart. */
+function vnoise(x: number, y: number, cell: number, seed: number): number {
+  const fx = x / cell, fy = y / cell;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  let tx = fx - x0, ty = fy - y0;
+  tx = tx * tx * (3 - 2 * tx);
+  ty = ty * ty * (3 - 2 * ty);
+  const a = hash2(x0, y0, seed), b = hash2(x0 + 1, y0, seed);
+  const c = hash2(x0, y0 + 1, seed), d = hash2(x0 + 1, y0 + 1, seed);
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
 
-interface Style { sprite: string[]; colors: [RGB, RGB, RGB]; second?: number }
-const TREES: Partial<Record<Biome, Style>> = {
-  [Biome.Forest]: { sprite: ROUND_TREE, colors: [c('#5d9a46'), c('#3d7a33'), c('#2a5a25')], second: 0.6 },
-  [Biome.Rainforest]: { sprite: ROUND_TREE, colors: [c('#4a8a3a'), c('#2c6a2d'), c('#1c4a20')], second: 0.85 },
-  [Biome.Grassland]: { sprite: ROUND_TREE, colors: [c('#6aa84f'), c('#4a8a3a'), c('#336628')] },
-  [Biome.Taiga]: { sprite: PINE, colors: [c('#4f8366'), c('#2f5e48'), c('#1f4234')], second: 0.55 },
-  [Biome.Tundra]: { sprite: PINE, colors: [c('#5f8a72'), c('#3c6a52'), c('#2a4c3a')] },
-  [Biome.Savanna]: { sprite: ACACIA, colors: [c('#87a24e'), c('#627f36'), c('#4a6326')] },
-  [Biome.Shrubland]: { sprite: BUSH, colors: [c('#7c9a48'), c('#5f7a38'), c('#465c2a')], second: 0.5 },
-  [Biome.Beach]: { sprite: BUSH, colors: [c('#8aa857'), c('#6b8a3f'), c('#4f6a2c')] },
-  [Biome.Marsh]: { sprite: REEDS, colors: [c('#9ab060'), c('#6f8a45'), c('#4e6632')], second: 0.6 },
-};
-const TUFTS: Partial<Record<Biome, RGB>> = {
-  [Biome.Grassland]: c('#4f8a34'), [Biome.Savanna]: c('#97893e'), [Biome.Shrubland]: c('#6c7a3a'),
-  [Biome.Forest]: c('#36662b'), [Biome.Marsh]: c('#46653f'), [Biome.Tundra]: c('#7f8873'),
-};
-const FLOWERS = [c('#f3e06a'), c('#f4f0e6'), c('#e88fb0'), c('#b8a0e8')];
-const TRUNK = c('#6a4a2e'), TRUNK_D = c('#4a3220');
-const ROCK_COLORS: [RGB, RGB, RGB] = [c('#a39d96'), c('#77716b'), c('#56514c')];
-const FOAM = c('#d6eef5');
-const RIVER: [RGB, RGB, RGB] = [c('#2b72a3'), c('#3584b3'), c('#57a3cf')];
-const DIRT: [RGB, RGB, RGB] = [c('#7a5c3e'), c('#8b6b4a'), c('#9c7c58')];
+interface Chunk { sprite: Sprite; tex: Texture; lastSeen: number }
 
 export class TerrainRenderer {
   readonly view = new Container();
-  private sprites: Sprite[] = [];
-  private textures: (Texture | null)[] = [];
-  private queue: number[] = [];
-  private shade: Float32Array;
-  private cleared: Uint8Array;
   readonly chunksX: number;
   readonly chunksY: number;
+  /** detail chunks painted so far (for stats) */
   painted = 0;
 
-  constructor(private world: WorldData) {
+  private readonly world: WorldData;
+  private readonly water: Uint8Array; // 1 = water tile (ocean or lake)
+  private readonly shade: Float32Array;
+  /** 1 where every tile within 2 tiles has the same biome: the border warp can be skipped */
+  private readonly uniform: Uint8Array;
+  private cleared: Uint8Array;
+  private overview!: { canvas: HTMLCanvasElement; tex: Texture; sprite: Sprite };
+  private readonly detail = new Container();
+  private chunks = new Map<number, Chunk>();
+  private queue: number[] = [];
+  private frame = 0;
+  private viewKey = '';
+  private detailOn = false;
+
+  constructor(world: WorldData) {
+    this.world = world;
     const { width, height } = world;
     this.chunksX = Math.ceil(width / CHUNK);
     this.chunksY = Math.ceil(height / CHUNK);
     this.cleared = new Uint8Array(width * height);
+    this.water = new Uint8Array(width * height);
+    for (let i = 0; i < this.water.length; i++) this.water[i] = isWater(world.biome[i]) ? 1 : 0;
     this.shade = this.computeHillshade();
-
-    for (let cy = 0; cy < this.chunksY; cy++) {
-      for (let cx = 0; cx < this.chunksX; cx++) {
-        const s = new Sprite(Texture.EMPTY);
-        s.position.set(cx * CHUNK * TILE, cy * CHUNK * TILE);
-        this.view.addChild(s);
-        this.sprites.push(s);
-        this.textures.push(null);
-      }
-    }
-    // paint order: centre outward
-    const mid = [(this.chunksX - 1) / 2, (this.chunksY - 1) / 2];
-    this.queue = this.sprites.map((_, i) => i).sort((a, b) => {
-      const da = Math.hypot((a % this.chunksX) - mid[0], Math.floor(a / this.chunksX) - mid[1]);
-      const db = Math.hypot((b % this.chunksX) - mid[0], Math.floor(b / this.chunksX) - mid[1]);
-      return da - db;
-    });
+    this.uniform = this.computeUniform();
+    this.paintOverview();
+    this.view.addChild(this.detail);
   }
 
+  /** True when every chunk the current view needs has been painted. */
   get done() { return this.queue.length === 0; }
+
+  /**
+   * Tell the renderer what the camera sees (world px) — call every frame; cheap when unchanged.
+   * Below DETAIL_ZOOM only the overview shows.
+   */
+  setView(x0: number, y0: number, x1: number, y1: number, zoom: number) {
+    this.frame++;
+    const on = zoom >= DETAIL_ZOOM;
+    const S = CHUNK * TILE;
+    const cx0 = Math.max(0, Math.floor(x0 / S) - 1), cy0 = Math.max(0, Math.floor(y0 / S) - 1);
+    const cx1 = Math.min(this.chunksX - 1, Math.floor(x1 / S) + 1), cy1 = Math.min(this.chunksY - 1, Math.floor(y1 / S) + 1);
+    const key = on ? `${cx0},${cy0},${cx1},${cy1}` : 'off';
+    if (on) for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const c = this.chunks.get(cy * this.chunksX + cx);
+      if (c) c.lastSeen = this.frame;
+    }
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    this.detailOn = on;
+    this.detail.visible = on;
+    if (!on) { this.queue = []; return; }
+
+    const midX = (x0 + x1) / 2 / S - 0.5, midY = (y0 + y1) / 2 / S - 0.5;
+    const want: number[] = [];
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const k = cy * this.chunksX + cx;
+      if (!this.chunks.has(k)) want.push(k);
+    }
+    want.sort((a, b) => {
+      const da = Math.hypot((a % this.chunksX) - midX, Math.floor(a / this.chunksX) - midY);
+      const db = Math.hypot((b % this.chunksX) - midX, Math.floor(b / this.chunksX) - midY);
+      return da - db;
+    });
+    this.queue = want;
+    this.evict();
+  }
 
   /** Paint queued chunks within a time budget (call every frame). */
   update(budgetMs = 10) {
+    if (!this.detailOn) return;
     const t0 = performance.now();
     while (this.queue.length && performance.now() - t0 < budgetMs) this.paint(this.queue.shift()!);
   }
 
-  /** Paint everything now (tests/screenshots). */
+  /** Paint everything the view needs now (tests/screenshots). */
   paintAll() { while (this.queue.length) this.paint(this.queue.shift()!); }
 
-  /** Mark tiles as cleared ground (no trees, trodden dirt) — e.g. under a settlement. */
+  /** Mark tiles as cleared ground (no plants, trodden dirt) — e.g. under a settlement. */
   setCleared(mask: Uint8Array) {
+    const { width } = this.world;
     const dirty = new Set<number>();
     for (let i = 0; i < mask.length; i++) {
-      if (mask[i] !== this.cleared[i]) {
-        const x = i % this.world.width, y = Math.floor(i / this.world.width);
-        dirty.add(Math.floor(y / CHUNK) * this.chunksX + Math.floor(x / CHUNK));
-      }
+      if (mask[i] !== this.cleared[i]) dirty.add(Math.floor(((i / width) | 0) / CHUNK) * this.chunksX + Math.floor((i % width) / CHUNK));
     }
     this.cleared = mask;
-    for (const k of dirty) {
-      if (this.textures[k]) this.paint(k); // already painted: repaint now
+    this.invalidate(dirty);
+  }
+
+  /** Repaint these chunks (ids = cy * chunksX + cx): dropped now, repainted when in view. */
+  invalidate(chunkIds: Iterable<number>) {
+    for (const k of chunkIds) {
+      const c = this.chunks.get(k);
+      if (!c) continue;
+      c.sprite.destroy();
+      c.tex.destroy(true);
+      this.chunks.delete(k);
     }
+    this.viewKey = ''; // re-plan on the next setView
   }
 
   destroy() {
+    for (const c of this.chunks.values()) c.tex.destroy(true);
+    this.overview.tex.destroy(true);
     this.view.destroy({ children: true });
-    this.textures.forEach((t) => t?.destroy(true));
+  }
+
+  // ── bookkeeping ─────────────────────────────────────────────────────────────
+
+  private evict() {
+    if (this.chunks.size <= MAX_CHUNKS) return;
+    const old = [...this.chunks.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen);
+    for (const [k, c] of old) {
+      if (this.chunks.size <= MAX_CHUNKS) break;
+      if (c.lastSeen === this.frame) continue; // in view
+      c.sprite.destroy();
+      c.tex.destroy(true);
+      this.chunks.delete(k);
+    }
+  }
+
+  private paint(k: number) {
+    const cx = k % this.chunksX, cy = Math.floor(k / this.chunksX);
+    const canvas = this.paintChunk(cx, cy);
+    const tex = Texture.from(canvas);
+    tex.source.scaleMode = 'nearest';
+    const sprite = new Sprite(tex);
+    sprite.position.set(cx * CHUNK * TILE, cy * CHUNK * TILE);
+    this.detail.addChild(sprite);
+    this.chunks.set(k, { sprite, tex, lastSeen: this.frame });
+    this.painted++;
+    this.evict();
+  }
+
+  // ── shared pixel functions (global pixel coords) ───────────────────────────
+
+  private computeUniform(): Uint8Array {
+    const { width, height, biome } = this.world;
+    const N = width * height;
+    // rows first: same biome within ±2 horizontally; then columns over that
+    const row = new Uint8Array(N), out = new Uint8Array(N);
+    for (let y = 0; y < height; y++) for (let x = 2; x < width - 2; x++) {
+      const i = y * width + x, b = biome[i];
+      row[i] = biome[i - 2] === b && biome[i - 1] === b && biome[i + 1] === b && biome[i + 2] === b ? 1 : 0;
+    }
+    for (let y = 2; y < height - 2; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, b = biome[i];
+      let ok = 1;
+      for (let d = -2; d <= 2 && ok; d++) { const j = i + d * width; if (!row[j] || biome[j] !== b) ok = 0; }
+      out[i] = ok;
+    }
+    return out;
   }
 
   private computeHillshade(): Float32Array {
-    const { width, height, elevation, biome } = this.world;
+    const { width, height, elevation } = this.world;
     const s = new Float32Array(width * height).fill(1);
     for (let y = 1; y < height; y++) {
       for (let x = 1; x < width; x++) {
         const i = y * width + x;
-        if (isWater(biome[i])) continue;
+        if (this.water[i]) continue;
         const d = elevation[i] - elevation[i - width - 1];
-        s[i] = 1 + Math.max(-0.14, Math.min(0.14, d * 6));
+        s[i] = 1 + Math.max(-0.16, Math.min(0.16, d * 7));
       }
     }
     return s;
@@ -145,161 +234,428 @@ export class TerrainRenderer {
     return a * (1 - ty) + b * ty;
   }
 
-  private paint(k: number) {
-    const cx = k % this.chunksX, cy = Math.floor(k / this.chunksX);
-    const canvas = this.paintChunk(cx, cy);
-    const old = this.textures[k];
+  /** Bilinear elevation at a pixel. */
+  private elevAt(gx: number, gy: number): number {
+    const { width, height, elevation } = this.world;
+    const fx = Math.max(0, gx / TILE - 0.5), fy = Math.max(0, gy / TILE - 0.5);
+    const x0 = Math.min(width - 1, Math.floor(fx)), y0 = Math.min(height - 1, Math.floor(fy));
+    const x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+    const tx = fx - x0, ty = fy - y0;
+    const a = elevation[y0 * width + x0] * (1 - tx) + elevation[y0 * width + x1] * tx;
+    const b = elevation[y1 * width + x0] * (1 - tx) + elevation[y1 * width + x1] * tx;
+    return a * (1 - ty) + b * ty;
+  }
+
+  /**
+   * How "land" a pixel is: 0 = open water, 1 = solid land, the shoreline at 0.5.
+   * Interpolated between tile centres (so corners round off) plus noise (so edges wiggle).
+   */
+  private landness(gx: number, gy: number): number {
+    const { width, height } = this.world;
+    const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const L = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : 1 - this.water[y * width + x]);
+    const a = L(x0, y0), b = L(x0 + 1, y0), c = L(x0, y0 + 1), d = L(x0 + 1, y0 + 1);
+    if (a === b && b === c && c === d) return a;
+    const tx = fx - x0, ty = fy - y0;
+    const v = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    return v + (vnoise(gx, gy, 5, 77) - 0.5) * 0.4 + (hash2(gx, gy, 78) - 0.5) * 0.05;
+  }
+
+  /** Land biome to paint at a land pixel: domain-warped lookup so borders wander. */
+  private landBiomeAt(gx: number, gy: number): Biome {
+    const { width, height, biome } = this.world;
+    const tx = gx >> 4, ty = gy >> 4;
+    if (this.uniform[ty * width + tx]) return biome[ty * width + tx] as Biome;
+    // two scales of warp: broad bulges plus a ragged fringe, enough to hide 16 px tiles
+    const wx = (gx + (vnoise(gx, gy, 40, 11) - 0.5) * 34 + (vnoise(gx, gy, 9, 13) - 0.5) * 10) >> 4;
+    const wy = (gy + (vnoise(gx, gy, 40, 12) - 0.5) * 34 + (vnoise(gx, gy, 9, 14) - 0.5) * 10) >> 4;
+    if (wx >= 0 && wy >= 0 && wx < width && wy < height && !this.water[wy * width + wx]) return biome[wy * width + wx] as Biome;
+    const i = ty * width + tx;
+    if (!this.water[i]) return biome[i] as Biome;
+    // a land pixel inside a water tile: borrow the nearest land neighbour
+    const lx = (gx & 15) < 8 ? -1 : 1, ly = (gy & 15) < 8 ? -1 : 1;
+    for (const [dx, dy] of [[lx, 0], [0, ly], [lx, ly], [-lx, 0], [0, -ly]]) {
+      const x = tx + dx, y = ty + dy;
+      if (x >= 0 && y >= 0 && x < width && y < height && !this.water[y * width + x]) return biome[y * width + x] as Biome;
+    }
+    return Biome.Beach;
+  }
+
+  /** Water biome at a water pixel (its own tile, or the nearest water neighbour). */
+  private waterBiomeAt(gx: number, gy: number): Biome {
+    const { width, height, biome } = this.world;
+    const tx = gx >> 4, ty = gy >> 4;
+    const i = ty * width + tx;
+    if (this.water[i]) return biome[i] as Biome;
+    const lx = (gx & 15) < 8 ? -1 : 1, ly = (gy & 15) < 8 ? -1 : 1;
+    for (const [dx, dy] of [[lx, 0], [0, ly], [lx, ly], [-lx, 0], [0, -ly], [-lx, -ly]]) {
+      const x = tx + dx, y = ty + dy;
+      if (x >= 0 && y >= 0 && x < width && y < height && this.water[y * width + x]) return biome[y * width + x] as Biome;
+    }
+    return Biome.Shallows;
+  }
+
+  /** Ground colour of a land pixel (before shading), with each biome's own texture. */
+  private groundColor(b: Biome, gx: number, gy: number, l: number): RGB {
+    const pal = BIOMES[b].palette;
+    const grain = 0.16;
+    const r = hash2(gx >> 1, gy >> 1, 1) * 0.7 + hash2(gx, gy, 3) * 0.3;
+    let col: RGB = r < grain ? pal[0] : r > 1 - grain ? pal[2] : pal[1];
+    switch (b) {
+      case Biome.Badlands: { // layered strata following the contours
+        const band = Math.floor(this.elevAt(gx, gy) * 700 + vnoise(gx, gy, 18, 5) * 2.2) % 3;
+        col = pal[band];
+        if (hash2(gx, gy, 31) < 0.08) col = pal[(band + 1) % 3];
+        break;
+      }
+      case Biome.Dunes:
+      case Biome.Desert: { // wind ripples
+        const ph = (gx * 0.55 + gy + vnoise(gx, gy, 18, 6) * 9) % (b === Biome.Dunes ? 6 : 9);
+        if (ph < 1) col = COLORS.ripple;
+        else if (ph < 2) col = pal[0];
+        break;
+      }
+      case Biome.Bog:
+      case Biome.Marsh: { // small pools of standing water
+        const v = vnoise(gx, gy, b === Biome.Bog ? 9 : 7, 7);
+        if (v > (b === Biome.Bog ? 0.7 : 0.76)) col = v > 0.8 ? COLORS.pool[1] : COLORS.pool[0];
+        break;
+      }
+      case Biome.Mountain:
+      case Biome.Cliffs: { // faceted rock: emboss a noise field, lit from the top-left
+        const e = (vnoise(gx, gy, 10, 9) - vnoise(gx - 2, gy - 2, 10, 9)) * 1.1
+          + (vnoise(gx, gy, 4, 10) - vnoise(gx - 1, gy - 1, 4, 10)) * 0.3;
+        const f = 1 - e;
+        col = [col[0] * f, col[1] * f, col[2] * f];
+        if (e > 0.32 && hash2(gx, gy, 34) < 0.5) col = COLORS.crack;
+        break;
+      }
+      case Biome.Heath:
+        if (hash2(gx, gy, 32) < 0.05) col = [142, 106, 154];
+        break;
+      case Biome.Tundra:
+        if (hash2(gx, gy, 33) < 0.03) col = [200, 192, 160];
+        break;
+    }
+    // broad light/dark patches (meadow vs hollow) so big areas aren't flat sheets
+    if (b !== Biome.Snow) {
+      const tone = 1 + (vnoise(gx, gy, 56, 90) - 0.5) * 0.16 + (vnoise(gx, gy, 14, 91) - 0.5) * 0.08;
+      col = [col[0] * tone, col[1] * tone, col[2] * tone];
+    }
+    // damp edge along water: wet sand on beaches, darker earth elsewhere
+    if (l < 0.6) {
+      if (b === Biome.Beach || b === Biome.Dunes) col = COLORS.wetSand;
+      else col = [col[0] * 0.82, col[1] * 0.82, col[2] * 0.8];
+    }
+    return col;
+  }
+
+  private waterColor(b: Biome, gx: number, gy: number, l: number): RGB {
+    const pal = BIOMES[b].palette;
+    const r = hash2(gx >> 1, gy >> 1, 1) * 0.7 + hash2(gx, gy, 3) * 0.3;
+    let col: RGB = r < 0.06 ? pal[0] : r > 0.94 ? pal[2] : pal[1];
+    const ocean = isOcean(b);
+    if (ocean && b !== Biome.Reef && hash2(gx >> 2, gy, 2) < 0.02 && (gx & 3) < 3) col = pal[2]; // wave dashes
+    if (b === Biome.Reef && hash2(gx >> 1, gy >> 1, 13) < 0.07) col = COLORS.coral[Math.floor(hash2(gx >> 1, gy >> 1, 14) * 4)];
+    if (l > 0.3) { // near the shore: lighter, and foam on the sea
+      if (ocean && l > 0.42 && hash2(gx, gy, 15) < 0.75) col = COLORS.foam;
+      else col = pal[2];
+    }
+    return col;
+  }
+
+  // ── overview (whole map, OVERVIEW_PX per tile) ─────────────────────────────
+
+  private paintOverview() {
+    const w = this.world;
+    const P = OVERVIEW_PX, step = TILE / P;
+    const canvas = document.createElement('canvas');
+    canvas.width = w.width * P;
+    canvas.height = w.height * P;
+    const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(canvas.width, canvas.height);
+    const px = img.data;
+    for (let oy = 0; oy < canvas.height; oy++) {
+      for (let ox = 0; ox < canvas.width; ox++) {
+        const gx = Math.floor((ox + 0.5) * step), gy = Math.floor((oy + 0.5) * step);
+        const i = (oy / P | 0) * w.width + (ox / P | 0);
+        const l = this.landness(gx, gy);
+        let col: RGB;
+        let shade = 1;
+        if (l >= 0.5) {
+          const b = this.landBiomeAt(gx, gy);
+          col = this.groundColor(b, gx, gy, l);
+          if (this.cleared[i]) col = COLORS.dirt[1];
+          shade = this.shadeAt(gx, gy);
+          // plants as dots: a canopy pixel + its shadow
+          const d = DECOR[b];
+          if (d && !this.cleared[i] && (ox & 1) === 0 && (oy & 1) === 0 && hash2(ox, oy, 40) < d.density * d.spots * 0.3 * this.clump(d, gx, gy)) {
+            col = this.pickPlant(d, hash2(ox, oy, 41)).colors[1];
+          } else if (d && (ox & 1) === 1 && (oy & 1) === 1 && hash2(ox - 1, oy - 1, 40) < d.density * d.spots * 0.3 * this.clump(d, gx - step, gy - step)) {
+            col = this.pickPlant(d, hash2(ox - 1, oy - 1, 41)).colors[2];
+          }
+          if (w.river[i]) { // rivers: a band toward downstream and upstream river tiles
+            const lx = ox % P, ly = oy % P;
+            if (this.overviewRiver(i, lx, ly)) { col = COLORS.river[1]; shade = 1; }
+          }
+        } else {
+          col = this.waterColor(this.waterBiomeAt(gx, gy), gx, gy, l);
+        }
+        const o = (oy * canvas.width + ox) * 4;
+        px[o] = Math.min(255, col[0] * shade);
+        px[o + 1] = Math.min(255, col[1] * shade);
+        px[o + 2] = Math.min(255, col[2] * shade);
+        px[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
     const tex = Texture.from(canvas);
     tex.source.scaleMode = 'nearest';
-    this.textures[k] = tex;
-    this.sprites[k].texture = tex;
-    old?.destroy(true);
-    this.painted++;
+    const sprite = new Sprite(tex);
+    sprite.scale.set(step);
+    this.view.addChild(sprite);
+    this.overview = { canvas, tex, sprite };
   }
+
+  /** Is overview pixel (lx, ly) inside tile i on its river band? */
+  private overviewRiver(i: number, lx: number, ly: number): boolean {
+    const w = this.world, P = OVERVIEW_PX;
+    const lo = P / 2 - 1, hi = w.river[i] >= 2 ? P / 2 : P / 2 - 1;
+    const inX = lx >= lo && lx <= hi, inY = ly >= lo && ly <= hi;
+    if (inX && inY) return true;
+    const linked = (n: number) => n >= 0 && n < w.biome.length && (w.flow[i] === n || (w.river[n] > 0 && w.flow[n] === i) || (this.water[n] === 1 && w.flow[i] === n));
+    const x = i % w.width;
+    if (inY && lx < lo && x > 0 && linked(i - 1)) return true;
+    if (inY && lx > hi && x < w.width - 1 && linked(i + 1)) return true;
+    if (inX && ly < lo && linked(i - w.width)) return true;
+    if (inX && ly > hi && linked(i + w.width)) return true;
+    return false;
+  }
+
+  /** Groves and clearings: scales plant density by a coarse noise. */
+  private clump(d: { clumping: number }, gx: number, gy: number): number {
+    const v = vnoise(gx, gy, 96, 42);
+    return Math.max(0, 1 - d.clumping + d.clumping * 2 * v * v);
+  }
+
+  private pickPlant(d: { plants: Plant[] }, r: number): Plant {
+    let total = 0;
+    for (const p of d.plants) total += p.weight;
+    let x = r * total;
+    for (const p of d.plants) { x -= p.weight; if (x <= 0) return p; }
+    return d.plants[d.plants.length - 1];
+  }
+
+  // ── detail chunk ───────────────────────────────────────────────────────────
 
   private paintChunk(cx: number, cy: number): HTMLCanvasElement {
     const w = this.world;
     const size = CHUNK * TILE;
+    const gx0 = cx * size, gy0 = cy * size;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d')!;
     const img = ctx.createImageData(size, size);
     const px = img.data;
+    const tx0 = Math.max(0, cx * CHUNK - 2), ty0 = Math.max(0, cy * CHUNK - 2);
+    const tx1 = Math.min(w.width - 1, (cx + 1) * CHUNK + 1), ty1 = Math.min(w.height - 1, (cy + 1) * CHUNK + 1);
 
-    const put = (lx: number, ly: number, col: RGB, shade = 1) => {
-      if (lx < 0 || ly < 0 || lx >= size || ly >= size) return;
-      const o = (ly * size + lx) * 4;
-      px[o] = Math.min(255, col[0] * shade);
-      px[o + 1] = Math.min(255, col[1] * shade);
-      px[o + 2] = Math.min(255, col[2] * shade);
-      px[o + 3] = 255;
-    };
-    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w.width || y >= w.height ? -1 : y * w.width + x);
-    const waterish = (i: number) => i < 0 || isWater(w.biome[i]) || w.river[i] > 0;
-    const landAt = (i: number) => i >= 0 && !isWater(w.biome[i]);
-    const stamp = (sprite: string[], sx: number, sy: number, colors: [RGB, RGB, RGB], gx0: number, gy0: number) => {
-      for (let r = 0; r < sprite.length; r++) {
-        for (let q = 0; q < sprite[r].length; q++) {
-          const ch = sprite[r][q];
-          if (ch === '.') continue;
-          const col = ch === '+' ? colors[0] : ch === '#' ? colors[1] : ch === 'o' ? colors[2] : ch === 't' ? TRUNK : TRUNK_D;
-          put(sx + q, sy + r, col, this.shadeAt(gx0 + q, gy0 + r));
+    // 1. River mask: 1 = water, 2 = bank
+    const river = new Uint8Array(size * size);
+    const disc = (x: number, y: number, r: number, v: number) => {
+      const lx0 = Math.max(0, Math.floor(x - r - gx0)), lx1 = Math.min(size - 1, Math.ceil(x + r - gx0));
+      const ly0 = Math.max(0, Math.floor(y - r - gy0)), ly1 = Math.min(size - 1, Math.ceil(y + r - gy0));
+      const r2 = r * r;
+      for (let ly = ly0; ly <= ly1; ly++) {
+        for (let lx = lx0; lx <= lx1; lx++) {
+          const dx = lx + gx0 + 0.5 - x, dy = ly + gy0 + 0.5 - y;
+          // water (1) always wins; a bank (2) only marks untouched pixels
+          if (dx * dx + dy * dy <= r2 && (v === 1 || river[ly * size + lx] === 0)) river[ly * size + lx] = v;
         }
       }
     };
-    const T = TILE, last = TILE - 1;
+    for (let pass = 2; pass >= 1; pass--) {
+      for (let ty = ty0; ty <= ty1; ty++) {
+        for (let tx = tx0; tx <= tx1; tx++) {
+          const i = ty * w.width + tx;
+          if (!w.river[i]) continue;
+          this.riverCurves(i, (x, y, r) => disc(x, y, pass === 2 ? r + 1.6 : r, pass));
+        }
+      }
+    }
 
-    for (let ty = 0; ty < CHUNK; ty++) {
-      for (let tx = 0; tx < CHUNK; tx++) {
-        const x = cx * CHUNK + tx, y = cy * CHUNK + ty;
-        const i = at(x, y);
-        if (i < 0) continue;
+    // 2. Ground + water, per pixel
+    const land = new Uint8Array(size * size);
+    for (let ly = 0; ly < size; ly++) {
+      for (let lx = 0; lx < size; lx++) {
+        const gx = gx0 + lx, gy = gy0 + ly;
+        const ti = (gy >> 4) * w.width + (gx >> 4);
+        const l = this.landness(gx, gy);
+        let col: RGB, shade = 1;
+        const rv = river[ly * size + lx];
+        if (l >= 0.5) {
+          land[ly * size + lx] = rv === 1 ? 0 : 1;
+          const b = this.landBiomeAt(gx, gy);
+          col = this.cleared[ti] ? COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1] : this.groundColor(b, gx, gy, l);
+          shade = this.shadeAt(gx, gy);
+          if (rv === 2) col = [col[0] * 0.78, col[1] * 0.78, col[2] * 0.74];
+          else if (rv === 1) {
+            const edge = this.riverEdge(river, lx, ly, size);
+            col = edge ? COLORS.river[0] : hash2(gx >> 1, gy, 4) > 0.95 ? COLORS.river[2] : COLORS.river[1];
+            shade = 1;
+          }
+        } else {
+          col = this.waterColor(this.waterBiomeAt(gx, gy), gx, gy, l);
+        }
+        const o = (ly * size + lx) * 4;
+        px[o] = Math.min(255, col[0] * shade);
+        px[o + 1] = Math.min(255, col[1] * shade);
+        px[o + 2] = Math.min(255, col[2] * shade);
+        px[o + 3] = 255;
+      }
+    }
+
+    const put = (lx: number, ly: number, col: RGB, mul = 1) => {
+      if (lx < 0 || ly < 0 || lx >= size || ly >= size) return;
+      const o = (ly * size + lx) * 4;
+      const s = this.shadeAt(gx0 + lx, gy0 + ly) * mul;
+      px[o] = Math.min(255, col[0] * s);
+      px[o + 1] = Math.min(255, col[1] * s);
+      px[o + 2] = Math.min(255, col[2] * s);
+    };
+    const darken = (lx: number, ly: number, f: number) => {
+      if (lx < 0 || ly < 0 || lx >= size || ly >= size || !land[ly * size + lx]) return;
+      const o = (ly * size + lx) * 4;
+      px[o] *= f; px[o + 1] *= f; px[o + 2] *= f;
+    };
+    const isLandPx = (lx: number, ly: number) => lx >= 0 && ly >= 0 && lx < size && ly < size && land[ly * size + lx] === 1;
+
+    // 3. Ground details (tufts, flowers) and plant placements
+    type Stamp = { plant: Plant; ax: number; ay: number };
+    const stamps: Stamp[] = [];
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const i = ty * w.width + tx;
+        if (this.water[i] || this.cleared[i]) continue;
         const b = w.biome[i] as Biome;
-        const info = BIOMES[b];
-        const ox = tx * T, oy = ty * T;
-        const cleared = this.cleared[i] === 1;
-        const nb = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
-
-        // Ground: clustered 3-tone grain, dithered blend toward neighbouring biomes
-        const grain = info.water ? 0.06 : 0.16;
-        for (let py = 0; py < T; py++) {
-          for (let pxl = 0; pxl < T; pxl++) {
-            const gx = x * T + pxl, gy = y * T + py;
-            let pal: readonly RGB[] = info.palette;
-            let water = info.water;
-            // edge blending
-            const dl = pxl, dr = last - pxl, du = py, dd = last - py;
-            const dmin = Math.min(dl, dr, du, dd);
-            if (dmin < 4) {
-              const n = dmin === dl ? nb[0] : dmin === dr ? nb[1] : dmin === du ? nb[2] : nb[3];
-              if (n >= 0 && w.biome[n] !== b && isWater(w.biome[n]) === info.water && hash2(gx, gy, 9) < (4 - dmin) / 9) {
-                pal = BIOMES[w.biome[n] as Biome].palette;
-                water = BIOMES[w.biome[n] as Biome].water;
-              }
-            }
-            if (cleared && !water) pal = hash2(gx, gy, 46) < 0.75 ? DIRT : pal;
-            const r = hash2(gx >> 1, gy >> 1, 1) * 0.7 + hash2(gx, gy, 3) * 0.3;
-            let col = r < grain ? pal[0] : r > 1 - grain ? pal[2] : pal[1];
-            if (water && b !== Biome.Lake && hash2(gx >> 2, gy, 2) < 0.02 && (gx & 3) < 3) col = pal[2]; // wave dashes
-            put(ox + pxl, oy + py, col, water ? 1 : this.shadeAt(gx, gy));
-          }
-        }
-
-        // Foam where shallows meet land
-        if (b === Biome.Shallows) {
-          const sides = nb.map(landAt);
-          for (let k = 0; k < T; k++) {
-            for (let d = 0; d < 2; d++) {
-              const p = d === 0 ? 0.75 : 0.3;
-              if (sides[0] && hash2(x * T + d, y * T + k, 3) < p) put(ox + d, oy + k, FOAM);
-              if (sides[1] && hash2(x * T + last - d, y * T + k, 3) < p) put(ox + last - d, oy + k, FOAM);
-              if (sides[2] && hash2(x * T + k, y * T + d, 3) < p) put(ox + k, oy + d, FOAM);
-              if (sides[3] && hash2(x * T + k, y * T + last - d, 3) < p) put(ox + k, oy + last - d, FOAM);
+        const d = DECOR[b];
+        const ox = tx * TILE - gx0, oy = ty * TILE - gy0;
+        if (d?.tuft && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
+          for (let k = 0; k < 3; k++) {
+            if (hash2(tx, ty, 50 + k) >= (d.tuftChance ?? 0)) continue;
+            const sx = ox + Math.floor(hash2(tx, ty, 52 + k) * (TILE - 3)), sy = oy + Math.floor(hash2(tx, ty, 55 + k) * (TILE - 2));
+            const s = SPRITES.tuft;
+            for (let r = 0; r < s.length; r++) for (let q = 0; q < s[r].length; q++) {
+              if (s[r][q] !== '.' && isLandPx(sx + q, sy + r) && river[(sy + r) * size + sx + q] === 0) put(sx + q, sy + r, d.tuft);
             }
           }
         }
-
-        // Rivers: a band through the tile centre, extended toward connected water
-        const rv = w.river[i];
-        if (rv) {
-          const lo = rv === 2 ? 3 : 5, hi = rv === 2 ? 12 : 10;
-          const [L, R, U, D] = nb.map(waterish);
-          for (let py = 0; py < T; py++) {
-            for (let pxl = 0; pxl < T; pxl++) {
-              const inX = pxl >= lo && pxl <= hi, inY = py >= lo && py <= hi;
-              const on = (inX && inY) || (inY && ((L && pxl < lo) || (R && pxl > hi))) || (inX && ((U && py < lo) || (D && py > hi)));
-              if (!on) continue;
-              const r = hash2(x * T + pxl, y * T + py, 4);
-              const edge = (inY && (py === lo || py === hi) && !(inX && ((U && py === lo) || (D && py === hi)))) ||
-                (inX && (pxl === lo || pxl === hi) && !(inY && ((L && pxl === lo) || (R && pxl === hi))));
-              put(ox + pxl, oy + py, edge ? RIVER[0] : r > 0.94 ? RIVER[2] : RIVER[1]);
-            }
-          }
-          continue;
-        }
-        if (info.water || cleared) continue;
-
-        const gx0 = x * T, gy0 = y * T;
-        // Small ground details: tufts and flowers
-        const tuft = TUFTS[b];
-        if (tuft) {
-          for (let k = 0; k < 2; k++) {
-            if (hash2(x, y, 50 + k) < 0.45) {
-              const sx = Math.floor(hash2(x, y, 52 + k) * (T - 3)), sy = Math.floor(hash2(x, y, 54 + k) * (T - 2));
-              stamp(TUFT, ox + sx, oy + sy, [tuft, tuft, tuft], gx0 + sx, gy0 + sy);
-            }
-          }
-          if ((b === Biome.Grassland || b === Biome.Savanna) && hash2(x, y, 56) < 0.12) {
-            const f = FLOWERS[Math.floor(hash2(x, y, 57) * FLOWERS.length)];
-            const sx = 2 + Math.floor(hash2(x, y, 58) * (T - 4)), sy = 2 + Math.floor(hash2(x, y, 59) * (T - 4));
-            put(ox + sx, oy + sy, f); put(ox + sx + 2, oy + sy + 1, f);
+        if (d?.flowers && hash2(tx, ty, 56) < (d.flowerChance ?? 0) * 3) {
+          for (let k = 0; k < 3; k++) {
+            const f = d.flowers[Math.floor(hash2(tx, ty, 57 + k) * d.flowers.length)];
+            const sx = ox + 1 + Math.floor(hash2(tx, ty, 60 + k) * (TILE - 2)), sy = oy + 1 + Math.floor(hash2(tx, ty, 63 + k) * (TILE - 2));
+            if (isLandPx(sx, sy) && river[sy * size + sx] === 0) put(sx, sy, f, 1);
           }
         }
-
-        // Rocks
-        if ((b === Biome.Mountain && hash2(x, y, 5) < 0.45) || (b === Biome.Tundra && hash2(x, y, 5) < 0.1)) {
-          const sx = 1 + Math.floor(hash2(x, y, 6) * (T - 8)), sy = 1 + Math.floor(hash2(x, y, 7) * (T - 6));
-          stamp(ROCK, ox + sx, oy + sy, ROCK_COLORS, gx0 + sx, gy0 + sy);
+        // plants
+        const warmBeach = b === Biome.Beach && w.temperature[i] > 0.62;
+        const deco = warmBeach ? { plants: [BEACH_PALM], density: 0.12, spots: 1, clumping: 0.5 } : d;
+        if (!deco) continue;
+        for (let k = 0; k < deco.spots; k++) {
+          const ax = tx * TILE + Math.floor(hash2(tx, ty, 70 + k) * TILE);
+          const ay = ty * TILE + Math.floor(hash2(tx, ty, 74 + k) * TILE);
+          if (hash2(tx, ty, 78 + k) >= deco.density * this.clump(deco, ax, ay)) continue;
+          const lx = ax - gx0, ly = ay - gy0;
+          // plant only on solid land (checked inside this chunk; outside, trust the tile)
+          if (lx >= 0 && ly >= 0 && lx < size && ly < size) {
+            if (!land[ly * size + lx] || river[ly * size + lx] !== 0) continue;
+          } else if (this.landness(ax, ay) < 0.6) continue;
+          stamps.push({ plant: this.pickPlant(deco, hash2(tx, ty, 82 + k)), ax: lx, ay: ly });
         }
+      }
+    }
 
-        // Vegetation: one sprite, maybe a second in dense biomes (drawn back to front)
-        const style = TREES[b];
-        if (style && hash2(x, y, 8) < info.trees) {
-          const sw = style.sprite[0].length, sh = style.sprite.length;
-          const spots: [number, number][] = [];
-          const two = style.second !== undefined && hash2(x, y, 11) < style.second && sw <= 10;
-          if (two) {
-            spots.push([Math.floor(hash2(x, y, 9) * (T / 2 - sw / 2 + 2)), Math.floor(hash2(x, y, 10) * Math.max(1, T / 2 - sh / 2))]);
-            spots.push([T - sw - Math.floor(hash2(x, y, 12) * 3), T - sh - Math.floor(hash2(x, y, 13) * 2)]);
-          } else {
-            spots.push([Math.floor(hash2(x, y, 9) * (T - sw + 1)), Math.floor(hash2(x, y, 10) * (T - sh + 1))]);
-          }
-          for (const [sx, sy] of spots) stamp(style.sprite, ox + sx, oy + sy, style.colors, gx0 + sx, gy0 + sy);
+    // 4. Plants: shadows first, then sprites back to front
+    stamps.sort((a, b) => a.ay - b.ay || a.ax - b.ax);
+    for (const s of stamps) {
+      const sw = SPRITES[s.plant.sprite][0].length;
+      const rx = Math.max(2, sw / 2), cx2 = s.ax + 2;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
+        if ((dx * dx) / (rx * rx) + (dy * dy) / 2.2 <= 1) darken(cx2 + dx, s.ay + dy, 0.8);
+      }
+    }
+    const trunk: [RGB, RGB] = [[106, 74, 46], [74, 50, 32]];
+    for (const s of stamps) {
+      const spr = SPRITES[s.plant.sprite];
+      const sh = spr.length, sw = spr[0].length;
+      const sx = s.ax - (sw >> 1), sy = s.ay - sh + 1;
+      if (sx + sw < 0 || sy + sh < 0 || sx >= size || sy >= size) continue;
+      const [hi, mid, lo] = s.plant.colors;
+      for (let r = 0; r < sh; r++) {
+        for (let q = 0; q < sw; q++) {
+          const ch = spr[r][q];
+          if (ch === '.') continue;
+          const col = ch === '+' ? hi : ch === '#' ? mid : ch === 'o' ? lo : ch === 't' ? trunk[0] : ch === 'T' ? trunk[1] : (s.plant.accent ?? hi);
+          put(sx + q, sy + r, col);
         }
       }
     }
 
     ctx.putImageData(img, 0, 0);
     return canvas;
+  }
+
+  private riverEdge(mask: Uint8Array, lx: number, ly: number, size: number): boolean {
+    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? 1 : mask[y * size + x]);
+    return at(lx - 1, ly) !== 1 || at(lx + 1, ly) !== 1 || at(lx, ly - 1) !== 1 || at(lx, ly + 1) !== 1;
+  }
+
+  /**
+   * The curves one river tile draws: from each inflow edge (or the tile centre for a
+   * source) to the outflow edge, bending through a jittered centre. `stamp(x, y, r)` is
+   * called along each curve with global px coords and a half-width.
+   */
+  private riverCurves(i: number, stamp: (x: number, y: number, r: number) => void) {
+    const w = this.world;
+    const x = i % w.width, y = (i / w.width) | 0;
+    const out = w.flow[i];
+    if (out < 0) return;
+    const rOut = RIVER_W[w.river[i]];
+    const cxp = x * TILE + 8 + (hash2(x, y, 23) - 0.5) * 6;
+    const cyp = y * TILE + 8 + (hash2(x, y, 24) - 0.5) * 6;
+    let exit = this.edgePoint(i, out);
+    const curves: [number, number, number][] = []; // entry x, y, half-width
+    for (const n of [i - 1, i + 1, i - w.width, i + w.width]) {
+      if (n < 0 || n >= w.biome.length || w.flow[n] !== i) continue;
+      if (Math.abs((n % w.width) - x) > 1) continue; // row wrap
+      if (w.river[n]) curves.push([...this.edgePoint(n, i), RIVER_W[w.river[n]]]);
+      else if (this.water[n]) curves.push([...this.edgePoint(n, i), rOut]); // lake outlet
+    }
+    if (!curves.length) curves.push([cxp, cyp, 0.8]); // source
+    if (this.water[out]) { // mouth: run on into the lake/sea a little
+      const ox = (out % w.width) - x, oy = ((out / w.width) | 0) - y;
+      const ex2 = exit[0] + ox * 7, ey2 = exit[1] + oy * 7;
+      for (let s = 0; s <= 8; s++) stamp(exit[0] + (ex2 - exit[0]) * s / 8, exit[1] + (ey2 - exit[1]) * s / 8, rOut + s * 0.15);
+      exit = [exit[0], exit[1]];
+    }
+    for (const [ex, ey, rIn] of curves) {
+      const steps = 20;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps, u = 1 - t;
+        const px = u * u * ex + 2 * u * t * cxp + t * t * exit[0];
+        const py = u * u * ey + 2 * u * t * cyp + t * t * exit[1];
+        stamp(px, py, rIn + (rOut - rIn) * t);
+      }
+    }
+  }
+
+  /** Midpoint of the edge shared by tiles a and b, nudged along the edge by a hash. */
+  private edgePoint(a: number, b: number): [number, number] {
+    const w = this.world;
+    const ax = a % w.width, ay = (a / w.width) | 0, bx = b % w.width, by = (b / w.width) | 0;
+    const off = (hash2(Math.min(a, b), Math.max(a, b), 21) - 0.5) * 7;
+    if (ay === by) return [Math.max(ax, bx) * TILE, ay * TILE + 8 + off];
+    return [ax * TILE + 8 + off, Math.max(ay, by) * TILE];
   }
 }

@@ -11,9 +11,11 @@
 
 ## Phase 2: world and ecology, no humans ⬅ CURRENT
 
+**Done so far (2026-12-01):** 2.0, plus worldgen v2 (640² map, tile-scale features, wind + rain shadows, 27 biomes, meandering rivers) and an LOD terrain renderer (overview + in-view detail chunks, organic shores and biome borders, curved rivers, per-biome plants and ground textures).
+
 **Goal:** the island is alive with no people on it. Plants grow and spread with the seasons, weather moves across the map, animals eat, flee, hunt, breed and die, and the food chain stays stable on its own for many in-game years.
 
-### 2.0 Prep
+### 2.0 Prep ✅
 - **Hide the demos.** Add a `?humans=0` default (or a HUD toggle) that hides `TribeDemo` and `SettlementDemo`. Keep the code for later.
 - **Fix the straight rivers** (known issue): add seeded jitter (±1e-4) to elevation before the drainage pass.
 

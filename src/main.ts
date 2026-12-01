@@ -4,7 +4,7 @@
 
 import { Application, Container } from 'pixi.js';
 import type { FromSim, ToSim } from './sim/protocol';
-import type { WorldData } from './sim/worldgen';
+import { DEFAULT_SIZE, type WorldData } from './sim/worldgen';
 import { Camera } from './render/camera';
 import { TILE } from './render/constants';
 import { TerrainRenderer } from './render/terrain';
@@ -15,7 +15,7 @@ import { showBuildingSheet } from './render/buildingSheet';
 import type { Era } from './sim/roles';
 import './style.css';
 
-const MAP_SIZE = 320; // tiles per side (16 px tiles → 5120 px world)
+const MAP_SIZE = DEFAULT_SIZE; // tiles per side (16 px tiles)
 const DEMO_ERA: Era = 2;
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
@@ -40,6 +40,9 @@ async function start() {
     return;
   }
 
+  // Phase 2 is nature only: the throwaway tribe/settlement demos show with ?humans=1
+  const showHumans = params.get('humans') === '1';
+
   const worldLayer = new Container();
   app.stage.addChild(worldLayer);
   const groundLayer = new Container();
@@ -55,9 +58,13 @@ async function start() {
   app.ticker.add((t) => {
     camera.update(t.deltaMS);
     tribe?.update(t.deltaMS * speed); // demo walkers follow the sim speed / pause
-    if (terrain && !terrain.done) {
+    if (terrain) {
+      const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
+      terrain.setView(camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       terrain.update(12);
-      if (terrain.done) document.body.dataset.ready = '1'; // screenshot script waits on this
+      // screenshot script waits on this: set while everything in view is painted
+      if (terrain.done) document.body.dataset.ready = '1';
+      else delete document.body.dataset.ready;
     }
   });
   window.addEventListener('resize', () => camera.apply());
@@ -74,12 +81,14 @@ async function start() {
       world = msg.world;
       terrain = new TerrainRenderer(world);
       groundLayer.addChild(terrain.view);
-      const camp = findCampSite(world);
-      const town = new SettlementDemo(world, terrain, entities, camp);
-      tribe = new TribeDemo(world, entities, camp);
-      town.setEra(DEMO_ERA);
-      tribe.blocked = town.blocked;
-      tribe.scatter();
+      if (showHumans) {
+        const camp = findCampSite(world);
+        const town = new SettlementDemo(world, terrain, entities, camp);
+        tribe = new TribeDemo(world, entities, camp);
+        town.setEra(DEMO_ERA);
+        tribe.blocked = town.blocked;
+        tribe.scatter();
+      }
       camera.setWorldSize(world.width * TILE, world.height * TILE);
       camera.fit();
     } else if (msg.type === 'time') {

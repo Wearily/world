@@ -423,6 +423,31 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
     }
   }
 
+  // Majority filter: a land tile whose biome differs from most of its 8 neighbours joins
+  // them (removes single-tile speckle like lone snow tiles in rock). Coastal and wetland
+  // biomes are left alone; they follow real features.
+  const keep = (b: number) => b === Biome.Lake || b === Biome.Beach || b === Biome.Cliffs || b === Biome.Mangrove || b === Biome.Marsh || b === Biome.Bog || b === Biome.Dunes;
+  const src = biome.slice();
+  const votes = new Uint8Array(BIOME_COUNT);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x, b = src[i];
+      if (elevation[i] < SEA_LEVEL || keep(b)) continue;
+      votes.fill(0);
+      let best = b, bestN = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nb = src[i + dy * width + dx];
+        if (elevation[i + dy * width + dx] < SEA_LEVEL || keep(nb)) continue;
+        if (++votes[nb] > bestN) { bestN = votes[nb]; best = nb; }
+      }
+      if (best !== b && bestN >= 5 && votes[b] <= 1) {
+        biome[i] = best;
+        biomeCounts[b]--; biomeCounts[best]++;
+      }
+    }
+  }
+
   return {
     seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle,
     stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },

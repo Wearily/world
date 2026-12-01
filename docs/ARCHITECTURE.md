@@ -14,38 +14,36 @@ main.ts ── ToSim ───────────────────�
 ```
 
 - **The contract.** `src/sim/protocol.ts` is the only coupling between the two threads. Add new message types there.
-- **The first world snapshot is cloned, not transferred,** so the worker keeps its copy. That's about 1.5 MB at 256².
+- **The first world snapshot is cloned, not transferred,** so the worker keeps its copy. That's about 8 MB at 640².
 - **Phase 2 adds per-tick snapshots.** Animal positions and changed vegetation will need small snapshots each tick: transfer typed arrays (`postMessage(msg, { transfer })`), or send only what changed. See `ROADMAP.md`.
 
 ## Simulation (`src/sim`)
 
 ### `worldgen.ts` pipeline (deterministic from the seed string)
 
-1. **Elevation**
-   - Fractal simplex noise (6 octaves).
-   - Plus a lift toward the interior and a radial falloff, with domain warp for ragged coasts. This forces ocean at the map edge.
-   - **Rank redistribution of land heights:** `h = (rank / landCount)²`, so most land is lowland. Order is preserved, so drainage is unaffected.
-2. **Drainage (priority-flood).**
-   - Flood inward from all ocean tiles using a min-heap. Each land tile's `flow[i]` points to the neighbour that reached it, which guarantees every land tile drains to the sea.
-   - `filled[]` records the depression-filled heights. Tiles where `filled - elevation > 0.015` become **lakes**.
-3. **Rivers.**
-   - Flow accumulation runs in reverse flood order.
-   - `river = 1` where accumulation ≥ the threshold (`max(40, land × 0.006)`), and `2` (big river) where it's ≥ 10× the threshold.
-4. **Moisture.** Noise, plus a bonus within 12 tiles of water (BFS distance).
-5. **Temperature.** Warmer to the south, colder with altitude, plus broad noise.
-6. **Biomes.** Whittaker-style `classify(e, m, t, sea)` in `biomes.ts`. There are 16 biomes, from DeepOcean through Lake.
+Feature sizes are in tiles. Default map: 640×640, ~40% land.
+
+1. **Shape.** A main body plus 3–5 seeded lobes (soft union → peninsulas, bays), domain-warped; islets offshore.
+2. **Elevation.** Shape (saturating inland, plus a gentle dome for drainage) + rolling hills (fbm) + ridged mountain belts (ridged noise masked by a low-frequency "range" field).
+   - Sea level is a percentile, so land is always ~40%.
+   - **Rank redistribution of land heights:** `h = rank^2.4` — mostly lowland, rare peaks. Order is preserved.
+   - Ocean depth from a blurred land mask (smooth shelves) plus raw depth.
+3. **Drainage (priority-flood)** on the raw heights (same flow directions as after ranking, but depression depths are comparable everywhere).
+   - Ties on flats are broken by smooth noise, so rivers meander instead of running straight.
+   - Filled depressions deeper than `LAKE_DEPTH` become **lakes**.
+4. **Rain.** A seeded prevailing wind carries humidity in from the sea, marching along the wind's dominant axis. Rising ground squeezes rain out; air that crossed a range is dry → rain shadows. Blurred, ±35% regional noise, normalised by the median.
+5. **Rivers.** Rain-weighted flow accumulation (capped per tile): stream / river / big river at 450 / 3000 / 12000.
+6. **Moisture** = rain percentile among land tiles (+ per-seed aridity, + riparian bonus within 6 tiles of fresh water, + noise).
+7. **Temperature** = per-seed climate base + latitude (north cold) − altitude lapse + noise, moderated near the coast.
+8. **Biomes.** `classifyLand` / `classifyOcean` in `biomes.ts` (27 biomes: special terrain first — ice, rock, alpine, coast, wetlands — then Whittaker t × m). A majority filter removes single-tile speckle.
 
 **`WorldData` fields:**
-- Typed arrays: `elevation`, `moisture`, `temperature` (Float32); `biome`, `river` (Uint8); `flow` (Int32)
-- Plus `stats`
+- Typed arrays: `elevation`, `moisture`, `temperature` (Float32); `biome`, `river` (0–3), `coast` (distance to ocean) (Uint8); `flow` (Int32)
+- `windAngle`, `stats` (land fraction, river/lake tiles, gen time, per-biome counts)
 
-**Tests** (`tests/worldgen.test.ts`):
-- the same seed gives the same map
-- different seeds give different maps
-- the map border is ocean
-- land is 20–60% of the map
-- every river drains to the sea
-- the biome mix is varied
+**Tuning:** `npm run worldmap -- <seed> [out.png]` renders 1 px/tile and prints biome shares.
+
+**Tests** (`tests/worldgen.test.ts`): determinism, ocean border, land ~40%, fields finite and in range, sea level matches ocean biomes, every river drains to the sea, lakes < 8% of land, ≥ 13 land biomes and none over 25%, no inland beaches.
 
 ### `clock.ts`
 - 120 ticks/day, 10 days/season, 4 seasons/year.
@@ -60,12 +58,15 @@ main.ts ── ToSim ───────────────────�
 - **Layers:** `worldLayer` (moved by the camera) → `groundLayer` (terrain chunks) + `entities`.
   - `entities` uses `sortableChildren`, with `zIndex` = bottom y in pixels. That's how people walk behind buildings.
   - Farms use `zIndex = -1e6`, because they're flat ground.
-- **Terrain** (`terrain.ts`):
-  - One canvas texture per 32×32-tile chunk (512×512 px), painted pixel by pixel.
-  - **Ground:** grain from clustered 3-tone dithering, dithered blending toward neighbouring biomes within 4 px of a tile edge, and bilinear hillshade.
-  - **Details:** rivers (a band through each tile that extends toward connected water), foam where shallows meet land, trees, bushes, rocks, grass tufts and flowers.
-  - **Painting** is progressive (`update(budgetMs)` each frame, centre first). `paintAll()` paints everything at once.
-  - **`setCleared(mask)`** turns tiles into trodden dirt with no trees and repaints only the affected chunks. The settlement demo uses this, and so will roads, fields and fire later.
+- **Terrain** (`terrain.ts`, art in `terrainArt.ts`):
+  - **Overview:** one texture at 4 px per tile for the whole map, painted once (~1 s). Shown alone below zoom 0.5 and underneath detail as a fallback.
+  - **Detail:** a 512×512 canvas per 32×32-tile chunk, painted only for chunks in view at zoom ≥ 0.5, centre first, within a per-frame budget. At most 64 are kept; least recently seen are dropped. `setView()` each frame, `invalidate(chunks)` to repaint.
+  - **Shores:** per-pixel "landness" interpolated between tile centres plus noise → rounded, wiggly coasts and lake shores; foam on the sea, wet sand / damp earth on land.
+  - **Rivers:** each river tile draws quadratic curves from its inflow edges to its outflow edge through a jittered centre, widening downstream, with darker banks and a short run into the lake or sea at the mouth.
+  - **Biome borders:** the biome lookup is domain-warped (two scales), skipped where the 5×5 neighbourhood is uniform.
+  - **Ground:** 3-tone grain, bilinear hillshade, broad tone patches, and per-biome textures (strata, ripples, pools, faceted rock, heather, lichen, coral).
+  - **Plants:** per-biome weighted sprite lists, candidate spots jittered across tile edges, thinned by a clumping noise into groves and clearings, soft shadows, drawn back to front.
+  - **`setCleared(mask)`** turns tiles into trodden dirt with no plants (used by the settlement demo; later roads, fields, fire).
 - **Camera** (`camera.ts`):
   - Zoom steps are `[0.125 … 6]` and positions round to whole pixels, so pixel art stays crisp.
   - Drag, wheel and WASD.
@@ -88,6 +89,6 @@ main.ts ── ToSim ───────────────────�
 
 ## Performance notes
 
-- Worldgen at 320² takes about 200 ms in the worker.
-- Painting one terrain chunk takes about 10–25 ms. It's spread across frames.
-- About 100 chunk textures × 1 MB of GPU memory. Fine on desktop. If it becomes a problem, only paint the chunks near the camera.
+- Worldgen at 640² takes ~1.3 s in the worker.
+- The overview paints in ~1 s; a detail chunk in ~50 ms (one per frame budget). Moving chunk painting to a worker (OffscreenCanvas) would remove the hitch.
+- GPU: overview ~26 MB + up to 64 detail chunks × 1 MB.

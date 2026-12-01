@@ -16,3 +16,7 @@ Newest last. Add new decisions with the date and a one-line reason.
 | 10 | 2026-11-30 | **Human AI = state machine + LLM for state changes** (planned) | Per-tick LLM calls are too slow and expensive; LLM only at decision points, for important characters, batched. |
 | 11 | 2026-11-30 | No React yet | The HUD is tiny. Add React + Zustand (UI state only) when panels grow (inspector, graphs). |
 | 12 | 2026-12-01 | **Removed the HUD** | It looked bad. Only Space (play/pause) and the camera remain; the seed comes from `?seed=`. UI comes back piece by piece, each piece designed on purpose. |
+| 13 | 2026-12-01 | **640² map, feature sizes in tiles** | 320² felt small and samey: the old generator scaled every feature to the map, so a bigger map was just a higher-res copy. Now more land means more ranges, valleys and biome patches. |
+| 14 | 2026-12-01 | **Rain from a prevailing wind; moisture = rain percentile** | Orographic rain gives real geography (wet windward slopes, rain shadows). Raw rain spans orders of magnitude, so biomes use its percentile (+ per-seed aridity) to spread across the Whittaker bands. |
+| 15 | 2026-12-01 | **Terrain LOD: overview texture + in-view detail chunks** | Full detail for 400 chunks would be ~400 MB of GPU memory. A 4 px/tile overview covers zoomed-out views; detail paints only in view, max 64 chunks. |
+| 16 | 2026-12-01 | **Demos hidden by default (`?humans=1` shows them)** | Phase 2 is nature only. |

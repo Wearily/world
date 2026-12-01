@@ -65,7 +65,7 @@ export const BIOMES: Record<Biome, BiomeInfo> = {
   [Biome.Desert]: B('Desert', '#cfa86b', '#dbb678', '#e6c487', 0.02),
   [Biome.Marsh]: B('Marsh', '#4d6e4a', '#587b54', '#64885f', 0.35),
   [Biome.Taiga]: B('Taiga', '#4e6e52', '#5a7b5d', '#678869', 0.75),
-  [Biome.Tundra]: B('Tundra', '#8e9682', '#9ca390', '#aab19f', 0.03),
+  [Biome.Tundra]: B('Tundra', '#7d876a', '#8b9577', '#9aa385', 0.03),
   [Biome.Mountain]: B('Mountain', '#6e6a66', '#7d7873', '#8e8984', 0),
   [Biome.Snow]: B('Snow', '#d9e2ea', '#e8eef3', '#f6f9fb', 0),
   [Biome.Lake]: B('Lake', '#2e78a6', '#3584b3', '#4192bf', 0, true),

@@ -17,6 +17,7 @@ npm run dev            # http://localhost:5173  (?seed=anything, ?sprites, ?buil
 npm test               # Vitest: worldgen invariants (must stay green)
 npm run build          # tsc --noEmit + vite build (must stay clean)
 npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headless screenshot
+npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, no browser (for tuning)
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -39,19 +40,21 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
 
 ## Key numbers
 
-- **Tiles:** 16 px each. The map is 320×320 tiles (5120 px). Terrain chunks are 32×32 tiles and paint progressively, nearest the centre first.
+- **Tiles:** 16 px each. The map is 640×640 tiles (10240 px), ~40% land. Feature sizes in worldgen are in tiles, so a bigger map means more ranges and biome patches, not a blown-up island.
+- **Terrain LOD:** an overview texture (4 px/tile) for the whole map, plus 32×32-tile detail chunks painted only in view at zoom ≥ 0.5 (max 64 kept).
 - **Sprites:** a person is 10×15 px, about one tile tall. Buildings are footprint × 16 px wide and footprint × 16 px + `rise` tall, drawn in a 3/4 top-down view.
-- **Elevation:** sea level is 0.4. Land height is rank-redistributed (`h = rank²`), so most land is lowland and the peaks are rare.
+- **Elevation:** sea level is 0.4. Land height is rank-redistributed (`h = rank^2.4`), so most land is lowland and the peaks are rare.
+- **Biomes:** 27 (`biomes.ts`). Ids 0–15 are the originals; never renumber.
 
 ## Map of the code
 
 - `src/sim/`
-  - `worldgen.ts`: the world pipeline: elevation → drainage → rivers and lakes → moisture → biomes
+  - `worldgen.ts`: the world pipeline: shape → elevation → drainage → wind rain → rivers and lakes → moisture/temperature → biomes
   - `biomes.ts`, `clock.ts`, `rng.ts`
   - `roles.ts`, `buildingTypes.ts`: catalogs (pure data)
   - `sim.worker.ts`, `protocol.ts`
 - `src/render/`
-  - `terrain.ts`: paints the terrain pixel-art chunks
+  - `terrain.ts`: overview + detail chunks (shores, rivers, ground textures, plants); `terrainArt.ts`: plant sprites and per-biome decoration
   - `camera.ts`
   - `constants.ts`: `TILE`, `CHUNK`
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
@@ -77,7 +80,6 @@ No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The
 
 ## Known issues
 
-- Rivers sometimes run in straight lines across flat ground. Fix: add tiny seeded jitter to elevation before the drainage pass.
-- Low ground next to inland lakes gets classified as beach.
 - Demo walkers can walk through buildings and across rivers (no pathfinding yet).
-- Terrain textures use about 100 MB of GPU memory at 320². If needed, only paint the chunks near the camera.
+- Painting a detail chunk takes ~50 ms on the main thread (a small hitch while zooming in). Move chunk painting to a worker (OffscreenCanvas) if it bothers.
+- Worldgen at 640² takes ~1.3 s in the worker; the overview paints in ~1 s.

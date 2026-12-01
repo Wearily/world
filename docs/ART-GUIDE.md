@@ -45,7 +45,9 @@ All art is drawn in code. There are no image files. That keeps the style consist
   - Village: thatch, logs, mud plaster.
   - Town: plaster with timber frame, stone, clay tile, slate.
 
-## Terrain (`terrain.ts`)
-- **Biome palettes** are in `sim/biomes.ts` (`BIOMES[b].palette`, `trees` density).
-- **Vegetation sprites** are text grids at the top of `terrain.ts`: `+` highlight, `#` mid, `o` shadow, `t/T` trunk.
-- **Plan for seasons (Phase 2):** swap palettes per season and repaint chunks progressively.
+## Terrain (`terrain.ts`, `terrainArt.ts`)
+- **Biome palettes** are in `sim/biomes.ts` (`BIOMES[b].palette`).
+- **Plant and rock sprites** are text grids in `terrainArt.ts` (`SPRITES`): `+` highlight, `#` mid, `o` shadow, `t/T` trunk, `x` accent (flowers, berries).
+- **Per-biome decoration** is the `DECOR` table: weighted plant list, `density` × `spots` candidates per tile, `clumping` (groves vs even spread), tufts, flowers.
+- **To add a biome look:** palette in `biomes.ts`, a `DECOR` entry, and optionally a ground texture case in `groundColor()`.
+- **Plan for seasons (Phase 2):** swap palettes per season and repaint chunks progressively (`invalidate`).
