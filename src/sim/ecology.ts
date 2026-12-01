@@ -58,6 +58,9 @@ export interface Ecology {
   shrub: Float32Array;
   trees: Float32Array;
   berries: Float32Array; // ripe fruit 0..1
+  /** fish stock 0..1 in lakes, rivers and shallow sea (0 elsewhere); capF = its capacity */
+  fish: Float32Array;
+  capF: Float32Array;
   vigor: Float32Array; // today's growth multiplier 0..1 (0 = dormant/brown)
   capG: Float32Array;
   capS: Float32Array;
@@ -82,10 +85,19 @@ export function createEcology(world: WorldData): Ecology {
     soil: new Float32Array(N), snow: new Float32Array(N),
     grass: new Float32Array(N), shrub: new Float32Array(N), trees: new Float32Array(N),
     berries: new Float32Array(N), vigor: new Float32Array(N),
+    fish: new Float32Array(N), capF: new Float32Array(N),
     capG: new Float32Array(N), capS: new Float32Array(N), capT: new Float32Array(N),
     active: new Uint8Array(N), wetFloor: new Float32Array(N),
     cursor: 0, days: 0,
   };
+  // fish: lakes, rivers (bigger rivers hold more), shallow sea and reefs
+  for (let i = 0; i < N; i++) {
+    const b = world.biome[i];
+    const f = b === Biome.Lake ? 0.8 : b === Biome.Reef ? 0.9 : b === Biome.Shallows ? 0.5 : world.river[i] ? 0.3 + world.river[i] * 0.15 : 0;
+    if (!f) continue;
+    e.capF[i] = f * (0.8 + hash2(i % width, (i / width) | 0, 302) * 0.4);
+    e.fish[i] = e.capF[i] * 0.8;
+  }
   for (let i = 0; i < N; i++) {
     const b = world.biome[i];
     const cap = CAPACITY[b];
@@ -142,6 +154,11 @@ export function stepEcology(e: Ecology, world: WorldData, wx: Weather, tick: num
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       if (e.active[i]) updateTile(e, world, wx, i, x, y, season, fruiting);
+      if (e.capF[i] > 0) {
+        // fish breed back toward capacity; slowly under ice and in cold water
+        const F = e.fish[i], warmth = clamp01((world.temperature[i] + season) * 2);
+        e.fish[i] = clamp01(F + 0.15 * (F + 0.05) * (1 - F / e.capF[i]) * warmth * (isFrozen(world, i, season) ? 0.3 : 1));
+      }
     }
     e.cursor++;
     if (e.cursor >= e.height) { e.cursor = 0; e.days++; }
@@ -179,7 +196,7 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
   let G = e.grass[i], S = e.shrub[i], T = e.trees[i];
   const kG = e.capG[i] * (1 - T * 0.55), kS = e.capS[i] * (1 - T * 0.35), kT = e.capT[i];
   // grasses regrow from their crowns and shrubs resprout, so cropped ground recovers in days
-  const g0 = kG > 0 ? G + 0.15 : 0, s0 = kS > 0 ? S + 0.06 : 0, t0 = Math.max(T, kT > 0 ? 0.004 : 0);
+  const g0 = kG > 0 ? G + 0.08 : 0, s0 = kS > 0 ? S + 0.04 : 0, t0 = Math.max(T, kT > 0 ? 0.004 : 0);
   G += RATE.grass * g0 * (1 - G / Math.max(kG, 1e-3)) * vigor;
   S += RATE.shrub * s0 * (1 - S / Math.max(kS, 1e-3)) * vigor;
   T += RATE.trees * t0 * (1 - T / Math.max(kT, 1e-3)) * vigor;
@@ -221,7 +238,13 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
  * An animal eats from tile i. Returns how much food it got (0..amount).
  * kind: 'grass' | 'shrub' | 'berries'.
  */
-export function graze(e: Ecology, i: number, kind: 'grass' | 'shrub' | 'berries', amount: number): number {
+/** Lake ice: frozen when the lake is cold enough this season (the renderer draws the same). */
+export const FREEZE_T = 0.07;
+export function isFrozen(world: WorldData, i: number, seasonOffset: number): boolean {
+  return world.biome[i] === Biome.Lake && world.temperature[i] + seasonOffset < FREEZE_T;
+}
+
+export function graze(e: Ecology, i: number, kind: 'grass' | 'shrub' | 'berries' | 'fish', amount: number): number {
   const f = e[kind];
   const got = Math.min(f[i], amount);
   f[i] -= got;

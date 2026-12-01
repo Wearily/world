@@ -294,7 +294,7 @@ const ART: Record<string, Art> = {
     },
   },
 
-  // Era 2 — Village
+  // Era 3 — Village
   round_hut: { rise: 12, draw: (p, g) => roundHut(p, g, { wall: MAT.daub, roof: MAT.thatch, wallH: 11 }) },
   longhouse: {
     rise: 14,
@@ -377,7 +377,7 @@ const ART: Record<string, Art> = {
     },
   },
 
-  // Era 3 — Town
+  // Era 4 — Town
   house: {
     rise: 14,
     draw: (p, g) => gable(p, g, { wall: MAT.plaster, frame: true, roof: MAT.clayTile, wallH: 16, chimney: true, door: 'wood', windows: 2 }),
@@ -495,7 +495,7 @@ function drawFarm(p: Painter, g: Geo, stage: ConstructionStage) {
 
 function materialPile(p: Painter, g: Geo, era: number) {
   const x0 = g.W - 10, y0 = g.H - 7;
-  if (era === 3) {
+  if (era >= 4) {
     for (let k = 0; k < 6; k++) p.ellipse(x0 + (k % 3) * 3 + (k >= 3 ? 1.5 : 0), y0 + (k >= 3 ? 0 : 3), 1.8, 1.4, k % 2 ? COL.stoneLight : MAT.stone(k, 0));
   } else {
     for (let r = 0; r < 3; r++) {
@@ -550,7 +550,7 @@ function construct(id: string, stage: ConstructionStage): [Painter, number] {
 
   if (stage === 1) {
     // foundation + corner posts
-    const fnd = type.era === 3 ? MAT.stone : MAT.logs;
+    const fnd = type.era >= 4 ? MAT.stone : MAT.logs;
     p.rect(2, g.H - 4, g.W - 4, 3, fnd);
     const postTop = Math.max(wallTop, g.H - 14);
     for (const x of [2, 3, g.W - 4, g.W - 3]) p.vline(x, postTop, g.H - 3, x % 2 ? COL.wood : COL.woodDark);

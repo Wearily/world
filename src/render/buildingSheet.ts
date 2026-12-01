@@ -65,7 +65,7 @@ export function showBuildingSheet(app: Application) {
     }
   };
 
-  for (const era of [1, 2, 3] as Era[]) {
+  for (const era of [1, 3, 4] as Era[]) {
     const items = BUILDINGS.filter((b) => b.era === era).map((b) => ({
       tex: buildingTexture(b.id, 3),
       label: [

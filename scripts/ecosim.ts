@@ -11,11 +11,13 @@ import { generateWorld } from '../src/sim/worldgen.ts';
 
 const seed = process.argv[2] ?? 'adrian';
 const years = Number(process.argv[3] ?? 3);
+// add --no-migrants to see the food chain without the recolonisation crutch
 const size = Number(process.argv[4] ?? 640);
 const world = generateWorld(seed, size, size);
 const wx = createWeather(world);
 const eco = createEcology(world);
 const fauna = createFauna(world);
+fauna.migrantsOn = !process.argv.includes('--no-migrants');
 const keys = fauna.cast.map((s) => SPECIES[s].key);
 const short = (k: string) => k.slice(0, 6).padStart(6);
 console.log(`cast: ${keys.join(', ')}`);

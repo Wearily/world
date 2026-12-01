@@ -1,0 +1,31 @@
+// Knowledge: things a person can know. Pure data plus bit helpers.
+//
+// Knowledge lives in people, not in "the band": it is discovered by doing (a small chance
+// while doing the related work), taught at the evening fire, and lost when the last person
+// who knows it dies untaught. A person's knowledge is a bit mask (≤ 32 entries for now).
+
+export interface Discovery {
+  key: string;
+  name: string;
+  /** how it is usually found (shown in logs) */
+  how: string;
+  /** known by the founding band */
+  start: boolean;
+}
+
+export const KNOWLEDGE: Discovery[] = [
+  { key: 'knapping', name: 'Stone knapping', how: 'striking stones to get a sharp edge', start: true },
+  { key: 'carryFire', name: 'Carrying fire', how: 'keeping embers alive in moss and a horn', start: true },
+  { key: 'windbreak', name: 'Windbreaks', how: 'piling branches against the wind', start: true },
+  { key: 'fireMaking', name: 'Fire-making', how: 'sparks from flint struck on stone, caught in dry tinder', start: false },
+  { key: 'spear', name: 'Hafted spear', how: 'binding a sharp stone to a long stick', start: false },
+  { key: 'fishing', name: 'Fishing', how: 'grabbing and spearing fish in the shallows', start: true },
+  { key: 'fishHook', name: 'Bone hooks and lines', how: 'a bent sliver of bone on a fibre line', start: false },
+  { key: 'iceFishing', name: 'Ice fishing', how: 'breaking a hole in the lake ice and fishing through it', start: false },
+];
+
+export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
+export const START_KNOWLEDGE = KNOWLEDGE.reduce((m, d, i) => (d.start ? m | (1 << i) : m), 0);
+
+export const knows = (mask: number, bit: number) => (mask & bit) !== 0;
+export const knowledgeNames = (mask: number) => KNOWLEDGE.filter((_, i) => mask & (1 << i)).map((d) => d.name);

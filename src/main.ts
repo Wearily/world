@@ -20,7 +20,7 @@ import type { Era } from './sim/roles';
 import './style.css';
 
 const MAP_SIZE = DEFAULT_SIZE; // tiles per side (16 px tiles)
-const DEMO_ERA: Era = 2;
+const DEMO_ERA: Era = 3; // the old demo's village
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 

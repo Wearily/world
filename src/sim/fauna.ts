@@ -17,7 +17,7 @@
 
 import { Biome, isWater } from './biomes';
 import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
-import { graze, type Ecology } from './ecology';
+import { graze, isFrozen, type Ecology } from './ecology';
 import { hashSeed, mulberry32 } from './rng';
 import { SPECIES, SPECIES_BY_KEY, type Species } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
@@ -58,6 +58,8 @@ export interface Fauna {
   herd: Int32Array;
   pregnant: Float32Array; // days to birth (0 = not)
   facing: Int8Array; // -1 left, 1 right
+  /** where a fleeing animal is running from when that isn't another animal (people) */
+  fearX: Float32Array; fearY: Float32Array;
   anim: Uint8Array;
   free: number[];
   nextUid: number;
@@ -68,6 +70,8 @@ export interface Fauna {
   preyMask: Uint32Array; predatorMask: Uint32Array;
   // derived per species
   dailyCover: Float32Array; bite: Float32Array; foodPerCover: Float32Array; capPop: Int32Array;
+  /** population at spawn: the reference for 'this species has become scarce' */
+  refPop: Int32Array;
   // world-derived
   waterDist: Uint16Array; waterNext: Int32Array; // step toward the nearest fresh water
   // spatial hash
@@ -80,6 +84,8 @@ export interface Fauna {
   hunts: Int32Array;
   /** animals that arrived by recolonise() */
   migrants: number;
+  /** recolonise() on/off (balance runs switch it off to see the real dynamics) */
+  migrantsOn: boolean;
   // carcasses: meat (kg) left where an animal died; rots over a few days
   cx: Float32Array; cy: Float32Array; meat: Float32Array; cAge: Float32Array; cMass: Float32Array; cN: number; cFree: number[];
 }
@@ -137,13 +143,14 @@ export function createFauna(world: WorldData): Fauna {
     state: new Uint8Array(MAX_ANIMALS), stateT: new Float32Array(MAX_ANIMALS), target: new Int32Array(MAX_ANIMALS).fill(-1),
     herd: new Int32Array(MAX_ANIMALS).fill(-1), pregnant: new Float32Array(MAX_ANIMALS),
     facing: new Int8Array(MAX_ANIMALS).fill(1), anim: new Uint8Array(MAX_ANIMALS),
+    fearX: new Float32Array(MAX_ANIMALS), fearY: new Float32Array(MAX_ANIMALS),
     free: [], nextUid: 1, rng: mulberry32(hashSeed(world.seed) ^ 0xfa17a),
     cast, preyMask: new Uint32Array(S), predatorMask: new Uint32Array(S),
-    dailyCover: new Float32Array(S), bite: new Float32Array(S), foodPerCover: new Float32Array(S), capPop: new Int32Array(S),
+    dailyCover: new Float32Array(S), bite: new Float32Array(S), foodPerCover: new Float32Array(S), capPop: new Int32Array(S), refPop: new Int32Array(S),
     waterDist: new Uint16Array(0), waterNext: new Int32Array(0),
     gw, gh, cellStart: new Int32Array(gw * gh + 1), cellItems: new Int32Array(MAX_ANIMALS),
     herdX: new Float32Array(MAX_ANIMALS), herdY: new Float32Array(MAX_ANIMALS), herdN: new Uint16Array(MAX_ANIMALS), nextHerd: 0,
-    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0,
+    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true,
     cx: new Float32Array(MAX_CARCASSES), cy: new Float32Array(MAX_CARCASSES), meat: new Float32Array(MAX_CARCASSES),
     cAge: new Float32Array(MAX_CARCASSES), cMass: new Float32Array(MAX_CARCASSES), cN: 0, cFree: [],
   };
@@ -158,7 +165,7 @@ export function createFauna(world: WorldData): Fauna {
     // slower physiology: smaller bites, same energy per mouthful → same share of the day grazing
     f.dailyCover[s] *= METABOLISM_SCALE;
     f.bite[s] *= METABOLISM_SCALE;
-    f.capPop[s] = Math.max(40, Math.round((area[s] * sp.density) / 1000 * 4));
+    f.capPop[s] = Math.max(40, Math.round((area[s] * sp.density) / 1000 * 2));
     for (const key of sp.prey) {
       const p = SPECIES_BY_KEY.get(key);
       if (p === undefined || !present.has(p) || !present.has(s)) continue;
@@ -168,6 +175,7 @@ export function createFauna(world: WorldData): Fauna {
   }
   buildWaterField(f, world);
   spawnFauna(f, world, area);
+  f.refPop.set(f.count);
   return f;
 }
 
@@ -274,7 +282,7 @@ export function addAnimal(f: Fauna, s: number, x: number, y: number, sex: number
   return i;
 }
 
-function kill(f: Fauna, i: number, cause: number): number {
+export function kill(f: Fauna, i: number, cause: number): number {
   if (!f.alive[i]) return -1;
   f.alive[i] = 0;
   const sp = SPECIES[f.species[i]];
@@ -304,7 +312,7 @@ function stepCarcasses(f: Fauna) {
 }
 
 /** Nearest carcass with meat within r tiles, or -1. */
-function nearestCarcass(f: Fauna, x: number, y: number, r: number): number {
+export function nearestCarcass(f: Fauna, x: number, y: number, r: number): number {
   let best = -1, bd = r * r;
   for (let c = 0; c < f.cN; c++) {
     if (f.meat[c] <= 0) continue;
@@ -318,7 +326,7 @@ function nearestCarcass(f: Fauna, x: number, y: number, r: number): number {
 function eatCarcass(f: Fauna, i: number, c: number): boolean {
   if (c < 0 || f.meat[c] <= 0) return false;
   const sp = SPECIES[f.species[i]];
-  const meal = sp.mass * 0.3; // kg that fills it from empty
+  const meal = sp.mass * 0.2; // kg that fills it from empty (hunters gorge)
   const bite = Math.min(f.meat[c], meal / 30); // ~3 s to eat a full meal
   f.meat[c] -= bite;
   f.energy[i] = Math.min(1, f.energy[i] + bite / meal);
@@ -331,11 +339,29 @@ const tileOf = (world: WorldData, x: number, y: number) => {
   return ty * world.width + tx;
 };
 
+/** Season temperature offset of the current tick (frozen lakes can be crossed). */
+let seasonNow = 0;
+let worldNow: WorldData | null = null;
+
+/**
+ * Condition 0.5..1: how well an animal can run and fight. The young, the old, the starving
+ * and the parched are weak — and predators pick them out, as in real food chains.
+ */
+export function condition(f: Fauna, i: number): number {
+  const sp = SPECIES[f.species[i]];
+  let c = 1;
+  if (f.age[i] < sp.maturity * 0.5) c -= 0.25;
+  if (f.age[i] > f.lifespan[i] * 0.8) c -= 0.25;
+  if (f.energy[i] < 0.35) c -= (0.35 - f.energy[i]) * 1.2;
+  if (f.thirst[i] > 0.7) c -= 0.15;
+  return Math.max(0.5, c);
+}
+
 export function walkable(sp: Species, world: WorldData, x: number, y: number): boolean {
   const i = tileOf(world, x, y);
   if (i < 0) return false;
   const b = world.biome[i];
-  if (b === Biome.Lake) return !!sp.swims;
+  if (b === Biome.Lake) return !!sp.swims || isFrozen(world, i, seasonNow);
   return !isWater(b);
 }
 
@@ -359,7 +385,7 @@ function rebuildHash(f: Fauna) {
 }
 
 /** Calls fn(j, d²) for animals within r tiles of (x, y). Return true from fn to stop. */
-function near(f: Fauna, x: number, y: number, r: number, fn: (j: number, d2: number) => boolean | void) {
+export function near(f: Fauna, x: number, y: number, r: number, fn: (j: number, d2: number) => boolean | void) {
   const c0x = Math.max(0, ((x - r) / CELL) | 0), c1x = Math.min(f.gw - 1, ((x + r) / CELL) | 0);
   const c0y = Math.max(0, ((y - r) / CELL) | 0), c1y = Math.min(f.gh - 1, ((y + r) / CELL) | 0);
   const r2 = r * r;
@@ -378,15 +404,28 @@ function near(f: Fauna, x: number, y: number, r: number, fn: (j: number, d2: num
 
 // ── the tick ─────────────────────────────────────────────────────────────────
 
+/**
+ * People, as the animals see them (set by the people sim before each fauna step).
+ * `stalking` marks someone creeping up on prey: only noticed close up.
+ */
+export interface HumanPresence { n: number; x: Float32Array; y: Float32Array; stalking: Uint8Array }
+let humans: HumanPresence | null = null;
+export function setHumans(h: HumanPresence | null) { humans = h; }
+
+/** Species that run from people: plant eaters and the small hunters. Big predators don't. */
+const fearsPeople = (sp: Species) => sp.prey.length === 0 || sp.mass < 25;
+
 export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number) {
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
   const season = seasonTemp(phase);
+  seasonNow = season;
+  worldNow = world;
   const dp = (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
   const night = dp < 0.22 || dp > 0.8;
   rebuildHash(f);
   if (tick % 10 === 0) updateHerds(f);
   stepCarcasses(f);
-  if (tick % (TICKS_PER_DAY * DAYS_PER_YEAR / 4) === TICKS_PER_DAY * 2) recolonise(f, world);
+  if (f.migrantsOn && tick % (TICKS_PER_DAY * DAYS_PER_YEAR / 4) === TICKS_PER_DAY * 2) recolonise(f, world);
   const n = f.n;
   for (let i = 0; i < n; i++) {
     if (!f.alive[i]) continue;
@@ -407,7 +446,8 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
     if (!hibernating) {
       // grazers and browsers get much of their water from fresh plants
       const forage = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) > 0 && ti >= 0 ? eco.soil[ti] * 0.75 : 0;
-      f.thirst[i] += sp.thirst * THIRST_SCALE * DAY * (1 - forage);
+      const meatWater = sp.diet === 'carnivore' ? 0.5 : 1; // meat is ~70% water
+      f.thirst[i] += sp.thirst * THIRST_SCALE * DAY * (1 - forage) * meatWater;
     }
     f.age[i] += DAY;
     if (f.anim[i] === Anim.Run) f.stamina[i] = Math.max(0, f.stamina[i] - DT / sp.stamina);
@@ -473,6 +513,24 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       return;
     }
   }
+  // 1b. people
+  if (humans && fearsPeople(sp)) {
+    const sleepy = (sp.activity === 'day' && night) || (sp.activity === 'night' && !night);
+    const r = sp.sight * 0.7 * (sleepy ? 0.55 : 1) * (st === State.Graze ? 0.75 : 1);
+    let bd = r * r, k = -1;
+    for (let h = 0; h < humans.n; h++) {
+      const d2 = (humans.x[h] - f.x[i]) ** 2 + (humans.y[h] - f.y[i]) ** 2;
+      const lim = humans.stalking[h] ? (r * 0.3) ** 2 : bd;
+      if (d2 < lim && d2 < bd) { bd = d2; k = h; }
+    }
+    if (k >= 0) {
+      f.target[i] = -1;
+      f.fearX[i] = humans.x[k]; f.fearY[i] = humans.y[k];
+      setState(f, i, State.Flee);
+      f.stateT[i] = 0;
+      return;
+    }
+  }
 
   // 2. hibernation and sleep
   if (sp.hibernates && season < -0.08 && f.energy[i] > 0.2) { setState(f, i, State.Sleep); return; }
@@ -497,9 +555,12 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       return;
     }
   }
-  if (hunter && f.energy[i] < 0.7) {
+  // hunt whatever chance passes while not full; trek after prey only when really hungry
+  if (hunter && f.energy[i] < 0.85) {
     const prey = findPrey(f, i, sp);
     if (prey >= 0) { f.target[i] = prey; setState(f, i, State.Hunt); f.hunts[s * 4]++; return; }
+  }
+  if (hunter && f.energy[i] < 0.6) {
     // nothing in sight: follow tracks/scent toward the nearest prey within range, or roam far
     if (!sp.waterside && !(st === State.Wander && f.stateT[i] < 10)) {
       let bx = -1, by = -1, bd = Infinity;
@@ -526,7 +587,20 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
 
   // 5. mating: in season, adults look for a partner; solitary species travel to find one
   const ready = (j: number) => f.age[j] > sp.maturity && f.energy[j] > 0.4 && (f.sex[j] === 1 || f.pregnant[j] === 0);
-  if (ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
+  // predators hold territories: no breeding while the range is already full of their kind
+  let crowded = false;
+  if (f.preyMask[s] !== 0 && ready(i)) {
+    // solitary hunters share their range with one mate; packs and prides exclude other packs
+    const range = 10 + Math.sqrt(sp.mass) * 3;
+    let rivals = 0;
+    near(f, f.x[i], f.y[i], range, (j) => {
+      if (j === i || f.species[j] !== s || f.age[j] <= sp.maturity) return;
+      if (sp.group > 1 ? f.herd[j] !== f.herd[i] : true) rivals++;
+      return rivals > 1;
+    });
+    crowded = rivals > 1;
+  }
+  if (!crowded && ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
     let mate = -1, md = Infinity;
     const fits = (j: number, d2: number) => { if (f.species[j] === s && f.sex[j] !== f.sex[i] && ready(j) && d2 < md) { md = d2; mate = j; } };
     if (sp.group > 1) near(f, f.x[i], f.y[i], 8, fits);
@@ -589,7 +663,11 @@ function findPrey(f: Fauna, i: number, sp: Species): number {
     if (!(mask & (1 << ps))) return;
     const pm = SPECIES[ps].mass * (f.age[j] < SPECIES[ps].maturity ? 0.3 : 1);
     if (pm > maxMass) return;
-    const score = Math.min(pm, sp.mass * 2) / (1 + Math.sqrt(d2));
+    // pick out the weak: a hunter's eye goes to the slow, the young, the old
+    let score = Math.min(pm, sp.mass * 2) / (1 + Math.sqrt(d2)) / Math.pow(condition(f, j), 3);
+    // prey switching: hunters key on what's common; a species fallen well below its usual
+    // numbers is mostly ignored, so it can recover
+    score *= Math.min(1, f.count[ps] / Math.max(4, f.refPop[ps] * 0.5)) ** 2;
     if (score > bestScore) { bestScore = score; best = j; }
   });
   return best;
@@ -618,7 +696,7 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
   switch (f.state[i]) {
     case State.Wander:
     case State.Seek: {
-      const tracking = f.preyMask[f.species[i]] !== 0 && f.energy[i] < 0.7;
+      const tracking = f.preyMask[f.species[i]] !== 0 && f.energy[i] < 0.6;
       if (move(f, world, i, sp, f.tx[i], f.ty[i], sp.walk * (tracking ? 1.6 : 1)) < 0.3) {
         setState(f, i, f.state[i] === State.Seek ? State.Graze : State.Rest);
       }
@@ -674,11 +752,11 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
       break;
     case State.Flee: {
       const j = f.target[i];
-      let ax = f.x[i] - (j >= 0 && f.alive[j] ? f.x[j] : f.x[i] - f.facing[i]);
-      let ay = f.y[i] - (j >= 0 && f.alive[j] ? f.y[j] : f.y[i]);
+      let ax = f.x[i] - (j >= 0 && f.alive[j] ? f.x[j] : j < 0 && f.fearX[i] ? f.fearX[i] : f.x[i] - f.facing[i]);
+      let ay = f.y[i] - (j >= 0 && f.alive[j] ? f.y[j] : j < 0 && f.fearX[i] ? f.fearY[i] : f.y[i]);
       const d = Math.hypot(ax, ay) || 1;
       ax /= d; ay /= d;
-      move(f, world, i, sp, f.x[i] + ax * 3, f.y[i] + ay * 3, f.stamina[i] > 0.05 ? sp.run : sp.walk * 1.5);
+      move(f, world, i, sp, f.x[i] + ax * 3, f.y[i] + ay * 3, (f.stamina[i] > 0.05 ? sp.run : sp.walk * 1.5) * condition(f, i));
       if (f.stateT[i] > 5) setState(f, i, State.Rest);
       break;
     }
@@ -720,7 +798,10 @@ function attack(f: Fauna, i: number, j: number) {
   if (f.herd[i] >= 0) near(f, f.x[i], f.y[i], 3, (k) => { if (k !== i && f.herd[k] === f.herd[i]) pack++; });
   const young = f.age[j] < pj.maturity;
   f.hunts[f.species[i] * 4 + 1]++;
-  const chance = Math.min(0.95, (sp.kill ?? 0.3) * (1 - pj.defense * (young ? 0.3 : 1)) + Math.min(0.3, pack * 0.1) + (f.state[j] === State.Sleep ? 0.25 : 0));
+  const weak = 1 - condition(f, j); // 0..0.5
+  // refuge: on its own best ground (goats on cliffs, deer in thickets) prey escapes more often
+  const refuge = habitat(pj, worldNow!, tileOf(worldNow!, f.x[j], f.y[j])) >= 0.9 ? 0.3 : 0;
+  const chance = Math.min(0.95, (sp.kill ?? 0.3) * (1 - pj.defense * (young ? 0.3 : 1)) + Math.min(0.3, pack * 0.1) + (f.state[j] === State.Sleep ? 0.25 : 0) + weak) * (1 - refuge);
   if (rng() < chance) {
     const c = kill(f, j, Cause.Eaten);
     f.hunts[f.species[i] * 4 + 2]++;

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "shot": "node scripts/screenshot.mjs",
     "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts",
-    "ecosim": "node --import ./scripts/ts-hook.mjs scripts/ecosim.ts"
+    "ecosim": "node --import ./scripts/ts-hook.mjs scripts/ecosim.ts",
+    "bandsim": "node --import ./scripts/ts-hook.mjs scripts/bandsim.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",

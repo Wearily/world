@@ -93,6 +93,18 @@ describe('worldgen', () => {
       expect(present).toBeGreaterThanOrEqual(13);
     });
 
+    it('has caves and rock overhangs, on walkable land beside rock', () => {
+      const w = world(seed);
+      let caves = 0, overhangs = 0;
+      for (let i = 0; i < w.shelter.length; i++) {
+        if (!w.shelter[i]) continue;
+        if (w.shelter[i] === 2) caves++; else overhangs++;
+        if (isWater(w.biome[i]) || w.biome[i] === Biome.Mountain || w.biome[i] === Biome.Snow) throw new Error(`shelter on ${w.biome[i]} at ${i}`);
+      }
+      expect(caves).toBeGreaterThan(5);
+      expect(overhangs).toBeGreaterThan(5);
+    });
+
     it('only ocean-side lowland is beach (no beaches around inland lakes)', () => {
       const w = world(seed);
       for (let i = 0; i < w.biome.length; i++) {

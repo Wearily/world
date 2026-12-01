@@ -15,7 +15,7 @@ import type { TerrainRenderer } from './terrain';
 interface Order { id: string; count: number; stage?: ConstructionStage | ConstructionStage[]; min?: number; max?: number }
 
 // Rings are in tiles from the centre of the settlement.
-const LAYOUTS: Record<Era, Order[]> = {
+const LAYOUTS: Partial<Record<Era, Order[]>> = {
   1: [
     { id: 'campfire', count: 1, max: 1 },
     { id: 'totem', count: 1, max: 3 },
@@ -24,7 +24,7 @@ const LAYOUTS: Record<Era, Order[]> = {
     { id: 'drying_rack', count: 2, min: 3, max: 8 },
     { id: 'knapping_spot', count: 1, min: 3, max: 8 },
   ],
-  2: [
+  3: [
     { id: 'longhouse', count: 1, max: 2 },
     { id: 'campfire', count: 1, min: 2, max: 4 },
     { id: 'well', count: 2, min: 2, max: 6 },
@@ -37,7 +37,7 @@ const LAYOUTS: Record<Era, Order[]> = {
     { id: 'farm_plot', count: 5, stage: [3, 3, 2, 1, 0], min: 8, max: 15 },
     { id: 'watchtower', count: 2, min: 9, max: 14 },
   ],
-  3: [
+  4: [
     { id: 'town_hall', count: 1, max: 2 },
     { id: 'market_stall', count: 3, min: 3, max: 6 },
     { id: 'well', count: 1, min: 3, max: 6 },
@@ -87,7 +87,7 @@ export class SettlementDemo {
     }
     cands.sort((a, b) => a.d - b.d);
 
-    for (const o of LAYOUTS[era]) {
+    for (const o of LAYOUTS[era] ?? []) {
       const type = BUILDING_BY_ID[o.id];
       const { w: fw, h: fh } = type.footprint;
       for (let n = 0; n < o.count; n++) {

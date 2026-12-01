@@ -52,6 +52,8 @@ export interface WorldData {
   coast: Uint8Array;
   /** direction the prevailing wind blows toward, radians (0 = east, π/2 = south) */
   windAngle: number;
+  /** natural shelter on this tile: 0 none, 1 rock overhang, 2 cave (mouth faces this tile) */
+  shelter: Uint8Array;
   stats: {
     landFraction: number;
     riverTiles: number;
@@ -448,8 +450,37 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
     }
   }
 
+  // ── Natural shelters: caves and rock overhangs at the foot of rock ──────────
+  // A walkable tile next to bare rock (mountain, cliffs) or a sharp rise can hold a shelter.
+  // Candidates are taken in hash order with a minimum spacing, so they're scattered.
+  const shelter = new Uint8Array(N);
+  const rocky = (b: number) => b === Biome.Mountain || b === Biome.Cliffs;
+  const cands: number[] = [];
+  for (let y = 2; y < height - 2; y++) {
+    for (let x = 2; x < width - 2; x++) {
+      const i = y * width + x, b = biome[i];
+      if (elevation[i] < SEA_LEVEL || b === Biome.Lake || b === Biome.Snow || rocky(b) || river[i]) continue;
+      let rock = 0, rise = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const j = i + dy * width + dx;
+        if (rocky(biome[j])) rock++;
+        rise = Math.max(rise, hOf(j) - hOf(i));
+      }
+      if ((rock >= 2 || rise > 0.06) && hash2(x, y, seedHash ^ 0x5e1) < 0.35) cands.push(i);
+    }
+  }
+  cands.sort((a, b) => hash2(a, 7, seedHash) - hash2(b, 7, seedHash));
+  const taken: number[] = [];
+  const SPACING = 9;
+  for (const i of cands) {
+    const x = i % width, y = (i / width) | 0;
+    if (taken.some((t) => Math.abs((t % width) - x) < SPACING && Math.abs(((t / width) | 0) - y) < SPACING)) continue;
+    shelter[i] = hash2(x, y, seedHash ^ 0xca7e) < 0.4 ? 2 : 1;
+    taken.push(i);
+  }
+
   return {
-    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle,
+    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter,
     stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },
   };
 }
