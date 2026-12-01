@@ -154,7 +154,7 @@ export function createFauna(world: WorldData): Fauna {
     waterDist: new Uint16Array(0), waterNext: new Int32Array(0),
     gw, gh, cellStart: new Int32Array(gw * gh + 1), cellItems: new Int32Array(MAX_ANIMALS),
     herdX: new Float32Array(MAX_ANIMALS), herdY: new Float32Array(MAX_ANIMALS), herdN: new Uint16Array(MAX_ANIMALS), nextHerd: 0,
-    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(1),
+    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(3),
     cx: new Float32Array(MAX_CARCASSES), cy: new Float32Array(MAX_CARCASSES), meat: new Float32Array(MAX_CARCASSES),
     cAge: new Float32Array(MAX_CARCASSES), cMass: new Float32Array(MAX_CARCASSES), cN: 0, cFree: [],
   };
@@ -301,6 +301,7 @@ export function kill(f: Fauna, i: number, cause: number): number {
 function addCarcass(f: Fauna, x: number, y: number, meat: number): number {
   const c = f.cFree.length ? f.cFree.pop()! : f.cN < MAX_CARCASSES ? f.cN++ : -1;
   if (c < 0) return -1;
+  f.rotted[1] += meat;
   f.cx[c] = x; f.cy[c] = y; f.meat[c] = meat; f.cMass[c] = meat; f.cAge[c] = 0;
   return c;
 }
@@ -331,9 +332,10 @@ export function nearestCarcass(f: Fauna, x: number, y: number, r: number): numbe
 function eatCarcass(f: Fauna, i: number, c: number): boolean {
   if (c < 0 || f.meat[c] <= 0) return false;
   const sp = SPECIES[f.species[i]];
-  const meal = sp.mass * 0.2; // kg that fills it from empty (hunters gorge)
+  const meal = sp.mass * 0.15; // kg that fills it from empty (hunters gorge)
   const bite = Math.min(f.meat[c], meal / 30); // ~3 s to eat a full meal
   f.meat[c] -= bite;
+  f.rotted[2] += bite;
   f.energy[i] = Math.min(1, f.energy[i] + bite / meal);
   f.ateMeat[f.species[i]] += bite / meal;
   // parents provision their young (same family) wherever they wait nearby
@@ -582,7 +584,8 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   const carrion = hunter || sp.scavenges;
   // a known carcass is worth going back to before getting really hungry
   if (carrion && f.energy[i] < (hunter ? 0.85 : 0.7)) {
-    const c = nearestCarcass(f, f.x[i], f.y[i], hunter ? 25 : 12);
+    // hungry hunters follow the smell of carrion (and circling birds) from far off
+    const c = nearestCarcass(f, f.x[i], f.y[i], hunter ? (f.energy[i] < 0.5 ? 60 : 25) : 12);
     if (c >= 0) {
       f.target[i] = c;
       f.tx[i] = f.cx[c]; f.ty[i] = f.cy[c];

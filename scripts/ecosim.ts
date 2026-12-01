@@ -40,7 +40,8 @@ for (let tick = 1; tick <= ticks; tick++) {
 }
 const ms = performance.now() - t0;
 console.log(`${ticks} ticks in ${ms.toFixed(0)} ms = ${(ms / ticks).toFixed(3)} ms/tick`);
-console.log(`\nmigrants: ${fauna.migrants}`);
+console.log(`\ncarcass kg created ${fauna.rotted[1].toFixed(0)} eaten ${fauna.rotted[2].toFixed(0)} rotted ${fauna.rotted[0].toFixed(0)}`);
+console.log(`migrants: ${fauna.migrants}`);
 console.log('births / deaths (starved, thirst, age, eaten):');
 for (const s of fauna.cast) {
   const d = [0, 1, 2, 3].map((c) => fauna.deaths[s * 4 + c]);
