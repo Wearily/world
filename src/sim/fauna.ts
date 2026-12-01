@@ -305,14 +305,14 @@ function addCarcass(f: Fauna, x: number, y: number, meat: number): number {
   return c;
 }
 
-/** Rot: carcasses lose 10% a day and are gone after 6 days. */
+/** Rot: carcasses lose 10% a day and are gone after 10 days. */
 function stepCarcasses(f: Fauna) {
   for (let c = 0; c < f.cN; c++) {
     if (f.meat[c] <= 0) continue;
     f.cAge[c] += DAY;
     f.rotted[0] += f.meat[c] * 0.1 * DAY;
     f.meat[c] -= f.meat[c] * 0.1 * DAY;
-    if (f.cAge[c] > 6 || f.meat[c] < 0.3) { f.meat[c] = 0; f.cFree.push(c); }
+    if (f.cAge[c] > 10 || f.meat[c] < 0.3) { f.rotted[0] += f.meat[c]; f.meat[c] = 0; f.cFree.push(c); }
   }
 }
 
