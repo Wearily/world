@@ -84,6 +84,8 @@ export interface Fauna {
   hunts: Int32Array;
   /** animals that arrived by recolonise() */
   migrants: number;
+  /** balancing counters per species: energy eaten from carcasses, energy burned, meat rotted (kg) */
+  ateMeat: Float64Array; burned: Float64Array; rotted: Float64Array;
   /** recolonise() on/off (balance runs switch it off to see the real dynamics) */
   migrantsOn: boolean;
   // carcasses: meat (kg) left where an animal died; rots over a few days
@@ -152,7 +154,7 @@ export function createFauna(world: WorldData): Fauna {
     waterDist: new Uint16Array(0), waterNext: new Int32Array(0),
     gw, gh, cellStart: new Int32Array(gw * gh + 1), cellItems: new Int32Array(MAX_ANIMALS),
     herdX: new Float32Array(MAX_ANIMALS), herdY: new Float32Array(MAX_ANIMALS), herdN: new Uint16Array(MAX_ANIMALS), nextHerd: 0,
-    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true,
+    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(3),
     cx: new Float32Array(MAX_CARCASSES), cy: new Float32Array(MAX_CARCASSES), meat: new Float32Array(MAX_CARCASSES),
     cAge: new Float32Array(MAX_CARCASSES), cMass: new Float32Array(MAX_CARCASSES), cN: 0, cFree: [],
   };
@@ -299,17 +301,19 @@ export function kill(f: Fauna, i: number, cause: number): number {
 function addCarcass(f: Fauna, x: number, y: number, meat: number): number {
   const c = f.cFree.length ? f.cFree.pop()! : f.cN < MAX_CARCASSES ? f.cN++ : -1;
   if (c < 0) return -1;
+  f.rotted[1] += meat;
   f.cx[c] = x; f.cy[c] = y; f.meat[c] = meat; f.cMass[c] = meat; f.cAge[c] = 0;
   return c;
 }
 
-/** Rot: carcasses lose 20% a day and are gone after 6 days. */
+/** Rot: carcasses lose 10% a day and are gone after 10 days. */
 function stepCarcasses(f: Fauna) {
   for (let c = 0; c < f.cN; c++) {
     if (f.meat[c] <= 0) continue;
     f.cAge[c] += DAY;
-    f.meat[c] -= f.meat[c] * 0.2 * DAY;
-    if (f.cAge[c] > 6 || f.meat[c] < 0.3) { f.meat[c] = 0; f.cFree.push(c); }
+    f.rotted[0] += f.meat[c] * 0.1 * DAY;
+    f.meat[c] -= f.meat[c] * 0.1 * DAY;
+    if (f.cAge[c] > 10 || f.meat[c] < 0.3) { f.rotted[0] += f.meat[c]; f.meat[c] = 0; f.cFree.push(c); }
   }
 }
 
@@ -328,10 +332,20 @@ export function nearestCarcass(f: Fauna, x: number, y: number, r: number): numbe
 function eatCarcass(f: Fauna, i: number, c: number): boolean {
   if (c < 0 || f.meat[c] <= 0) return false;
   const sp = SPECIES[f.species[i]];
-  const meal = sp.mass * 0.2; // kg that fills it from empty (hunters gorge)
+  const meal = sp.mass * 0.15; // kg that fills it from empty (hunters gorge)
   const bite = Math.min(f.meat[c], meal / 30); // ~3 s to eat a full meal
   f.meat[c] -= bite;
+  f.rotted[2] += bite;
   f.energy[i] = Math.min(1, f.energy[i] + bite / meal);
+  f.ateMeat[f.species[i]] += bite / meal;
+  // parents provision their young (same family) wherever they wait nearby
+  if (sp.prey.length && f.herd[i] >= 0 && f.age[i] > sp.maturity) {
+    near(f, f.x[i], f.y[i], 20, (k) => {
+      if (k !== i && f.herd[k] === f.herd[i] && f.age[k] < sp.maturity && f.energy[k] < 0.9) {
+        f.energy[k] = Math.min(1, f.energy[k] + (bite / meal) * 0.6);
+      }
+    });
+  }
   return f.energy[i] < 0.99 && f.meat[c] > 0;
 }
 
@@ -452,6 +466,7 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
     if (t < 0.22 && !hibernating) burn *= 1 + (0.22 - t) * 2.5 * (1 - sp.hardy);
     if (f.age[i] < sp.maturity) burn *= 0.8; // young need less
     f.energy[i] -= burn;
+    f.burned[s] += burn;
     if (!hibernating) {
       // grazers and browsers get much of their water from fresh plants
       const forage = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) > 0 && ti >= 0 ? eco.soil[ti] * 0.75 : 0;
@@ -567,8 +582,10 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   // 4. food: hunt
   const hunter = f.preyMask[s] !== 0;
   const carrion = hunter || sp.scavenges;
-  if (carrion && f.energy[i] < 0.7) {
-    const c = nearestCarcass(f, f.x[i], f.y[i], hunter ? 25 : 12);
+  // a known carcass is worth going back to before getting really hungry
+  if (carrion && f.energy[i] < (hunter ? 0.85 : 0.7)) {
+    // hungry hunters follow the smell of carrion (and circling birds) from far off
+    const c = nearestCarcass(f, f.x[i], f.y[i], hunter ? (f.energy[i] < 0.5 ? 60 : 25) : 12);
     if (c >= 0) {
       f.target[i] = c;
       f.tx[i] = f.cx[c]; f.ty[i] = f.cy[c];
@@ -599,7 +616,7 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   }
   // 4b. food: plants
   const eatsPlants = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) + (sp.eats.berries ?? 0) > 0;
-  if (eatsPlants && f.energy[i] < (sp.diet === 'carnivore' ? 0.45 : 0.85)) {
+  if (eatsPlants && f.energy[i] < (sp.diet === 'carnivore' ? (sp.eats.grass ? 0.7 : 0.45) : 0.85)) {
     if (st === State.Graze && plantFood(f, eco, sp, ti) > 0.08) return;
     if (plantFood(f, eco, sp, ti) > 0.15) { setState(f, i, State.Graze); return; }
     if (st === State.Seek && f.stateT[i] < 6) return;
@@ -620,17 +637,54 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       return rivals > 1;
     });
     crowded = rivals > 1;
+    // in a pack or pride only the leading pair breeds: a full pack stops growing
+    if (!crowded && sp.group > 1 && f.herd[i] >= 0 && f.herdN[f.herd[i]] > sp.group * 1.3) crowded = true;
+  }
+  if (f.preyMask[s] === 0) {
+    // grown young of solitary grazers leave the family (otherwise warrens snowball in one spot)
+    if (sp.group === 1 && f.herd[i] >= 0 && f.age[i] > sp.maturity && f.age[i] < sp.maturity * 2) {
+      f.herd[i] = -1;
+      if (pickSpot(f, world, eco, i, sp, true)) { setState(f, i, State.Seek); return; }
+    }
+    // crowding: too many of their own kind close by (competition, stress, disease) and they don't breed
+    if (ready(i) && inSeason(phase, sp.breed)) {
+      const limit = sp.group + sp.density * 1.2;
+      let n = 0;
+      near(f, f.x[i], f.y[i], 8, (j) => { if (j !== i && f.species[j] === s) n++; return n > limit; });
+      crowded = n > limit;
+    }
+  }
+  // dispersal: a young adult hunter born into a full range leaves to find its own
+  // (a young wolf leaves the pack and may found a new one elsewhere)
+  if (crowded && f.age[i] < sp.maturity * 2 && !(st === State.Wander && f.stateT[i] < 25)) {
+    for (let k = 0; k < 6; k++) {
+      const a = rng() * Math.PI * 2, r = 30 + rng() * 30;
+      const x = f.x[i] + Math.cos(a) * r, y = f.y[i] + Math.sin(a) * r;
+      if (!walkable(sp, world, x, y) || habitat(sp, world, tileOf(world, x, y)) < 0.3) continue;
+      if (sp.group > 1 ? f.nextHerd < MAX_ANIMALS : f.herd[i] >= 0) f.herd[i] = sp.group > 1 ? f.nextHerd++ : -1;
+      f.tx[i] = x; f.ty[i] = y;
+      setState(f, i, State.Wander);
+      return;
+    }
   }
   if (!crowded && ready(i) && inSeason(phase, sp.breed) && f.count[s] < f.capPop[s]) {
     let mate = -1, md = Infinity;
     const fits = (j: number, d2: number) => { if (f.species[j] === s && f.sex[j] !== f.sex[i] && ready(j) && d2 < md) { md = d2; mate = j; } };
-    if (sp.group > 1) near(f, f.x[i], f.y[i], 8, fits);
+    const lone = sp.group > 1 && (f.herd[i] < 0 || f.herdN[f.herd[i]] < 2);
+    if (sp.group > 1 && !lone) near(f, f.x[i], f.y[i], 8, fits);
     else {
-      // solitary and thinly spread: find the nearest ready partner anywhere (there are few)
+      // solitary (or a lone disperser of a pack species) and thinly spread: find the nearest
+      // ready partner anywhere (there are few)
       for (let j = 0; j < f.n; j++) if (f.alive[j] && j !== i) fits(j, (f.x[j] - f.x[i]) ** 2 + (f.y[j] - f.y[i]) ** 2);
     }
     if (mate >= 0 && md < 9) {
       const female = f.sex[i] === 0 ? i : mate;
+      // a lone wolf that finds a mate founds a pack with it
+      if (sp.group > 1 && f.herd[i] !== f.herd[mate]) {
+        if (lone) f.herd[i] = f.herd[mate] >= 0 ? f.herd[mate] : f.herd[i];
+        else if (f.herd[mate] < 0 || f.herdN[f.herd[mate]] < 2) f.herd[mate] = f.herd[i];
+        if (f.herd[i] < 0 && f.nextHerd < MAX_ANIMALS) f.herd[i] = f.herd[mate] = f.nextHerd++;
+      }
       if (f.pregnant[female] === 0 && rng() < 0.3) f.pregnant[female] = sp.gestation * (0.9 + rng() * 0.2);
     } else if (mate >= 0 && !(st === State.Wander && f.stateT[i] < 6)) {
       f.tx[i] = (f.x[i] + f.x[mate]) / 2; f.ty[i] = (f.y[i] + f.y[mate]) / 2; // meet halfway
@@ -829,7 +883,7 @@ function attack(f: Fauna, i: number, j: number) {
     // the hunter feeds on the carcass; its pack joins
     f.target[i] = c;
     setState(f, i, State.Eat);
-    if (f.herd[i] >= 0) near(f, f.x[i], f.y[i], 8, (k) => {
+    if (f.herd[i] >= 0) near(f, f.x[i], f.y[i], 20, (k) => {
       if (k !== i && f.herd[k] === f.herd[i] && f.energy[k] < 0.9) { f.target[k] = c; setState(f, k, State.Eat); }
     });
   } else {

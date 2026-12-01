@@ -17,6 +17,8 @@ const wx = createWeather(world), eco = createEcology(world), fauna = createFauna
 const soc = createSociety(world, eco, fauna);
 settleIn(soc, world);
 let shown = 0;
+const share: Record<string, number> = {};
+let lastIn = 0, lastField = 0, lastEat = 0;
 const t0 = performance.now();
 const ticks = years * 4 * DAYS_PER_SEASON * TICKS_PER_DAY;
 for (let tick = 1; tick <= ticks; tick++) {
@@ -24,6 +26,7 @@ for (let tick = 1; tick <= ticks; tick++) {
   stepEcology(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);
   stepSociety(soc, world, eco, fauna, tick);
+  for (let i = 0; i < soc.n; i++) if (soc.alive[i] && soc.age[i] > 15 * 40) share[TASK_NAMES[soc.task[i]]] = (share[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
   for (; shown < soc.events.length; shown++) console.log(`  day ${String(soc.events[shown].day).padStart(3)}: ${soc.events[shown].text}`);
   if (soc.events.length >= 60) shown = Math.min(shown, soc.events.length);
   if (tick % (TICKS_PER_DAY * DAYS_PER_SEASON / 2) === 0) {
@@ -32,7 +35,14 @@ for (let tick = 1; tick <= ticks; tick++) {
     for (let i = 0; i < soc.n; i++) if (soc.alive[i]) tasks[TASK_NAMES[soc.task[i]]] = (tasks[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
     let e = 0, n = 0; for (let i = 0; i < soc.n; i++) if (soc.alive[i]) { e += soc.energy[i]; n++; }
     const known = KNOWLEDGE.filter((_, k) => [...Array(soc.n).keys()].some((i) => soc.alive[i] && soc.knows[i] & (1 << k))).map((d) => d.key);
-    console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, wood ${c.wood.toFixed(1)}, fire ${c.fire.toFixed(2)}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
+    console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive, forage ${soc.forage.toFixed(2)}, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, wood ${c.wood.toFixed(1)}, fire ${c.fire.toFixed(2)}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
+    if (process.argv.includes('--why')) {
+      const tot = Object.values(share).reduce((a, b) => a + b, 0) || 1;
+      console.log(`    adult time: ${Object.entries(share).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(100 * v / tot).toFixed(0)}%`).join(', ')}`);
+      console.log(`    food in ${(soc.foodIn - lastIn).toFixed(1)}, eaten in field ${(soc.foodField - lastField).toFixed(1)}, eaten from store ${(soc.foodEaten - lastEat).toFixed(1)}`);
+      lastIn = soc.foodIn; lastField = soc.foodField; lastEat = soc.foodEaten;
+      for (const k in share) delete share[k];
+    }
   }
 }
 console.log(`births ${soc.births}, deaths ${soc.deaths.join('/')} (starved/thirst/cold/age/predator), camps ${soc.camps.length}, ${((performance.now() - t0) / ticks).toFixed(3)} ms/tick`);

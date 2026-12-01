@@ -40,11 +40,13 @@ for (let tick = 1; tick <= ticks; tick++) {
 }
 const ms = performance.now() - t0;
 console.log(`${ticks} ticks in ${ms.toFixed(0)} ms = ${(ms / ticks).toFixed(3)} ms/tick`);
-console.log(`\nmigrants: ${fauna.migrants}`);
+console.log(`\ncarcass kg created ${fauna.rotted[1].toFixed(0)} eaten ${fauna.rotted[2].toFixed(0)} rotted ${fauna.rotted[0].toFixed(0)}`);
+console.log(`migrants: ${fauna.migrants}`);
 console.log('births / deaths (starved, thirst, age, eaten):');
 for (const s of fauna.cast) {
   const d = [0, 1, 2, 3].map((c) => fauna.deaths[s * 4 + c]);
   const h = [0, 1, 2, 3].map((c) => fauna.hunts[s * 4 + c]);
-  console.log(`  ${SPECIES[s].key.padEnd(12)} born ${String(fauna.births[s]).padStart(5)}  died ${d.map((v) => String(v).padStart(5)).join(' ')}` + (h[0] ? `   hunts ${h[0]} attacks ${h[1]} kills ${h[2]} gave up ${h[3]}` : ''));
+  const eat = fauna.ateMeat[s] > 0 ? `  meat-energy ${fauna.ateMeat[s].toFixed(0)} / burned ${fauna.burned[s].toFixed(0)}` : '';
+  console.log(`  ${SPECIES[s].key.padEnd(12)}${eat} born ${String(fauna.births[s]).padStart(5)}  died ${d.map((v) => String(v).padStart(5)).join(' ')}` + (h[0] ? `   hunts ${h[0]} attacks ${h[1]} kills ${h[2]} gave up ${h[3]}` : ''));
 }
 void Cause;
