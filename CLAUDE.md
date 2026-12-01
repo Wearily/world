@@ -6,7 +6,7 @@ Owner: Adrian. Solo project, built with Claude Code.
 
 ## Current phase
 
-**Phase 2 (world & ecology) is largely done; Phase 3 has started with the stone-age band** (`docs/SETTLEMENTS.md`, milestone 1): one founding band of ~14 people, no structures but hearth/windbreak/beds, fire carried as embers (fire-making not yet known), gathering, hunting, fishing, scavenging, camp moves. Read `docs/SETTLEMENTS.md` and `docs/ROADMAP.md` before starting.
+**Phase 2 (world & ecology) is largely done; Phase 3 has started with the stone-age band** (`docs/SETTLEMENTS.md`, milestone 1): one founding band of ~14 people, no structures but hearth/windbreak/beds and shelters (bough lean-tos from the start; hide tents once discovered, from hides brought home by hunters; tents are rolled up and carried on moves), fire carried as embers (fire-making not yet known), gathering, hunting, fishing, scavenging, camp moves. Read `docs/SETTLEMENTS.md` and `docs/ROADMAP.md` before starting.
 
 ## Commands
 

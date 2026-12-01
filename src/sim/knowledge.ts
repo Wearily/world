@@ -25,6 +25,8 @@ export const KNOWLEDGE: Discovery[] = [
   { key: 'swimming', name: 'Swimming', how: 'striking out across deep water instead of wading', start: false },
   { key: 'climbing', name: 'Climbing with ropes', how: 'twisting fibre into rope and using it on rock faces', start: false },
   { key: 'snowshoes', name: 'Snowshoes', how: 'lacing branches and hide into frames that ride on deep snow', start: false },
+  { key: 'leanTo', name: 'Lean-tos', how: 'leaning poles against a ridge pole and thatching them with boughs', start: true },
+  { key: 'hideTent', name: 'Hide tents', how: 'stretching scraped hides over a cone of poles', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
