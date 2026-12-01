@@ -114,9 +114,42 @@ How the fields behave:
 - A visible **intent and memory log** per person ("Hungry → berries at (40,12) → saw wolf → fled").
 - The building catalog becomes real: costs, build days, housing caps, storage.
 
+### Humans and animals (starts in Phase 3, domestication matures in Phase 4)
+
+Animals already have fear, herds, hunger and breeding (`fauna.ts`), so people plug into the same model rather than a separate "livestock" system.
+
+**Wild interactions (Phase 3)**
+- **Humans in the food web:** humans are a predator in each species' `predatorMask`. Prey flee people; bears, wolves, big cats and crocodiles may attack people (fear vs hunger vs group size). Hunting uses the same stalk/attack/carcass code, so hunters bring back meat and hides.
+- **Pests and raiders:** foxes take food from drying racks, boar root up farm plots, deer browse crops, and wolves go for livestock once there is any.
+- **Habituation (per animal):** a `wariness` value (0..1) drops with repeated non-hostile contact near people (food left out, no hunting) and jumps when hunted. Low wariness shrinks flight distance. Camp followers emerge: wolves scavenging middens, goats and boar near fields.
+
+**Domestication (Phase 4, a knowledge chain)**
+- **Who can be domesticated:** new species fields `tameability` (0..1), `domesticForm` and `products` (meat, milk, hide, wool, labour, guarding, riding). Candidates on today's list:
+
+| Wild | Domestic form | What it gives |
+|---|---|---|
+| Wolf | Dog | guarding, hunting help, herding help |
+| Boar | Pig | meat; eats scraps |
+| Mountain goat | Goat | milk, meat, hide |
+| Bison | Cattle | meat, milk, hide, ploughing |
+| Wild horse | Horse | riding, hauling, faster travel and messages |
+| Reindeer | Herded reindeer | milk, meat, hides, sledges (stays semi-wild) |
+| Rabbit, capybara | Hutch animals | meat |
+
+  Big cats, bears, crocodiles, lynx and foxes stay wild (`tameability` ≈ 0) and raid herds instead.
+- **Steps**, each a discovery earned by doing (knowledge system), and lost if every holder dies untaught:
+  1. *Taming:* raise orphaned young after a hunt, or feed a habituated animal. A tamed animal follows its owner and keeps the species' behaviour.
+  2. *Penning:* a **pen / corral** building holds animals. Keepers bring fodder or lead them out to graze, where they eat the real grass fields (overgrazing is possible).
+  3. *Husbandry:* controlled breeding in pens. Each generation's offspring drift toward tameness (an inherited `tameness` trait), and a lineage becomes the domestic form after enough generations (new sprite variant).
+  4. *Uses:* milking, shearing, ploughing (farm plots yield more), riding and pack animals (travel speed, trade range), guard dogs (wolf attacks fail more often).
+- **New buildings:** pen/corral (Village), stable, kennel, byre (Town); later a herder's hut. **New role:** herder.
+- **Living with it:** escaped or abandoned animals go feral and rejoin the wild sim; wild predators hunt livestock, which pressures people to cull wolves (a visible ecological effect); herds need water and pasture, which shapes where villages grow; animals feature in people's memories and values (a herder grieves a lost dog, a hunter gains status from a bear).
+- **Tests:** livestock counts and fodder conserved, tameness bounded, no domestic animal on unwalkable ground, determinism with herds.
+
 ## Phase 4: society
 - Relationship graph (opinion values) and a values vector per person → factions (clustering) → leaders (an influence score).
 - Knowledge system: discoveries earned by doing things; knowledge held by individuals, taught, lost on death, documented (oral → symbols → writing).
+- Domestication: taming → penning → husbandry → domestic breeds (see "Humans and animals" under Phase 3).
 - Era progression Camp → Village → Town via the `upgradesFrom` paths.
 
 ## Phase 5: LLM decisions
