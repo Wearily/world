@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "shot": "node scripts/screenshot.mjs",
-    "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts"
+    "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts",
+    "ecosim": "node --import ./scripts/ts-hook.mjs scripts/ecosim.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",
