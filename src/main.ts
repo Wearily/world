@@ -4,6 +4,7 @@
 
 import { Application, Container } from 'pixi.js';
 import type { FromSim, ToSim } from './sim/protocol';
+import { TICKS_PER_DAY } from './sim/clock';
 import { DEFAULT_SIZE, type WorldData } from './sim/worldgen';
 import { Camera } from './render/camera';
 import { TILE } from './render/constants';
@@ -137,7 +138,8 @@ async function start() {
       camera.fit();
     } else if (msg.type === 'time') {
       speed = msg.speed;
-      paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; showSpeed();
+      paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed;
+      dayNum = Math.floor(msg.time.tick / TICKS_PER_DAY) + 1; showSpeed();
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
       if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
@@ -163,7 +165,8 @@ async function start() {
 
   // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
   // Space = pause (the label turns red while paused).
-  const SPEEDS = [1, 2, 4, 8, 16];
+  const SPEEDS = [1, 2, 4, 8, 16, 32];
+  let dayNum = 1;
   let chosen = 1; // the speed to run at when not paused
   let paused = false;
   const speedEl = document.createElement('div');
@@ -173,7 +176,7 @@ async function start() {
     userSelect: 'none', letterSpacing: '1px',
   });
   document.body.appendChild(speedEl);
-  const showSpeed = () => { speedEl.textContent = `${chosen}x`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
+  const showSpeed = () => { speedEl.textContent = `Day ${dayNum} • ${chosen}x`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
   speedEl.onclick = () => { chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };
