@@ -4,6 +4,8 @@
 import type { Container } from 'pixi.js';
 
 const ZOOMS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 6];
+const WHEEL_STEP = 100; // scroll px per zoom step (about one mouse-wheel notch)
+const STEP_COOLDOWN_MS = 180; // minimum time between zoom steps
 
 export class Camera {
   x = 0; // world px at screen top-left
@@ -82,10 +84,27 @@ export class Camera {
     this.onChange?.();
   }
 
+  // Wheel zoom: accumulate scroll distance and take one zoom step per WHEEL_STEP px,
+  // with a cooldown between steps. Without this, a trackpad (which fires many small
+  // wheel events per swipe) jumps through every zoom level in one gesture.
+  private wheelAcc = 0;
+  private wheelLast = 0; // time of the last wheel event (ms)
+  private stepLast = 0; // time of the last zoom step (ms)
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    const now = performance.now();
+    // deltaMode 1 = lines (Firefox: 3 lines per notch), 2 = pages; normalise to pixels.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+    if (now - this.wheelLast > 250 || Math.sign(dy) !== Math.sign(this.wheelAcc)) this.wheelAcc = 0;
+    this.wheelLast = now;
+    if (now - this.stepLast < STEP_COOLDOWN_MS) { this.wheelAcc = 0; return; } // swallow momentum
+    this.wheelAcc += dy;
+    if (Math.abs(this.wheelAcc) < WHEEL_STEP) return;
+    this.wheelAcc = 0;
+    this.stepLast = now;
     const before = this.screenToWorld(e.offsetX, e.offsetY);
-    this.zi = Math.min(ZOOMS.length - 1, Math.max(0, this.zi + (e.deltaY < 0 ? 1 : -1)));
+    this.zi = Math.min(ZOOMS.length - 1, Math.max(0, this.zi + (dy < 0 ? 1 : -1)));
     this.x = before.x - e.offsetX / this.zoom;
     this.y = before.y - e.offsetY / this.zoom;
     this.apply();
