@@ -100,7 +100,17 @@ export function updateWeather(wx: Weather, tick: number) {
   }
 }
 
-/** Rain (0..1, day-averaged) over tile (x, y). */
+/**
+ * Rain (0..1, day-averaged) over tile (x, y), interpolated between cell centres. (Reading
+ * the cell value directly made snowfall and soil water change in 16-tile squares.)
+ */
 export function tileRainDay(wx: Weather, x: number, y: number): number {
-  return wx.rainDay[((y / WCELL) | 0) * wx.gw + ((x / WCELL) | 0)];
+  const fx = Math.max(0, (x + 0.5) / WCELL - 0.5), fy = Math.max(0, (y + 0.5) / WCELL - 0.5);
+  const x0 = Math.min(wx.gw - 1, Math.floor(fx)), y0 = Math.min(wx.gh - 1, Math.floor(fy));
+  const x1 = Math.min(wx.gw - 1, x0 + 1), y1 = Math.min(wx.gh - 1, y0 + 1);
+  const tx = Math.min(1, fx - x0), ty = Math.min(1, fy - y0);
+  const r = wx.rainDay;
+  const a = r[y0 * wx.gw + x0] * (1 - tx) + r[y0 * wx.gw + x1] * tx;
+  const b = r[y1 * wx.gw + x0] * (1 - tx) + r[y1 * wx.gw + x1] * tx;
+  return a * (1 - ty) + b * ty;
 }
