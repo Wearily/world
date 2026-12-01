@@ -190,7 +190,7 @@ export const SPECIES: Species[] = [
   // ── predators ─────────────────────────────────────────────────────────────
   {
     // grass: mousing voles in the sward (rodents aren't simulated as animals)
-    key: 'fox', name: 'Red fox', diet: 'carnivore', eats: { berries: 0.6, grass: 0.3 }, prey: ['rabbit', 'hare', 'marmot'],
+    key: 'fox', name: 'Red fox', diet: 'carnivore', eats: { berries: 0.6, grass: 0.8 }, prey: ['rabbit', 'hare', 'marmot'],
     habitat: { [B.Grassland]: 0.7, [B.Woodland]: 0.9, [B.Forest]: 0.6, [B.Shrubland]: 0.7, [B.Heath]: 0.7, [B.Steppe]: 0.6, [B.Tundra]: 0.5, [B.Taiga]: 0.5, [B.Dunes]: 0.3 },
     temp: [0.05, 0.75], mass: 6, walk: 0.9, run: 5.8, stamina: 7, sight: 10, group: 1,
     litter: [3, 5], gestation: 5, breed: [0, 0.25], maturity: 25, lifespan: 300,
@@ -208,7 +208,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Forest]: 0.8, [B.Taiga]: 1, [B.Tundra]: 0.8, [B.Grassland]: 0.6, [B.Steppe]: 0.7, [B.Woodland]: 0.7, [B.AlpineMeadow]: 0.4, [B.Heath]: 0.5 },
     temp: [0, 0.65], mass: 40, walk: 1, run: 6.2, stamina: 12, sight: 14, group: 6,
     litter: [3, 6], gestation: 6, breed: [0, 0.25], maturity: 40, lifespan: 350,
-    metabolism: 0.1, thirst: 0.24, activity: 'any', defense: 0.6, kill: 0.35, density: 0.7, hardy: 0.85,
+    metabolism: 0.1, thirst: 0.24, activity: 'any', defense: 0.6, kill: 0.35, density: 0.5, hardy: 0.85,
   },
   {
     key: 'lion', name: 'Lion', diet: 'carnivore', eats: {}, prey: ['antelope', 'horse', 'bison', 'boar', 'capybara', 'deer'],

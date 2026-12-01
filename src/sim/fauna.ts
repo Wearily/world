@@ -222,7 +222,16 @@ function spawnFauna(f: Fauna, world: WorldData, area: Float32Array) {
       if (h >= 0.5 && (!sp.waterside || f.waterDist[i] <= 2)) good.push(i);
     }
     if (!good.length) continue;
-    const want = Math.min(900, Math.max(6, Math.round((area[s] * sp.density) / 1000)));
+    let want = Math.min(900, Math.max(6, Math.round((area[s] * sp.density) / 1000)));
+    // hunters start in proportion to the game there is (prey are placed first): no island
+    // begins with more wolves than its herds can carry
+    if (f.preyMask[s]) {
+      let preyKg = 0;
+      for (let p = 0; p < SPECIES.length; p++) if (f.preyMask[s] & (1 << p)) preyKg += f.count[p] * SPECIES[p].mass;
+      const carry = Math.round((preyKg * 0.12) / sp.mass);
+      want = Math.max(4, Math.min(want, carry));
+      f.capPop[s] = Math.max(8, Math.min(f.capPop[s], carry * 2));
+    }
     let placed = 0;
     while (placed < want) {
       const c = good[Math.floor(rng() * good.length)];
@@ -391,8 +400,11 @@ function plantFood(_f: Fauna, eco: Ecology, sp: Species, i: number): number {
   if (i < 0) return 0;
   const e = sp.eats;
   const v = (e.grass ?? 0) * eco.grass[i] + (e.shrub ?? 0) * eco.shrub[i] + (e.berries ?? 0) * eco.berries[i] * 2;
-  return v * (1 - eco.snow[i] * 0.7);
+  return v * (1 - eco.snow[i] * snowCost(sp));
 }
+
+/** How much snow cover cuts grazing: cold-hardy grazers paw down through it. */
+const snowCost = (sp: Species) => 0.7 * (1 - sp.hardy * 0.6);
 
 // ── spatial hash ─────────────────────────────────────────────────────────────
 
@@ -742,7 +754,10 @@ function findPrey(f: Fauna, i: number, sp: Species): number {
     let score = Math.min(pm, sp.mass * 2) / (1 + Math.sqrt(d2)) / Math.pow(condition(f, j), 3);
     // prey switching: hunters key on what's common; a species fallen well below its usual
     // numbers is mostly ignored, so it can recover
-    score *= Math.min(1, f.count[ps] / Math.max(4, f.refPop[ps] * 0.5)) ** 2;
+    const common = Math.min(1, f.count[ps] / Math.max(4, f.refPop[ps] * 0.5)) ** 2;
+    // a species down to a remnant is only taken by a hunter that is really hungry
+    if (common < 0.2 && f.energy[i] > 0.4) return;
+    score *= common;
     if (score > bestScore) { bestScore = score; best = j; }
   });
   return best;
@@ -798,7 +813,7 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
         f.anim[i] = Anim.Walk;
         break;
       }
-      const e = sp.eats, b = f.bite[s] * (1 - eco.snow[ti] * 0.7);
+      const e = sp.eats, b = f.bite[s] * (1 - eco.snow[ti] * snowCost(sp));
       let got = 0;
       // eat the kind with the best (preference × availability) first
       const pb = e.berries ?? 0, pg = e.grass ?? 0, ps = e.shrub ?? 0;
