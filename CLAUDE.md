@@ -93,7 +93,7 @@ No React yet, and almost no HUD (the old one was removed 2026-12-01 because it l
 ## Known issues
 
 - No pathfinding: people and animals steer in straight lines; people only pick reachable spots, animals give up when boxed in.
-- Food chain without migrants (`ecosim -- <seed> 8 640 --no-migrants`): wolves, lynx, jaguar, snow leopard and fox hold on warm42/b/pixel/a; lions (small prides) and big grazers (bison, horse) still dwindle on some seeds. Seasonal migrants are the safety net.
+- Food chain without migrants (`ecosim -- <seed> 6 640 --no-migrants`): every predator and big grazer holds on warm42/b/a over 6 years; on pixel (tiny savanna) lions die out and bison slowly decline. Seasonal migrants are the safety net. Animals have no pathfinding, so routes to water through cliffs can trap them (hunters therefore don't set off early for far water).
 - The band survives 3 years on all ~10 seeds tried (`bandsim -- <seed> 3 --why` shows where adults' time and food go). Days are short (12 s), so walking distance is the main cost: camps sit within 4 tiles of water, forage within ~6.
 - Painting a detail chunk takes ~50 ms on the main thread (a small hitch while zooming in). Move chunk painting to a worker (OffscreenCanvas) if it bothers.
 - Worldgen at 640² takes ~1.3 s in the worker; the overview paints in ~1 s.
