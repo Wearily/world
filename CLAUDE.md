@@ -16,7 +16,7 @@ npm install
 npm run dev            # http://localhost:5173  (?seed=anything, ?sprites, ?buildings)
 npm test               # Vitest: worldgen invariants (must stay green)
 npm run build          # tsc --noEmit + vite build (must stay clean)
-npm run shot -- "/?seed=adrian" shots/map.png [--key t] [--era 2] [--full]   # headless screenshot
+npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headless screenshot
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -24,7 +24,7 @@ npm run shot -- "/?seed=adrian" shots/map.png [--key t] [--era 2] [--full]   # h
 ## Stack
 
 Vite + TypeScript (strict) + PixiJS v8 + simplex-noise + Vitest + Playwright (screenshots only).
-No React yet: the HUD is plain DOM in `index.html` + `main.ts`. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: Vercel.
+No React yet, and no HUD: it was removed (2026-12-01) because it looked bad. The only control besides the camera is Space = play/pause; the seed comes from `?seed=`. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: Vercel.
 
 ## Architecture rules (do not break)
 

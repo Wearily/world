@@ -3,12 +3,11 @@
 //
 //   npm run dev                        # or: npm run build && npm run preview -- --port 5173
 //   npm run shot -- "/?seed=adrian" shots/map.png
-//   npm run shot -- "/?seed=adrian" shots/town.png --key t --era 3
+//   npm run shot -- "/?seed=adrian" shots/paused.png --key Space
 //   npm run shot -- "/?buildings" shots/buildings.png --full
 //
 // Options:
-//   --key <k>     press a key after load (repeatable), e.g. t = jump to tribe
-//   --era <1-3>   click an era button (demo settlement)
+//   --key <k>     press a key after load (repeatable), e.g. Space = pause
 //   --wait <ms>   extra wait before the shot (default 800)
 //   --full        full-page screenshot (for the long debug sheets)
 // Env: BASE_URL (default http://localhost:5173), CHROME_PATH (use an installed Chrome
@@ -22,10 +21,9 @@ const args = process.argv.slice(2);
 const route = args[0] ?? '/';
 const out = args[1] ?? 'shots/shot.png';
 const keys = [];
-let era = null, wait = 800, full = false;
+let wait = 800, full = false;
 for (let i = 2; i < args.length; i++) {
   if (args[i] === '--key') keys.push(args[++i]);
-  else if (args[i] === '--era') era = args[++i];
   else if (args[i] === '--wait') wait = Number(args[++i]);
   else if (args[i] === '--full') full = true;
 }
@@ -44,7 +42,6 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.goto(base + route);
 await page.waitForSelector('body[data-ready="1"]', { timeout: 120_000 }); // set when the page has finished drawing
 for (const k of keys) await page.keyboard.press(k);
-if (era) await page.click(`#eras button[data-era="${era}"]`);
 await page.waitForTimeout(wait);
 
 mkdirSync(dirname(out), { recursive: true });

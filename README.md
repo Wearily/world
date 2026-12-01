@@ -19,14 +19,14 @@ npm run shot -- "/?seed=adrian" shots/map.png   # headless screenshot (needs dev
 3. A suggested first prompt:
    > Read CLAUDE.md and docs/ROADMAP.md. We're starting Phase 2 (world and ecology, no humans). Do 2.0 (hide demos, fix straight rivers), then plan 2.1 and 2.2 (seasons, soilWater, vegetation fields with a heatmap overlay). Show me the plan before writing code.
 
-Controls: drag or WASD to pan · mouse wheel to zoom · space to pause · 1–4 for speed · T jumps to the tribe · hover a tile to inspect it.
-Open `/?sprites` for the character sheet and `/?buildings` for the building sheet. The Camp / Village / Town buttons switch the demo settlement.
+Controls: drag or WASD to pan · mouse wheel to zoom · space to play/pause. No HUD for now; the seed comes from `?seed=`.
+Open `/?sprites` for the character sheet and `/?buildings` for the building sheet. The demo settlement is fixed at the Village era.
 
 ## Layout
 
 ```
 src/
-  main.ts              Pixi app, HUD, talks to the worker
+  main.ts              Pixi app + input, talks to the worker (no HUD for now)
   sim/                 pure TS, no DOM; safe to run in the worker or in tests
     sim.worker.ts      owns the authoritative state + fixed-tick loop (10 ticks/s × speed)
     protocol.ts        the only contract between the main thread and the worker

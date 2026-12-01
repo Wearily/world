@@ -15,3 +15,4 @@ Newest last. Add new decisions with the date and a one-line reason.
 | 9 | 2026-11-30 | **Build the world and ecology (Phase 2) before human AI** | The environment is the substrate humans act on. The animal state machine is a prototype for the human one. |
 | 10 | 2026-11-30 | **Human AI = state machine + LLM for state changes** (planned) | Per-tick LLM calls are too slow and expensive; LLM only at decision points, for important characters, batched. |
 | 11 | 2026-11-30 | No React yet | The HUD is tiny. Add React + Zustand (UI state only) when panels grow (inspector, graphs). |
+| 12 | 2026-12-01 | **Removed the HUD** | It looked bad. Only Space (play/pause) and the camera remain; the seed comes from `?seed=`. UI comes back piece by piece, each piece designed on purpose. |
