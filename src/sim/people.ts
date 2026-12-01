@@ -106,10 +106,16 @@ const tileOf = (w: WorldData, x: number, y: number) => {
 };
 /** Season temperature offset now (people can walk on frozen lakes). */
 let seasonNow = 0;
-export function personWalkable(w: WorldData, x: number, y: number): boolean {
+export function personWalkable(w: WorldData, x: number, y: number, mask = 0): boolean {
   const i = tileOf(w, x, y);
-  return i >= 0 && (!isWater(w.biome[i]) || isFrozen(w, i, seasonNow));
+  if (i < 0) return false;
+  if (isWater(w.biome[i])) return isFrozen(w, i, seasonNow);
+  if (w.terrain[i] === 3 && !knows(mask, K.climbing)) return false; // cliffs need ropes
+  if (w.river[i] === 3 && !knows(mask, K.swimming)) return false; // big rivers need swimming
+  return true;
 }
+let ecoRef: Ecology | null = null;
+let dayNow = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
 
 /** Food the land around (x, y) offers people: berries, roots (shrub), and small game. */
@@ -263,6 +269,8 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   const day = dayOf(tick);
   const c = s.camps[s.camp];
   seasonNow = season;
+  dayNow = day;
+  ecoRef = eco;
 
   // camp upkeep: the fire burns down, food spoils
   if (c) {
@@ -537,11 +545,20 @@ function pickFishSpot(s: Society, w: WorldData, eco: Ecology, i: number): boolea
 function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed: number): number {
   const dx = gx - s.x[i], dy = gy - s.y[i], d = Math.hypot(dx, dy);
   if (d < 0.05) { s.moving[i] = 0; return d; }
+  // steep ground and deep snow slow people down (snowshoes help in snow)
+  const ti = tileOf(w, s.x[i], s.y[i]);
+  if (ti >= 0) {
+    if (w.terrain[ti] === 2) speed *= 0.6; else if (w.terrain[ti] === 1) speed *= 0.9;
+    if (ecoRef && ecoRef.snow[ti] > 0.4) {
+      if (knows(s.knows[i], K.snowshoes)) speed *= 0.9;
+      else { speed *= 0.55; if (s.rng() < DT / (40 * 60)) learn(s, i, K.snowshoes, dayNow, 'tied branches and hide into snowshoes'); }
+    }
+  }
   const stp = Math.min(d, speed * DT);
   const base = Math.atan2(dy, dx);
   for (const off of [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2]) {
     const a = base + off, nx = s.x[i] + Math.cos(a) * stp, ny = s.y[i] + Math.sin(a) * stp;
-    if (!personWalkable(w, nx, ny)) continue;
+    if (!personWalkable(w, nx, ny, s.knows[i])) continue;
     s.x[i] = nx; s.y[i] = ny;
     const cx = Math.cos(a), cy = Math.sin(a);
     s.dir[i] = Math.abs(cx) > Math.abs(cy) ? (cx > 0 ? 2 : 3) : cy > 0 ? 0 : 1;

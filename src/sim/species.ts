@@ -64,6 +64,8 @@ export interface Species {
   fishes?: number;
   /** eats carrion it finds (any hunter does; this lets non-hunters like boar scavenge too) */
   scavenges?: boolean;
+  /** can climb steep ground and cliffs (mountain goats, snow leopards, marmots, lynx, monkeys) */
+  climbs?: boolean;
 }
 
 const B = Biome;
@@ -89,7 +91,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.AlpineMeadow]: 1, [B.Mountain]: 0.4, [B.Tundra]: 0.3, [B.Steppe]: 0.2 },
     temp: [0, 0.55], mass: 5, walk: 0.6, run: 3.5, stamina: 4, sight: 10, group: 4,
     litter: [2, 5], gestation: 3, breed: [0.05, 0.3], maturity: 30, lifespan: 200,
-    metabolism: 0.4, thirst: 0.12, activity: 'day', hibernates: true, defense: 0.5, density: 5, hardy: 0.6,
+    metabolism: 0.4, thirst: 0.12, activity: 'day', hibernates: true, defense: 0.5, density: 5, hardy: 0.6, climbs: true,
   },
   {
     key: 'tortoise', name: 'Tortoise', diet: 'browser', eats: { grass: 0.7, shrub: 1, berries: 1 }, prey: [],
@@ -153,7 +155,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Mountain]: 1, [B.AlpineMeadow]: 0.9, [B.Cliffs]: 0.8, [B.Badlands]: 0.4, [B.Tundra]: 0.3 },
     temp: [0, 0.6], mass: 80, walk: 0.8, run: 4, stamina: 6, sight: 11, group: 5,
     litter: [1, 2], gestation: 18, breed: [0.55, 0.7], maturity: 40, lifespan: 500,
-    metabolism: 0.3, thirst: 0.18, activity: 'day', defense: 0.35, density: 2.5, hardy: 0.9,
+    metabolism: 0.3, thirst: 0.18, activity: 'day', defense: 0.35, density: 2.5, hardy: 0.9, climbs: true,
   },
   {
     key: 'tapir', name: 'Tapir', diet: 'browser', eats: { shrub: 1, berries: 0.8, grass: 0.3 }, prey: [],
@@ -175,7 +177,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Rainforest]: 1, [B.Mangrove]: 0.5, [B.Forest]: 0.3 },
     temp: [0.62, 1], mass: 8, walk: 1, run: 4, stamina: 5, sight: 10, group: 8,
     litter: [1, 1], gestation: 16, breed: [0, 1], maturity: 50, lifespan: 600,
-    metabolism: 0.4, thirst: 0.18, activity: 'day', defense: 0.45, density: 3, hardy: 0,
+    metabolism: 0.4, thirst: 0.18, activity: 'day', defense: 0.45, density: 3, hardy: 0, climbs: true,
   },
   {
     key: 'bear', name: 'Brown bear', diet: 'omnivore', eats: { berries: 1, shrub: 0.5, grass: 0.6 },
@@ -198,7 +200,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Taiga]: 1, [B.Forest]: 0.6, [B.TemperateRainforest]: 0.7, [B.AlpineMeadow]: 0.4 },
     temp: [0.05, 0.6], mass: 20, walk: 0.8, run: 6.5, stamina: 5, sight: 12, group: 1,
     litter: [2, 3], gestation: 7, breed: [0, 0.3], maturity: 40, lifespan: 400,
-    metabolism: 0.12, thirst: 0.21, activity: 'night', defense: 0.5, kill: 0.5, density: 0.8, hardy: 0.8,
+    metabolism: 0.12, thirst: 0.21, activity: 'night', defense: 0.5, kill: 0.5, density: 0.8, hardy: 0.8, climbs: true,
   },
   {
     key: 'wolf', name: 'Wolf', diet: 'carnivore', eats: {}, prey: ['deer', 'elk', 'reindeer', 'bison', 'horse', 'boar', 'goat', 'rabbit', 'hare', 'antelope'],
@@ -226,7 +228,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Mountain]: 1, [B.AlpineMeadow]: 1, [B.Cliffs]: 0.7, [B.Tundra]: 0.3, [B.Snow]: 0.3 },
     temp: [0, 0.45], mass: 45, walk: 0.8, run: 6.5, stamina: 5, sight: 14, group: 1,
     litter: [1, 3], gestation: 8, breed: [0, 0.3], maturity: 70, lifespan: 450,
-    metabolism: 0.12, thirst: 0.18, activity: 'any', defense: 0.7, kill: 0.45, density: 0.7, hardy: 0.95,
+    metabolism: 0.12, thirst: 0.18, activity: 'any', defense: 0.7, kill: 0.45, density: 0.7, hardy: 0.95, climbs: true,
   },
   {
     key: 'crocodile', name: 'Crocodile', diet: 'carnivore', eats: {}, prey: ['antelope', 'deer', 'boar', 'tapir', 'monkey', 'capybara', 'horse'],

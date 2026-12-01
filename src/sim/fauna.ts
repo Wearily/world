@@ -198,7 +198,7 @@ function buildWaterField(f: Fauna, world: WorldData) {
       const x = cx + DX[k], y = cy + DY[k];
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
       const n = y * width + x;
-      if (dist[n] !== 65535 || world.elevation[n] < SEA_LEVEL) continue;
+      if (dist[n] !== 65535 || world.elevation[n] < SEA_LEVEL || world.terrain[n] === 3) continue;
       dist[n] = dist[c] + 1;
       next[n] = c;
       queue[qt++] = n;
@@ -342,6 +342,7 @@ const tileOf = (world: WorldData, x: number, y: number) => {
 /** Season temperature offset of the current tick (frozen lakes can be crossed). */
 let seasonNow = 0;
 let worldNow: WorldData | null = null;
+let ecoNow: Ecology | null = null;
 
 /**
  * Condition 0.5..1: how well an animal can run and fight. The young, the old, the starving
@@ -362,7 +363,12 @@ export function walkable(sp: Species, world: WorldData, x: number, y: number): b
   if (i < 0) return false;
   const b = world.biome[i];
   if (b === Biome.Lake) return !!sp.swims || isFrozen(world, i, seasonNow);
-  return !isWater(b);
+  if (isWater(b)) return false;
+  const t = world.terrain[i];
+  if (t === 3 && !sp.climbs) return false; // cliffs: climbers only
+  if (t === 2 && sp.mass >= 200 && !sp.climbs) return false; // too heavy for steep ground
+  if (world.river[i] === 3 && !sp.swims && sp.mass < 80) return false; // big rivers: swim or wade deep
+  return true;
 }
 
 function plantFood(_f: Fauna, eco: Ecology, sp: Species, i: number): number {
@@ -420,6 +426,7 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
   const season = seasonTemp(phase);
   seasonNow = season;
   worldNow = world;
+  ecoNow = eco;
   const dp = (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
   const night = dp < 0.22 || dp > 0.8;
   rebuildHash(f);
@@ -826,6 +833,14 @@ function move(f: Fauna, world: WorldData, i: number, sp: Species, gx: number, gy
   const dx = gx - f.x[i], dy = gy - f.y[i];
   const d = Math.hypot(dx, dy);
   if (d < 0.05) return d;
+  // ground slows you: steep slopes (unless you climb), deep snow (unless cold-hardy), thick forest for big bodies
+  const ti = tileOf(world, f.x[i], f.y[i]);
+  if (ti >= 0) {
+    const t = world.terrain[ti];
+    if (!sp.climbs) speed *= t === 2 ? 0.5 : t === 1 ? 0.85 : 1;
+    if (ecoNow && ecoNow.snow[ti] > 0.4 && sp.hardy < 0.8) speed *= 0.6;
+    if (ecoNow && sp.mass >= 200 && ecoNow.trees[ti] > 0.7) speed *= 0.75;
+  }
   const step = Math.min(d, speed * DT);
   const base = Math.atan2(dy, dx);
   for (const off of [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2]) {

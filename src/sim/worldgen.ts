@@ -54,6 +54,8 @@ export interface WorldData {
   windAngle: number;
   /** natural shelter on this tile: 0 none, 1 rock overhang, 2 cave (mouth faces this tile) */
   shelter: Uint8Array;
+  /** ground steepness: 0 flat, 1 slope, 2 steep (slow, heavy animals can't), 3 cliff (climbers only) */
+  terrain: Uint8Array;
   stats: {
     landFraction: number;
     riverTiles: number;
@@ -479,8 +481,34 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
     taken.push(i);
   }
 
+  // ── Terrain steepness from the height difference to the neighbours ───────────
+  // About 10% of land is steep and 2–3% cliff: mountain belts become barriers, with passes
+  // where the slope eases. Lone cliff tiles are dropped so cliffs form lines and bands.
+  const STEEP = 0.045, CLIFF = 0.065;
+  const terrain = new Uint8Array(N);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if (elevation[i] < SEA_LEVEL || lake[i]) continue;
+      let m = 0;
+      for (const j of [i - 1, i + 1, i - width, i + width]) if (elevation[j] >= SEA_LEVEL) m = Math.max(m, Math.abs(hOf(i) - hOf(j)));
+      terrain[i] = m > CLIFF ? 3 : m > STEEP ? 2 : m > 0.025 ? 1 : 0;
+      if (biome[i] === Biome.Cliffs && terrain[i] < 2) terrain[i] = 2;
+    }
+  }
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if (terrain[i] !== 3) continue;
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && terrain[i + dy * width + dx] === 3) n++;
+      if (n === 0) terrain[i] = 2;
+    }
+  }
+  for (let i = 0; i < N; i++) if (terrain[i] === 3) shelter[i] = 0; // no cave on a cliff face itself
+
   return {
-    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter,
+    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter, terrain,
     stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },
   };
 }

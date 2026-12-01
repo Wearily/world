@@ -105,6 +105,20 @@ describe('worldgen', () => {
       expect(overhangs).toBeGreaterThan(5);
     });
 
+    it('terrain: mostly walkable, some steep ground and cliffs, none in water', () => {
+      const w = world(seed);
+      const counts = [0, 0, 0, 0];
+      let land = 0;
+      for (let i = 0; i < w.terrain.length; i++) {
+        if (isWater(w.biome[i])) { if (w.terrain[i]) throw new Error(`terrain on water at ${i}`); continue; }
+        land++; counts[w.terrain[i]]++;
+      }
+      expect((counts[0] + counts[1]) / land).toBeGreaterThan(0.8);
+      expect(counts[2] / land).toBeGreaterThan(0.02);
+      expect(counts[3] / land).toBeGreaterThan(0.005);
+      expect(counts[3] / land).toBeLessThan(0.06);
+    });
+
     it('only ocean-side lowland is beach (no beaches around inland lakes)', () => {
       const w = world(seed);
       for (let i = 0; i < w.biome.length; i++) {

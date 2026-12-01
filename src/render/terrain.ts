@@ -458,6 +458,41 @@ export class TerrainRenderer {
   }
 
   /** Season and ecology on the ground: snow cover, dormant/dry browning, grazed bare patches. */
+  /** Steepness 0..1 at a pixel (terrain classes interpolated, with a ragged edge). */
+  private steepAt(gx: number, gy: number): number {
+    const { width, height, terrain } = this.world;
+    const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+    const x0 = Math.max(0, Math.min(width - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(height - 1, Math.floor(fy)));
+    const x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+    const a = terrain[y0 * width + x0], b = terrain[y0 * width + x1], c = terrain[y1 * width + x0], d = terrain[y1 * width + x1];
+    if (a + b + c + d === 0) return 0;
+    const tx = Math.min(1, Math.max(0, fx - x0)), ty = Math.min(1, Math.max(0, fy - y0));
+    const v = ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) / 3;
+    return v + (vnoise(gx, gy, 6, 160) - 0.5) * 0.25;
+  }
+
+  /**
+   * Steep ground and cliffs: rock shows through. Cliff faces that drop toward the viewer
+   * (downhill to the south, in this 3/4 view) get dark vertical streaks; tops stay lighter.
+   * Returns null when the pixel isn't steep (the normal ground colour stands).
+   */
+  private rockAt(gx: number, gy: number, l: number, col: RGB): RGB | null {
+    const st = this.steepAt(gx, gy);
+    if (st < 0.5) return null;
+    let rock = this.groundColor(Biome.Mountain, gx, gy, l);
+    if (st < 0.72) { // steep: rocky ground with scree among the soil
+      return hash2(gx, gy, 161) < 0.12 ? BIOMES[Biome.Mountain].palette[2] : mix(col, rock, 0.45);
+    }
+    const drop = this.elevAt(gx, gy) - this.elevAt(gx, gy + 10);
+    if (drop > 0.01) { // a face we look at: darker, streaked
+      const streak = (vnoise(gx * 3, gy * 0.4, 6, 162) - 0.5) * 0.25;
+      const f = 0.72 + streak;
+      rock = [rock[0] * f, rock[1] * f, rock[2] * f * 1.03];
+      if (hash2(gx >> 1, gy, 163) < 0.04) rock = COLORS.crack;
+    } else rock = mix(rock, BIOMES[Biome.Mountain].palette[2], 0.25); // ledge tops catch light
+    return rock;
+  }
+
   /** Patchy snow cover over a ground colour; `factor` < 1 for trampled ground. */
   private snowOver(col: RGB, gx: number, gy: number, factor = 1): RGB {
     const n = this.nature;
@@ -649,6 +684,8 @@ export class TerrainRenderer {
         if (l >= 0.5) {
           const b = this.landBiomeAt(gx, gy);
           col = this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
+          const rock = this.rockAt(gx, gy, l, col);
+          if (rock) col = rock;
           if (this.clearedAt(gx, gy) > 0.5) col = this.snowOver(COLORS.dirt[1], gx, gy, 0.75);
           shade = this.shadeAt(gx, gy);
           // plants as dots: a canopy pixel + its shadow
@@ -777,6 +814,9 @@ export class TerrainRenderer {
           col = this.cleared[ti] || this.clearedAt(gx, gy) > 0.5
             ? (this.clearedAt(gx, gy) > 0.5 ? this.snowOver(COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1], gx, gy, 0.75) : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy))
             : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
+          // steep ground and cliffs: rock shows through (cliff faces hold only a little snow)
+          const rock = this.rockAt(gx, gy, l, col);
+          if (rock) col = this.steepAt(gx, gy) >= 0.72 ? this.snowOver(rock, gx, gy, 0.35) : rock;
           shade = this.shadeAt(gx, gy);
           if (rv === 2) col = [col[0] * 0.78, col[1] * 0.78, col[2] * 0.74];
           else if (rv === 1) {
@@ -818,6 +858,7 @@ export class TerrainRenderer {
         const i = ty * w.width + tx;
         if (this.water[i] || this.cleared[i]) continue;
         const b = w.biome[i] as Biome;
+        const cliff = w.terrain[i] === 3;
         const d = DECOR[b];
         const ox = tx * TILE - gx0, oy = ty * TILE - gy0;
         const nat = this.nature;
@@ -845,7 +886,7 @@ export class TerrainRenderer {
         // plants
         const warmBeach = b === Biome.Beach && w.temperature[i] > 0.62;
         const deco = warmBeach ? { plants: [BEACH_PALM], density: 0.12, spots: 1, clumping: 0.5 } : d;
-        if (!deco) continue;
+        if (!deco || cliff) continue;
         for (let k = 0; k < deco.spots; k++) {
           const ax = tx * TILE + Math.floor(hash2(tx, ty, 70 + k) * TILE);
           const ay = ty * TILE + Math.floor(hash2(tx, ty, 74 + k) * TILE);
