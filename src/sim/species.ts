@@ -134,7 +134,7 @@ export const SPECIES: Species[] = [
     habitat: { [B.Steppe]: 1, [B.Grassland]: 0.9, [B.Savanna]: 0.4, [B.Woodland]: 0.3 },
     temp: [0.2, 0.7], mass: 600, walk: 0.8, run: 4.5, stamina: 7, sight: 10, group: 12,
     litter: [1, 1], gestation: 26, breed: [0.4, 0.52], maturity: 80, lifespan: 700,
-    metabolism: 0.3, thirst: 0.3, activity: 'day', defense: 0.55, density: 1.2, hardy: 0.85,
+    metabolism: 0.22, thirst: 0.3, activity: 'day', defense: 0.55, density: 1.2, hardy: 0.85,
   },
   {
     key: 'horse', name: 'Wild horse', diet: 'grazer', eats: { grass: 1, shrub: 0.3 }, prey: [],
