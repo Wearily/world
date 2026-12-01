@@ -2,6 +2,8 @@
 
 export const TICKS_PER_SECOND = 10; // at 1x speed
 export const TICKS_PER_DAY = 120; // 12 real seconds per day at 1x
+/** The game opens at first light (tick 0 is midnight), so the band walks in by day. */
+export const START_TICK = Math.round(TICKS_PER_DAY * 0.22);
 export const DAYS_PER_SEASON = 10;
 export const DAYS_PER_YEAR = DAYS_PER_SEASON * 4;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'] as const;

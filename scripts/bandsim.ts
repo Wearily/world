@@ -3,6 +3,7 @@
 //
 //   npm run bandsim -- <seed> [years]
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
+import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
@@ -21,7 +22,7 @@ const share: Record<string, number> = {};
 let lastIn = 0, lastField = 0, lastEat = 0;
 const t0 = performance.now();
 const ticks = years * 4 * DAYS_PER_SEASON * TICKS_PER_DAY;
-for (let tick = 1; tick <= ticks; tick++) {
+for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   updateWeather(wx, tick);
   stepEcology(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);

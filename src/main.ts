@@ -72,6 +72,7 @@ async function start() {
   let people: PeopleLayer | null = null;
   let camps: CampLayer | null = null;
   let focused = false;
+  let started = false; // the worker is held at speed 0 until the first view is painted
   let dayProgress = 0.4;
   let speed = 1;
 
@@ -90,6 +91,8 @@ async function start() {
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
+      // the sim waits for the first painted view, so the opening (the band walking in) is seen
+      if (!started && terrain.done && focused) { started = true; send({ type: 'setSpeed', speed: paused ? 0 : chosen }); }
     }
   });
   window.addEventListener('resize', () => camera.apply());
@@ -138,7 +141,7 @@ async function start() {
       camera.fit();
     } else if (msg.type === 'time') {
       speed = msg.speed;
-      paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed;
+      if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
       dayNum = Math.floor(msg.time.tick / TICKS_PER_DAY) + 1; showSpeed();
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
@@ -147,6 +150,7 @@ async function start() {
       if (msg.weather) camps?.setWind(msg.weather.windAngle);
       if (msg.society && world) {
         people?.setSnapshot(msg.society, performance.now());
+        (window as unknown as { __camps: unknown }).__camps = msg.society.camps.map((c) => [c.id, +c.x.toFixed(2), +c.y.toFixed(2)]);
         const ground = camps?.setCamps(msg.society.camps, world.width, world.height);
         if (ground && !showHumans) terrain?.setCleared(ground);
         // start the camera on the band

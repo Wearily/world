@@ -26,7 +26,7 @@ npm run bandsim -- adrian 4                   # headless band run: chronicle + s
 ## Stack
 
 Vite + TypeScript (strict) + PixiJS v8 + simplex-noise + Vitest + Playwright (screenshots only).
-No React yet, and almost no HUD (the old one was removed 2026-12-01 because it looked bad). On screen: one bare speed label top-right (1x/2x/4x/8x/16x; click cycles, `.` faster, `,` slower; red while paused). Keys: Space = play/pause, V = cycle debug heatmaps (a small label shows only while one is on). URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
+No React yet, and almost no HUD (the old one was removed 2026-12-01 because it looked bad). On screen: one bare speed label top-right (1x/2x/4x/8x/16x; click cycles, `.` faster, `,` slower; red while paused). Keys: Space = play/pause, V = cycle debug heatmaps (a small label shows only while one is on). The game opens at dawn (`START_TICK`) with the band walking in to its first camp carrying embers; the worker is held at speed 0 until the first view is painted. URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages at https://wearily.github.io/world/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/world/` for build and preview).
 
 ## Architecture rules (do not break)
 
@@ -94,6 +94,7 @@ No React yet, and almost no HUD (the old one was removed 2026-12-01 because it l
 
 - No pathfinding: people and animals steer in straight lines; people only pick reachable spots, animals give up when boxed in.
 - Food chain without migrants (`ecosim -- <seed> 6 640 --no-migrants`): every predator and big grazer holds on warm42/b/a over 6 years; on pixel (tiny savanna) lions die out and bison slowly decline. Seasonal migrants are the safety net. Animals have no pathfinding, so routes to water through cliffs can trap them (hunters therefore don't set off early for far water).
+- Headless runs (Node) and the browser (Chrome) give different histories for the same seed after a while: same world, but V8 builds can round Math functions differently in the last bit, and the sim is chaotic. Each is deterministic on its own; use headless runs for statistics, not to predict a browser run.
 - The band survives 3 years on all ~10 seeds tried (`bandsim -- <seed> 3 --why` shows where adults' time and food go). Days are short (12 s), so walking distance is the main cost: camps sit within 4 tiles of water, forage within ~6.
 - Painting a detail chunk takes ~50 ms on the main thread (a small hitch while zooming in). Move chunk painting to a worker (OffscreenCanvas) if it bothers.
 - Worldgen at 640² takes ~1.3 s in the worker; the overview paints in ~1 s.

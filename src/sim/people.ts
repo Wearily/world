@@ -98,13 +98,16 @@ export interface Society {
   home: { field: Int16Array; x0: number; y0: number };
   /** what the land round camp yields to gatherers right now (siteFood, refreshed daily) */
   forage: number;
+  /** the opening: embers still carried in a horn, kindled when the band reaches its camp */
+  embers: number;
 }
 
 const HOME_R = 40, HOME_W = HOME_R * 2 + 1;
 
 /** Breadth-first distances from the camp tile, so people can find their way back round obstacles. */
 function buildHomeField(s: Society, w: WorldData) {
-  const c = s.camps[s.camp];
+  // while the band is on the move, the field leads to the new site
+  const c = s.move ?? s.camps[s.camp];
   const f = s.home.field;
   f.fill(-1);
   if (!c) return;
@@ -137,8 +140,23 @@ function walkHome(s: Society, w: WorldData, i: number, hx: number, hy: number, s
   const d = Math.hypot(hx - s.x[i], hy - s.y[i]);
   if (d < 2.5 || fx < 0 || fy < 0 || fx >= HOME_W || fy >= HOME_W) return step(s, w, i, hx, hy, speed);
   const f = s.home.field, here = f[fy * HOME_W + fx];
-  // the straight line is open (the way round is barely longer): just walk it
-  if (here < 0 || (here <= d * 1.25 + 2 && s.stuck[i] === 0)) return step(s, w, i, hx, hy, speed);
+  if (here < 0) {
+    // cut off (across a stream, in a pocket): make for the nearest ground with a way home
+    let bd = Infinity, nx = -1, ny = -1;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = fx + dx, y = fy + dy;
+      if (x < 0 || y < 0 || x >= HOME_W || y >= HOME_W || f[y * HOME_W + x] < 0) continue;
+      const dd = dx * dx + dy * dy + f[y * HOME_W + x] * 0.01;
+      if (dd < bd) { bd = dd; nx = x; ny = y; }
+    }
+    if (nx < 0) return step(s, w, i, hx, hy, speed);
+    // wading or scrambling across a short gap if need be
+    const tx = s.home.x0 + nx + 0.5, ty = s.home.y0 + ny + 0.5;
+    if (step(s, w, i, tx, ty, speed) === 0 && s.stuck[i] > 5) { s.x[i] = tx; s.y[i] = ty; s.stuck[i] = 0; }
+    return d;
+  }
+  // the straight line is clear: just walk it
+  if (s.stuck[i] === 0 && reachable(w, s.x[i], s.y[i], hx, hy, s.knows[i])) return step(s, w, i, hx, hy, speed);
   let best = here, bx = -1, by = -1;
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     const nx = fx + dx, ny = fy + dy;
@@ -235,7 +253,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [],
     births: 0, deaths: [0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
-    home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1,
+    home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0,
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -724,9 +742,11 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
   }
   const stp = Math.min(d, speed * DT);
   const base = Math.atan2(dy, dx);
+  // standing where no one could walk (thawed ice, a flooded bank): wade out any way at all
+  const marooned = !personWalkable(w, s.x[i], s.y[i], s.knows[i]);
   for (const off of [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2]) {
     const a = base + off, nx = s.x[i] + Math.cos(a) * stp, ny = s.y[i] + Math.sin(a) * stp;
-    if (!personWalkable(w, nx, ny, s.knows[i])) continue;
+    if (!marooned && !personWalkable(w, nx, ny, s.knows[i])) continue;
     s.x[i] = nx; s.y[i] = ny;
     s.stuck[i] = 0;
     const cx = Math.cos(a), cy = Math.sin(a);
@@ -776,6 +796,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
   s.moving[i] = 0;
   const home = () => {
     const [hx, hy] = campSpot(s, i);
+    if (s.embers > 0 && c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 1.5) {
+      c.fire = s.embers; s.embers = 0;
+      event(s, day, `${s.name[i]} kindled a fire from the embers they carried.`);
+    }
     if (walkHome(s, w, i, hx, hy, walk) < 0.3) { deposit(s, i, day); set(s, i, Task.Idle, 'Back at camp'); }
   };
   switch (s.task[i]) {
@@ -950,7 +974,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const m = s.move;
       if (!m) { set(s, i, Task.Idle, ''); break; }
       const a = (i * 2.399) % (Math.PI * 2);
-      step(s, w, i, m.x + Math.cos(a) * 1.5, m.y + Math.sin(a) * 1.5, WALK);
+      walkHome(s, w, i, m.x + Math.cos(a) * 1.5, m.y + Math.sin(a) * 1.5, WALK);
       break;
     }
     case Task.Flee: {
@@ -1057,6 +1081,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => s.alive[j] && knows(s.knows[j], K.carryFire));
   s.move = { x: bx, y: by, shelter: bsh, ember, since: day };
+  buildHomeField(s, w);
   event(s, day, `The band decided to move camp: ${reason}.${ember ? ' They carry embers.' : c.fire === 0 ? ' They have no fire to carry.' : ''}`);
   for (let i = 0; i < s.n; i++) if (s.alive[i]) { set(s, i, Task.Travel, `Moving camp: ${reason}`); log(s, i, day, `Set off for a new camp (${reason}).`); }
 }
@@ -1092,6 +1117,33 @@ function arrive(s: Society, w: WorldData, day: number) {
 export function settleIn(s: Society, w: WorldData) {
   planBeds(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
+  arriveOnFoot(s, w);
+}
+
+/**
+ * The opening: the band comes walking in together from a few tiles off, as if it had just
+ * found the place, rather than standing there at tick 0. They head straight for the camp.
+ */
+function arriveOnFoot(s: Society, w: WorldData) {
+  const c = s.camps[s.camp];
+  const r = s.rng;
+  // come in from a walkable direction a few tiles out
+  let ax = c.x, ay = c.y;
+  for (let k = 0; k < 24; k++) {
+    const a = r() * Math.PI * 2, d = 9 + r() * 3;
+    const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+    if (personWalkable(w, x, y) && reachable(w, x, y, c.x, c.y, START_KNOWLEDGE)) { ax = x; ay = y; break; }
+  }
+  for (let i = 0; i < s.n; i++) {
+    if (!s.alive[i]) continue;
+    for (let k = 0; k < 8; k++) {
+      const x = ax + (r() - 0.5) * 3, y = ay + (r() - 0.5) * 3;
+      if (personWalkable(w, x, y)) { s.x[i] = x; s.y[i] = y; break; }
+    }
+    set(s, i, Task.Return, 'Arriving at the new camp');
+  }
+  // the fire comes with them
+  s.embers = c.fire; c.fire = 0;
 }
 
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };

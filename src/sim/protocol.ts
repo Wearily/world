@@ -69,6 +69,8 @@ export interface CampSnapshot {
   id: number;
   x: number; y: number;
   active: boolean;
+  /** days since the camp was made (trodden ground spreads as it ages) */
+  age: number;
   fire: number;
   structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent'; x: number; y: number; progress: number; angle: number }[];
 }
