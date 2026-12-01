@@ -483,7 +483,8 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
       // grazers and browsers get much of their water from fresh plants
       const forage = (sp.eats.grass ?? 0) + (sp.eats.shrub ?? 0) > 0 && ti >= 0 ? eco.soil[ti] * 0.75 : 0;
       const meatWater = sp.diet === 'carnivore' ? 0.5 : 1; // meat is ~70% water
-      f.thirst[i] += sp.thirst * THIRST_SCALE * DAY * (1 - forage) * meatWater;
+      const snowWater = ti >= 0 && eco.snow[ti] > 0.3 ? 0.3 : 1; // in snow country they eat snow
+      f.thirst[i] += sp.thirst * THIRST_SCALE * DAY * (1 - forage) * meatWater * snowWater;
     }
     f.age[i] += DAY;
     if (f.anim[i] === Anim.Run) f.stamina[i] = Math.max(0, f.stamina[i] - DT / sp.stamina);
@@ -540,6 +541,9 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
       if (pj.waterside && d2 > 9) return; // crocodiles only matter up close
       // a stalking hunter creeping in is only noticed close up
       if (f.state[j] === State.Hunt && f.anim[j] !== Anim.Run && d2 > (r * 0.35) ** 2) return;
+      // a predator that isn't hunting is watched, not fled, until it comes close
+      // (grazers spend their lives within sight of resting lions)
+      if (f.state[j] !== State.Hunt && d2 > (r * 0.3) ** 2) return;
       if (d2 < bestD) { bestD = d2; best = j; }
     });
     if (best >= 0) {
@@ -588,8 +592,13 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
 
   // 3. thirst
   const wd = ti >= 0 ? f.waterDist[ti] : 65535;
-  if (sp.thirst > 0 && f.thirst[i] > 0.55 && (wd < 40 || f.thirst[i] > 0.85)) { setState(f, i, State.Drink); return; }
-  if (st === State.Drink && f.thirst[i] > 0.05) return;
+  // the farther the water, the sooner they set off (a day's walk is only ~12 tiles)
+  // (grazers; hunters get water from meat and stay on their range)
+  const early = sp.prey.length ? 0 : Math.min(0.35, wd * 0.009);
+  // a starving animal eats first, unless it's desperately thirsty
+  const starving = f.energy[i] < 0.2 && f.thirst[i] < 0.8;
+  if (sp.thirst > 0 && !starving && f.thirst[i] > 0.55 - early && (early > 0 || wd < 40 || f.thirst[i] > 0.85)) { setState(f, i, State.Drink); return; }
+  if (st === State.Drink && f.thirst[i] > 0.05 && !starving) return;
 
   // 4. food: hunt
   const hunter = f.preyMask[s] !== 0;
@@ -641,7 +650,7 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   let crowded = false;
   if (f.preyMask[s] !== 0 && ready(i)) {
     // solitary hunters share their range with one mate; packs and prides exclude other packs
-    const range = 10 + Math.sqrt(sp.mass) * 3;
+    const range = Math.min(30, 10 + Math.sqrt(sp.mass) * 3); // lions' ranges were 50 tiles: nobody bred
     let rivals = 0;
     near(f, f.x[i], f.y[i], range, (j) => {
       if (j === i || f.species[j] !== s || f.age[j] <= sp.maturity) return;
@@ -660,7 +669,7 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
     }
     // crowding: too many of their own kind close by (competition, stress, disease) and they don't breed
     if (ready(i) && inSeason(phase, sp.breed)) {
-      const limit = sp.group + sp.density * 1.2;
+      const limit = sp.group * 2 + sp.density * 1.2; // a herd doesn't crowd itself
       let n = 0;
       near(f, f.x[i], f.y[i], 8, (j) => { if (j !== i && f.species[j] === s) n++; return n > limit; });
       crowded = n > limit;
@@ -729,6 +738,8 @@ function pickSpot(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Speci
     if (sp.waterside && f.waterDist[ti] > 2) continue;
     let score = habitat(sp, world, ti) + rng() * 0.2;
     if (forFood) score = plantFood(f, eco, sp, ti) * (0.4 + habitat(sp, world, ti));
+    // grazers that must drink keep within a day or two of water
+    if (sp.thirst > 0.1 && !sp.prey.length) score *= 1 / (1 + Math.max(0, f.waterDist[ti] - 8) * 0.04);
     if (score > best) { best = score; bx = x; by = y; }
   }
   if (best <= 0) return false;
@@ -800,16 +811,18 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
         if (Math.hypot(f.tx[i] - f.x[i], f.ty[i] - f.y[i]) < 0.3 || tileOf(world, f.tx[i], f.ty[i]) === ti) {
           let best = -1, bx = 0, by = 0;
           const cx = Math.floor(f.x[i]), cy = Math.floor(f.y[i]);
-          for (let k = 0; k < 8; k++) {
-            const nx = cx + [1, -1, 0, 0, 1, 1, -1, -1][k], ny = cy + [0, 0, 1, -1, 1, -1, 1, -1][k];
+          // look two tiles out (a herd crops its own patch fast), a little against distance
+          for (let k = 0; k < 12; k++) {
+            const r = k < 8 ? 1 : 2, a = f.rng() * Math.PI * 2;
+            const nx = k < 8 ? cx + [1, -1, 0, 0, 1, 1, -1, -1][k] : cx + Math.round(Math.cos(a) * r), ny = k < 8 ? cy + [0, 0, 1, -1, 1, -1, 1, -1][k] : cy + Math.round(Math.sin(a) * r);
             if (!walkable(sp, world, nx + 0.5, ny + 0.5)) continue;
-            const v = plantFood(f, eco, sp, ny * world.width + nx) + f.rng() * 0.02;
+            const v = plantFood(f, eco, sp, ny * world.width + nx) - (r - 1) * 0.04 + f.rng() * 0.02;
             if (v > best) { best = v; bx = nx + 0.2 + f.rng() * 0.6; by = ny + 0.2 + f.rng() * 0.6; }
           }
           if (best < 0.12) { setState(f, i, State.Seek); pickSpot(f, world, eco, i, sp, true); break; }
           f.tx[i] = bx; f.ty[i] = by;
         }
-        move(f, world, i, sp, f.tx[i], f.ty[i], sp.walk * 0.5);
+        move(f, world, i, sp, f.tx[i], f.ty[i], sp.walk * 0.8);
         f.anim[i] = Anim.Walk;
         break;
       }
@@ -831,7 +844,7 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
         if (f.thirst[i] < 0.05) setState(f, i, State.Rest);
       } else if (ti >= 0 && f.waterNext[ti] >= 0) {
         const nx = f.waterNext[ti] % world.width + 0.5, ny = ((f.waterNext[ti] / world.width) | 0) + 0.5;
-        move(f, world, i, sp, nx, ny, f.thirst[i] > 0.85 ? sp.run : sp.walk * 1.3);
+        move(f, world, i, sp, nx, ny, f.thirst[i] > 0.85 ? sp.run : sp.walk * (f.waterDist[ti] > 6 ? 2 : 1.3)); // trot when it's far
       } else setState(f, i, State.Rest);
       break;
     }
