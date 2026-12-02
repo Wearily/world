@@ -112,7 +112,7 @@ export class PeopleLayer {
       p.s.visible = vis;
       p.carry.visible = false;
       if (!vis) continue;
-      const sleeping = p.task === Task.Sleep;
+      const sleeping = p.task === Task.Sleep && !p.moving; // walk to bed upright, lie down once there
       const child = (p.flags & 2) !== 0;
       p.s.position.set(Math.round(x), Math.round(y));
       p.s.zIndex = y;
