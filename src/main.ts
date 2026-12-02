@@ -17,6 +17,7 @@ import { CampLayer } from './render/camp';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
 import { showSpriteSheet } from './render/spriteSheet';
+import { showUiKit } from './ui/kit';
 import { showBuildingSheet } from './render/buildingSheet';
 import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
@@ -41,6 +42,7 @@ async function start() {
 
   // ?sprites / ?buildings → debug sheets instead of the map
   const params = new URLSearchParams(location.search);
+  if (params.has('ui')) { showUiKit(); return; } // UI design kit (mock-up)
   if (params.has('sprites') || params.has('buildings') || params.has('animals')) {
     if (params.has('sprites')) showSpriteSheet(app);
     else if (params.has('animals')) showAnimalSheet(app);
