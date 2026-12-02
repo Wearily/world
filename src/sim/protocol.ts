@@ -80,7 +80,7 @@ export interface CampSnapshot {
   food: number; wood: number; hides: number;
   /** raw and dried meat; someone roasting at the fire right now */
   meat: number; dried: number; cooking: boolean;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack'; owner?: number; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack'; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
 }
 
 export type ToSim =

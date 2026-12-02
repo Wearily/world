@@ -119,6 +119,40 @@ function leanto(): Painter {
   return p;
 }
 
+/**
+ * A domed hut: a frame of bent saplings covered in what the land gives. style 1 = bark slabs
+ * (forest), 2 = bundled reeds, taller (marsh and shore), 3 = grass thatch (open country).
+ * Low doorway facing the viewer; lit from the top-left.
+ */
+function dome(style: number): Painter {
+  const W = 22, H = style === 2 ? 19 : 16;
+  const p = new Painter(W, H);
+  const pal = style === 1 ? [hex('#8a6a48'), hex('#6e5236'), hex('#a08058'), hex('#4e3a26')]
+    : style === 2 ? [hex('#b8a860'), hex('#968a48'), hex('#d0c27a'), hex('#6e6436')]
+    : [hex('#c8b06a'), hex('#a88e50'), hex('#e0cc8a'), hex('#7e6a3a')];
+  const cx = 11, base = H - 2, rx = 10, ry = style === 2 ? 16 : 13;
+  for (let y = 0; y <= base; y++) for (let x = 0; x < W; x++) {
+    const nx = (x - cx) / rx, ny = (base - y) / ry;
+    if (nx * nx + ny * ny > 1) continue;
+    let c: number = 0;
+    if (style === 1) c = (Math.floor((y + (x % 7 < 3 ? 1 : 0)) / 3) + (x >> 2)) % 2 === 0 ? 0 : 1; // overlapping bark slabs
+    else if (style === 2) c = x % 3 === 0 ? 1 : 0; // vertical reed bundles
+    else c = (y + Math.floor(hash2(x, y, 41) * 2)) % 3 === 0 ? 1 : 0; // shaggy thatch rows
+    if (nx < -0.35 && ny > 0.3) c = 2; // lit side
+    if (nx > 0.45) c = c === 0 ? 1 : 3; // shade side
+    p.set(x, y, pal[c]);
+  }
+  // bindings round reed huts and thatch
+  if (style !== 1) for (const yy of [base - 4, base - 9]) for (let x = 0; x < W; x++) if (p.alpha(x, yy) > 0) p.set(x, yy, pal[3]);
+  // doorway
+  for (let y = base - 5; y <= base; y++) for (let x = cx - 2; x <= cx + 2; x++) {
+    if ((x - cx) ** 2 / 6 + ((y - (base - 1)) / 4.5) ** 2 <= 1) p.set(x, y, hex('#2a1e16'));
+  }
+  if (style === 2) { p.set(cx, 0, pal[3]); p.set(cx, 1, pal[1]); } // tied-off top
+  p.outline(COL.outline);
+  return p;
+}
+
 /** Hide tent: scraped hides stitched over a cone of poles, door flap at the front. */
 function tent(): Painter {
   const p = new Painter(18, 22);
@@ -323,7 +357,8 @@ export class CampLayer {
           const built = Math.max(0.15, st.progress);
           add(art(`wb:${vertical}:${Math.round(built * 6)}`, () => windbreak(vertical, Math.round(built * 6) / 6)), px, py, py, st.progress >= 1 ? 1 : 0.7);
         } else if (st.kind === 'leanto' || st.kind === 'tent') {
-          const t = st.kind === 'tent' ? art('tent', tent) : art('leanto', leanto);
+          const style = st.style ?? 0;
+          const t = st.kind === 'tent' ? art('tent', tent) : style === 0 ? art('leanto', leanto) : art(`dome:${style}`, () => dome(style));
           add(t, px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.25 + st.progress * 0.6);
         } else {
           add(art('bed', bed), px, py, -1e6 + py, st.progress >= 1 ? 1 : 0.35 + st.progress * 0.5);
