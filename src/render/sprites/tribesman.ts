@@ -20,6 +20,8 @@ export interface Look {
   role: Role;
   /** stone-age clothing: an index into HIDES instead of the role's dyed tunic */
   hide?: number;
+  /** band marker: an ochre headband in this colour (index into BAND_COLORS) */
+  band?: number;
 }
 
 // ── Colours ─────────────────────────────────────────────────────────────
@@ -27,6 +29,8 @@ export const SKINS: RGBA[] = [rgb('#f0c8a2'), rgb('#d9a477'), rgb('#b07a50'), rg
 export const HAIRS: RGBA[] = [rgb('#2a201c'), rgb('#4a3020'), rgb('#6e4a2c'), rgb('#8c3c22'), rgb('#c9a055')];
 const ELDER_HAIR = rgb('#b4b0aa');
 /** undyed skins and furs worn before weaving and dye */
+/** Band marker colours: ochres, chalk, charcoal, berry dye. */
+export const BAND_COLORS: RGBA[] = [rgb('#c0442c'), rgb('#e0a030'), rgb('#e8e0cc'), rgb('#3a3634'), rgb('#7a3a6a'), rgb('#3a6a8a'), rgb('#6a8a3a'), rgb('#d0702a')];
 export const HIDES: RGBA[] = [rgb('#8a6a48'), rgb('#9a7a55'), rgb('#7a5a3a'), rgb('#a68a62')];
 const TUNIC: Record<Role, RGBA> = {
   villager: rgb('#9a7a55'), // plain hide
@@ -57,6 +61,7 @@ function palette(look: Look): Palette {
     R: rgb('#d2452f'), Y: rgb('#e8b840'), K: rgb('#ece4d2'), // feathers, bone
     Z: rgb('#f0dc98'), z: rgb('#a07c30'), // straw hat
     A: rgb('#6e4a2e'), // leather apron
+    M: look.band !== undefined ? BAND_COLORS[look.band % BAND_COLORS.length] : rgb('#6e4a2e'), // band marker
   };
 }
 
@@ -197,6 +202,14 @@ function composePose(look: Look, dir: 'down' | 'up' | 'right', pose: Pose, frame
   return rows.slice(rows.length - 15);
 }
 
+/** Paint the band's headband across the brow (third row of the head) if the look has one. */
+function headband(g: Grid, look: Look): Grid {
+  if (look.band === undefined) return g;
+  const top = g.findIndex((r) => r.includes('OOOO'));
+  if (top < 0) return g;
+  return g.map((r, y) => (y === top + 2 ? r.replace(/[Hh]/g, 'M') : r));
+}
+
 export type SpriteSet = Record<Dir, Texture[]> & { sit: Record<Dir, Texture>; work: Record<Dir, Texture[]> };
 
 /** Bake all 16 frames (4 directions × 4 walk frames) for one look. */
@@ -204,19 +217,19 @@ export function bakeTribesman(look: Look): SpriteSet {
   const pal = palette(look);
   const set = { down: [], up: [], right: [], left: [], sit: {}, work: { down: [], up: [], right: [], left: [] } } as unknown as SpriteSet;
   for (const d of ['down', 'up', 'right'] as const) {
-    const sit = composePose(look, d, 'sit', 0);
+    const sit = headband(composePose(look, d, 'sit', 0), look);
     set.sit[d] = gridToTexture(sit, pal);
     if (d === 'right') set.sit.left = gridToTexture(mirror(sit), pal);
     for (let f = 0; f < 2; f++) {
-      const g = composePose(look, d, 'work', f);
+      const g = headband(composePose(look, d, 'work', f), look);
       set.work[d].push(gridToTexture(g, pal));
       if (d === 'right') set.work.left.push(gridToTexture(mirror(g), pal));
     }
   }
   for (let f = 0; f < 4; f++) {
-    set.down.push(gridToTexture(compose(look, 'down', f), pal));
-    set.up.push(gridToTexture(compose(look, 'up', f), pal));
-    const side = compose(look, 'right', f);
+    set.down.push(gridToTexture(headband(compose(look, 'down', f), look), pal));
+    set.up.push(gridToTexture(headband(compose(look, 'up', f), look), pal));
+    const side = headband(compose(look, 'right', f), look);
     set.right.push(gridToTexture(side, pal));
     set.left.push(gridToTexture(mirror(side), pal));
   }

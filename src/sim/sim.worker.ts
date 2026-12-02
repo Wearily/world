@@ -99,13 +99,13 @@ function societySnapshot(): SocietySnapshot | undefined {
   for (let i = 0; i < s.n; i++) if (s.alive[i]) n++;
   const out: SocietySnapshot = {
     count: n, uid: new Uint32Array(n), x: new Float32Array(n), y: new Float32Array(n), dir: new Uint8Array(n),
-    moving: new Uint8Array(n), task: new Uint8Array(n), look: new Uint8Array(n), flags: new Uint8Array(n), emote: new Uint8Array(n), camps: [],
+    moving: new Uint8Array(n), task: new Uint8Array(n), look: new Uint8Array(n), flags: new Uint8Array(n), emote: new Uint8Array(n), band: new Uint8Array(n), camps: [],
   };
   let k = 0;
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
     out.uid[k] = s.uid[i]; out.x[k] = s.x[i]; out.y[k] = s.y[i]; out.dir[k] = s.dir[i]; out.moving[k] = s.moving[i];
-    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i];
+    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i]; out.band[k] = s.bands[s.band[i]]?.color ?? 0;
     const years = s.age[i] / YEAR_DAYS;
     out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
       (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0) | (s.carryMeat[i] > 0.3 ? 64 : 0) |
@@ -128,7 +128,7 @@ function sendTime() {
   const fs = faunaSnapshot();
   const transfer = fs ? [fs.uid, fs.x, fs.y, fs.species, fs.anim, fs.facing, fs.flags, fs.carcX, fs.carcY].map((a) => a.buffer as ArrayBuffer) : [];
   const ss = societySnapshot();
-  if (ss) transfer.push(...[ss.uid, ss.x, ss.y, ss.dir, ss.moving, ss.task, ss.look, ss.flags, ss.emote].map((a) => a.buffer as ArrayBuffer));
+  if (ss) transfer.push(...[ss.uid, ss.x, ss.y, ss.dir, ss.moving, ss.task, ss.look, ss.flags, ss.emote, ss.band].map((a) => a.buffer as ArrayBuffer));
   send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs, society: ss }, transfer);
 }
 

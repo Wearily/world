@@ -28,8 +28,9 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   stepFauna(fauna, world, eco, tick);
   stepSociety(soc, world, eco, fauna, tick);
   for (let i = 0; i < soc.n; i++) if (soc.alive[i] && soc.age[i] > 15 * 40) share[TASK_NAMES[soc.task[i]]] = (share[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
-  for (; shown < soc.events.length; shown++) console.log(`  day ${String(soc.events[shown].day).padStart(3)}: ${soc.events[shown].text}`);
-  if (soc.events.length >= 60) shown = Math.min(shown, soc.events.length);
+  // print what was logged since last tick (the list keeps the latest 60)
+  for (let k = Math.max(0, soc.events.length - (soc.eventsTotal - shown)); k < soc.events.length; k++) console.log(`  day ${String(soc.events[k].day).padStart(3)}: ${soc.events[k].text}`);
+  shown = soc.eventsTotal;
   if (tick % (TICKS_PER_DAY * DAYS_PER_SEASON / 2) === 0) {
     const t = timeFromTick(tick), c = soc.camps[soc.camp];
     const tasks: Record<string, number> = {};

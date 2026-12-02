@@ -15,12 +15,12 @@ const SHOW_ZOOM = 0.5;
 const DIRS: Dir[] = ['down', 'up', 'right', 'left'];
 
 const sets = new Map<string, SpriteSet>();
-function setFor(look: number, flags: number, uid: number): SpriteSet {
+function setFor(look: number, flags: number, uid: number, band: number): SpriteSet {
   const role: Role = flags & 4 ? 'elder' : flags & 2 ? 'villager' : flags & 8 ? 'hunter' : 'gatherer';
-  const key = `${look}:${role}:${uid % 4}`;
+  const key = `${look}:${role}:${uid % 4}:${band}`;
   let s = sets.get(key);
   if (!s) {
-    s = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: (look >> 5) & 1 ? 'long' : 'short', role, hide: uid % 4 });
+    s = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: (look >> 5) & 1 ? 'long' : 'short', role, hide: uid % 4, band });
     sets.set(key, s);
   }
   return s;
@@ -80,6 +80,18 @@ function emoteTex(e: number): Texture {
   } else if (e === 6) { // hurt: a small grey cloud
     const g = hex('#8a8680');
     p.hline(2, 6, 3, g); p.hline(3, 5, 2, g); p.hline(1, 7, 4, g);
+  } else if (e === 7) { // hungry: an empty bowl
+    const b = hex('#8a5c34');
+    p.hline(1, 7, 3, b); p.hline(2, 6, 4, b); p.hline(3, 5, 5, b);
+  } else if (e === 8) { // sick or hurt: a red cross
+    const r = hex('#c8302a');
+    p.vline(4, 1, 5, r); p.hline(2, 6, 3, r);
+  } else if (e === 9) { // a discovery: a spark
+    const y = hex('#e8b030');
+    for (const [x, yy] of [[4, 1], [4, 2], [4, 4], [4, 5], [2, 3], [3, 3], [5, 3], [6, 3], [3, 2], [5, 4]]) p.set(x, yy, y);
+  } else if (e === 10) { // a new baby: a little swaddled bundle
+    const c = hex('#c8a878'), f = hex('#f0c8a2');
+    p.ellipse(4, 3, 3, 2, c); p.set(2, 3, f); p.set(3, 3, f);
   }
   p.outline(COL.outline);
   t = p.toTexture();
@@ -98,6 +110,8 @@ interface Person {
 }
 
 export class PeopleLayer {
+  /** H toggles the bubbles over heads */
+  bubbles = true;
   readonly view = new Container({ sortableChildren: true });
   private live = new Map<number, Person>();
   private snapAt = 0;
@@ -109,10 +123,10 @@ export class PeopleLayer {
     this.gen++;
     for (let k = 0; k < f.count; k++) {
       const uid = f.uid[k];
-      const key = `${f.look[k]}:${f.flags[k] & 14}`;
+      const key = `${f.look[k]}:${f.flags[k] & 14}:${f.band[k]}`;
       let p = this.live.get(uid);
       if (!p) {
-        const set = setFor(f.look[k], f.flags[k], uid);
+        const set = setFor(f.look[k], f.flags[k], uid, f.band[k]);
         const s = new Sprite(set.down[0]);
         s.anchor.set(0.5, 14 / 15);
         const carry = new Sprite();
@@ -129,7 +143,7 @@ export class PeopleLayer {
         p.py = p.py + (p.ty - p.py) * t;
         p.tx = f.x[k]; p.ty = f.y[k];
         if (Math.hypot(p.tx - p.px, p.ty - p.py) > 4) { p.px = p.tx; p.py = p.ty; }
-        if (p.key !== key) { p.key = key; p.set = setFor(f.look[k], f.flags[k], uid); } // grew up, grew old
+        if (p.key !== key) { p.key = key; p.set = setFor(f.look[k], f.flags[k], uid, f.band[k]); } // grew up, grew old
       }
       p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k]; p.emote = f.emote[k];
       p.seen = this.gen;
@@ -150,7 +164,7 @@ export class PeopleLayer {
       p.carry.visible = false;
       p.bubble.visible = false;
       if (!vis) continue;
-      if (p.emote) {
+      if (p.emote && this.bubbles) {
         p.bubble.texture = emoteTex(p.emote);
         p.bubble.visible = true;
         p.bubble.position.set(Math.round(x) + 3, Math.round(y) - (p.task === Task.Sleep && !p.moving ? 8 : 15) + (Math.floor(now / 400 + uid) % 2));

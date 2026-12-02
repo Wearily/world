@@ -196,6 +196,7 @@ async function start() {
     if (e.key === ',') stepSpeed(-1);
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
+    if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads
     if (e.key === 'p' || e.key === 'P') {
       // pan to the nearest person; press again to hop on to the next one out
       const c = camera.center();

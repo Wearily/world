@@ -40,12 +40,12 @@ const MEAT = 0.06;
 
 export const Task = {
   Idle: 0, Sleep: 1, Eat: 2, Drink: 3, Gather: 4, Hunt: 5, Scavenge: 6, Wood: 7, Tend: 8, Build: 9,
-  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19,
+  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19, Visit: 20,
 } as const;
 export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gathering', 'hunting', 'scavenging', 'fetching firewood',
-  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat'];
+  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band'];
 /** Emotes shown over people's heads: 1 love, 2 anger, 3 talking, 4 grief, 5 sharing, 6 hurt feelings */
-export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6 } as const;
+export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, Hungry: 7, Sick: 8, Idea: 9, Baby: 10 } as const;
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness'];
 
@@ -101,6 +101,8 @@ export interface Society {
   /** while the band is on the move: where to */
   move: Move | null;
   events: LogEntry[];
+  /** every event ever logged (the list above keeps only the latest 60) */
+  eventsTotal: number;
   births: number; deaths: number[]; discoveries: number;
   /** food brought into the store / eaten from it / eaten straight while foraging (running totals) */
   foodIn: number; foodEaten: number; foodField: number;
@@ -130,6 +132,8 @@ export interface Society {
    * by useBand() while that band is stepped, so person-level code reads them unchanged.
    */
   bands: Band[]; band: Int32Array; cur: number;
+  /** a visitor's host band (-1 = not visiting) and how long they have stayed (days) */
+  visiting: Int32Array; visitT: Float32Array; visitDay: Int32Array;
 }
 
 /**
@@ -141,6 +145,10 @@ export interface Move { x: number; y: number; shelter: number; ember: boolean; s
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
   id: number; name: string; parent: number; founded: number;
+  /** how much this band feels the other bands are "us" (−1..1), by band id (docs/EARLY-LIFE.md §4) */
+  affinity: number[];
+  /** the band's marker colour (ochre headband or necklace), an index into the renderer's palette */
+  color: number;
   camp: number; move: Society['move']; home: Society['home']; forage: number; embers: number;
   tradition: Society['tradition']; places: Place[];
 }
@@ -309,14 +317,14 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
-    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [],
+    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], eventsTotal: 0,
     births: 0, deaths: [0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), grief: new Float32Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
-    bands: [], band: new Int32Array(N), cur: 0,
+    bands: [], band: new Int32Array(N), cur: 0, visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N),
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -362,7 +370,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   // a tendency, not a rule: in most forager groups men did more of the big-game hunting
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
-  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0;
+  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -378,6 +386,7 @@ function log(s: Society, i: number, day: number, text: string) {
 function event(s: Society, day: number, text: string) {
   if (s.bands.length > 1 && s.bands[s.cur]) text = `${s.bands[s.cur].name}: ${text}`;
   s.events.push({ day, text });
+  s.eventsTotal++;
   if (s.events.length > 60) s.events.shift();
 }
 
@@ -608,6 +617,117 @@ function dailySocial(s: Society, day: number) {
   }
 }
 
+// ── between bands: affinity, visits, rival ground (docs/EARLY-LIFE.md §4) ──────────
+
+function shiftAffinity(s: Society, a: number, b: number, d: number) {
+  const A = s.bands[a], B = s.bands[b];
+  if (!A || !B || a === b) return;
+  A.affinity[b] = Math.max(-1, Math.min(1, (A.affinity[b] ?? 0) + d));
+  B.affinity[a] = Math.max(-1, Math.min(1, (B.affinity[a] ?? 0) + d));
+}
+
+/** How the land near (x, y) feels given who camps there: near friends is good, near rivals is not. */
+function neighbours(s: Society, x: number, y: number): number {
+  let v = 0;
+  const me = s.bands[s.cur];
+  if (!me) return 0;
+  for (const o of s.bands) {
+    if (o.id === s.cur || bandSize(s, o.id) === 0) continue;
+    const oc = s.camps[o.camp];
+    if (!oc || oc.left >= 0) continue;
+    const d = Math.hypot(oc.x - x, oc.y - y);
+    if (d > 40) continue;
+    const aff = me.affinity[o.id] ?? 0;
+    // too close crowds the hunting; rivals are kept well away, kin a day or two off is welcome
+    v += d < 22 ? -0.8 : aff < 0 ? aff * 0.6 : aff * 0.08;
+  }
+  return v;
+}
+
+const campOf = (s: Society, b: Band) => { const c = s.camps[b.camp]; return c && c.left < 0 ? c : undefined; };
+
+/**
+ * Once a day, between every pair of bands: feeling drifts apart without contact and is held up by
+ * shared kin; bands on top of each other compete for game (and can come to words); and a band may
+ * send a few people to visit kin in another.
+ */
+function bandRelations(s: Society, day: number) {
+  const r = s.rng;
+  const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
+  for (const a of live) for (const b of live) {
+    if (a.id >= b.id) continue;
+    const ca = campOf(s, a), cb = campOf(s, b);
+    // kin across the two bands keep the feeling alive
+    let kin = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === a.id) {
+      const m = s.mother[i], p = s.partner[i];
+      if ((m >= 0 && s.alive[m] && s.band[m] === b.id) || (p >= 0 && s.alive[p] && s.band[p] === b.id)) kin++;
+      for (let j = 0; j < s.n; j++) if (s.alive[j] && s.band[j] === b.id && s.mother[j] === i) kin++;
+    }
+    shiftAffinity(s, a.id, b.id, -0.004 + Math.min(0.006, kin * 0.0015));
+    if (!ca || !cb) continue;
+    const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+    // crowding the same ground: the game thins and tempers fray
+    if (d < 20) {
+      shiftAffinity(s, a.id, b.id, -0.01);
+      if ((a.affinity[b.id] ?? 0) < -0.1 && r() < 0.15) {
+        const x = pick(s, a.id, r), y = pick(s, b.id, r);
+        if (x >= 0 && y >= 0) {
+          event(s, day, `Hunters of ${a.name} and ${b.name} met on the same ground.`);
+          quarrel(s, x, y, day, 'hunting grounds');
+          shiftAffinity(s, a.id, b.id, -0.08);
+        }
+      }
+    }
+  }
+  // visits: a band sends one or two people to see kin in a band camped within a few days' walk
+  for (const a of live) {
+    if (a.move || r() > 0.08) continue;
+    const ca = campOf(s, a);
+    if (!ca) continue;
+    const near = live.filter((b) => b.id !== a.id && !b.move && campOf(s, b) && Math.hypot(campOf(s, b)!.x - ca.x, campOf(s, b)!.y - ca.y) < 60);
+    if (!near.length) continue;
+    const b = near[Math.floor(r() * near.length)];
+    const who: number[] = [];
+    for (let i = 0; i < s.n && who.length < 2; i++) {
+      if (!s.alive[i] || s.band[i] !== a.id || s.age[i] < ADULT || s.pregnant[i] > 0 || s.visiting[i] >= 0) continue;
+      const t = s.task[i];
+      if (t === Task.Hunt || t === Task.Travel || t === Task.Flee || t === Task.Build || t === Task.Visit || s.energy[i] < 0.45) continue;
+      if (r() < 0.35) who.push(i);
+    }
+    if (!who.length) continue;
+    for (const i of who) { s.visiting[i] = b.id; s.visitT[i] = 0; s.visitDay[i] = day; set(s, i, Task.Visit, `Visiting ${b.name}`); log(s, i, day, `Set off to visit ${b.name}.`); }
+  }
+}
+
+function pick(s: Society, band: number, r: () => number): number {
+  const xs: number[] = [];
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === band && s.age[i] >= ADULT) xs.push(i);
+  return xs.length ? xs[Math.floor(r() * xs.length)] : -1;
+}
+
+function arriveVisit(s: Society, i: number, host: number, day: number) {
+  const mine = s.band[i];
+  const aff = s.bands[host].affinity[mine] ?? 0;
+  if (aff > -0.1) {
+    shiftAffinity(s, mine, host, 0.05);
+    feel(s, i, EMOTE.Talk);
+    event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
+  } else {
+    shiftAffinity(s, mine, host, -0.03);
+    feel(s, i, EMOTE.Hurt);
+    event(s, day, `${s.name[i]} of ${s.bands[mine].name} visited ${s.bands[host].name} and was coldly received.`);
+    s.visitT[i] = 0.9; // a short stay
+  }
+  s.visitT[i] += 0.01;
+}
+
+function endVisit(s: Society, i: number, day: number) {
+  if (s.visiting[i] >= 0) log(s, i, day, `Came home from visiting ${s.bands[s.visiting[i]]?.name ?? 'another band'}.`);
+  s.visiting[i] = -1; s.visitT[i] = 0;
+  set(s, i, Task.Return, 'Home from a visit');
+}
+
 /**
  * Breaking camp: everyone falls in behind the most respected adult, the rest by standing, small
  * children beside their mothers; the embers go in a horn. The file walks at a steady pace.
@@ -626,7 +746,7 @@ function startMove(s: Society, w: WorldData, day: number) {
   buildHomeField(s, w);
   const lead = order[0];
   event(s, day, `At first light they broke camp and set off, ${lead !== undefined ? `${s.name[lead]} leading` : 'together'}.${m.ember ? ' They carry embers.' : ''}`);
-  for (const i of order) { set(s, i, Task.Travel, 'The band is moving camp'); log(s, i, day, 'Broke camp and set off with the band.'); }
+  for (const i of order) { s.visiting[i] = -1; s.visitT[i] = 0; set(s, i, Task.Travel, 'The band is moving camp'); log(s, i, day, 'Broke camp and set off with the band.'); }
 }
 
 /**
@@ -644,12 +764,14 @@ function marryOut(s: Society, i: number, day: number): number {
     if (!s.alive[j] || s.band[j] === s.cur || s.partner[j] >= 0 || s.sex[j] === s.sex[i] || s.age[j] < ADULT || kin(i, j)) continue;
     const other = s.camps[s.bands[s.band[j]].camp];
     if (!other || other.left >= 0 || Math.hypot(other.x - here.x, other.y - here.y) > 60) continue;
+    if ((s.bands[s.cur].affinity[s.band[j]] ?? 0) < 0.25) continue; // no marrying into a band you don't trust
     const gap = Math.abs(s.age[i] - s.age[j]);
     if (gap > 15 * YEAR) continue;
     const d = gap + s.rng() * 4 * YEAR;
     if (d < bd) { bd = d; best = j; }
   }
   if (best < 0) return -1;
+  shiftAffinity(s, s.cur, s.band[best], 0.12); // a marriage binds the two bands
   const res = s.tradition.residence;
   const wife = s.sex[i] === 0 ? i : best, husband = wife === i ? best : i;
   const mover = res === 0 ? wife : res === 1 ? husband : (bandSize(s, s.band[i]) > bandSize(s, s.band[best]) ? best : i);
@@ -659,6 +781,7 @@ function marryOut(s: Society, i: number, day: number): number {
     set(s, k, Task.Return, `Going to live with ${s.bands[to].name}`);
   }
   const fromName = s.bands[from].name, toName = s.bands[to].name;
+  s.eventsTotal++;
   s.events.push({ day, text: `${s.name[i]} and ${s.name[best]} married across bands; ${s.name[mover]} left ${fromName} to live with ${toName}.` });
   if (s.events.length > 60) s.events.shift();
   return best;
@@ -705,6 +828,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const id = s.bands.length;
   const nb: Band = {
     id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp,
+    affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8,
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
     // customs carry over, with a little drift (a new band does some things its own way)
@@ -712,6 +836,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     places: b.places.map((p) => ({ ...p })),
   };
   if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
+  for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
   s.bands.push(nb);
   nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]);
   for (const i of leaving) { s.band[i] = id; set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
@@ -872,6 +997,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     keepBand(s, b);
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) maybeSplit(s, w, eco, fauna, b, day); keepBand(s, b); }
+  if (daily && s.bands.length > 1) bandRelations(s, day);
   updatePresence(s);
 }
 
@@ -950,6 +1076,11 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   s.age[i] += DAY;
   if (s.emoteT[i] > 0) { s.emoteT[i] -= DAY; if (s.emoteT[i] <= 0) s.emote[i] = 0; }
   if (s.grief[i] > 0.5 && s.emote[i] === 0 && s.rng() < DT / 20) feel(s, i, EMOTE.Grief, 0.2);
+  // now and then show what is wrong: hunger, wounds or sickness
+  if (s.emote[i] === 0 && s.rng() < DT / 30) {
+    if (s.energy[i] < 0.25 && s.age[i] >= 2 * YEAR) feel(s, i, EMOTE.Hungry, 0.2);
+    else if (s.health[i] < 0.5) feel(s, i, EMOTE.Sick, 0.2);
+  }
   if (s.age[i] > ADULT && s.age[i] - DAY <= ADULT) log(s, i, day, 'Came of age.');
   // babies: mothers feed them
   const m = s.mother[i];
@@ -967,6 +1098,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         if (dad >= 0) { s.opinion[dad * MAX_PEOPLE + b] = 0.7; s.opinion[b * MAX_PEOPLE + dad] = 0.7; }
         s.births++;
         log(s, i, day, `Gave birth to ${s.name[b]}.`);
+        feel(s, i, EMOTE.Baby, 0.6);
         event(s, day, `${s.name[b]} was born to ${s.name[i]}.`);
       }
     }
@@ -1050,6 +1182,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   s.stalking[i] = 0;
 
   if (s.move && s.move.started) {
+    if (s.visiting[i] >= 0) { s.visiting[i] = -1; s.visitT[i] = 0; }
     // on the march they eat from what they carry
     if (s.energy[i] < 0.4 && c && c.food > 0.05) { const take = Math.min(c.food, 0.3); c.food -= take; s.energy[i] += take; s.foodEaten += take; }
     if (s.thirst[i] > 0.6 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty on the way'); return; }
@@ -1085,6 +1218,14 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (t === Task.Eat && s.energy[i] < 0.95 && c && edible(c) > 0) return;
 
   // sleep
+  // a visit is a day trip: home by nightfall, otherwise back to it once fed and watered
+  // visitors sleep where night finds them (on the trail or at the host fire), then carry on
+  if (s.visiting[i] >= 0) {
+    if (day - s.visitDay[i] > 8 || s.energy[i] < 0.25) { endVisit(s, i, day); return; }
+    if (night && s.fatigue[i] > 0.25) { set(s, i, Task.Sleep, 'Sleeping out, visiting'); return; }
+    if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
+    if (t !== Task.Visit && t !== Task.Eat && t !== Task.Drink) { set(s, i, Task.Visit, `Visiting ${s.bands[s.visiting[i]]?.name}`); return; }
+  }
   // foragers out working keep at it into the dusk; idle hands turn in early
   const working = t === Task.Gather || t === Task.Hunt || t === Task.Fish || t === Task.Wood || t === Task.Scavenge;
   if (night && s.fatigue[i] > (working ? 0.45 : 0.25)) {
@@ -1100,6 +1241,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   // committed tasks run until they finish
   if (s.task[i] !== Task.Idle && s.task[i] !== Task.Socialize && s.task[i] !== Task.Play && s.task[i] !== Task.Knap && s.task[i] !== Task.Eat && s.task[i] !== Task.Sleep) return;
 
+  if (t === Task.Visit) return;
   if (child) { set(s, i, Task.Play, 'Playing near camp'); return; }
   if (s.grief[i] > 0.5 && s.energy[i] > 0.4) { set(s, i, Task.Socialize, 'Mourning'); return; }
   if (!c) return;
@@ -1359,7 +1501,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     }
     case Task.Return: home(); break;
     case Task.Sleep: {
-      if (!c) break;
+      if (!c || s.visiting[i] >= 0) break; // visitors sleep where they are
       const [hx, hy] = campSpot(s, i);
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
@@ -1380,6 +1522,41 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       else { take = Math.min(take, c.meat); c.meat -= take; take *= 0.8; }
       s.energy[i] += take; s.foodEaten += take;
       if (s.energy[i] > 0.95 || edible(c) <= 0) set(s, i, Task.Idle, 'Fed');
+      break;
+    }
+    case Task.Visit: {
+      // walking over to another band's camp, staying a day or two, then home
+      const host = s.visiting[i];
+      const hc = host >= 0 ? s.camps[s.bands[host].camp] : undefined;
+      if (!hc || hc.left >= 0 || s.visitT[i] > 1.2) { endVisit(s, i, day); break; }
+      if (Math.hypot(hc.x - s.x[i], hc.y - s.y[i]) > 2.5) {
+        // living off the land on the way: a hungry traveller stops to pick what grows here
+        const vt = tileOf(w, s.x[i], s.y[i]);
+        if (s.energy[i] < 0.5 && vt >= 0) {
+          const got = eco.berries[vt] > 0.03 ? graze(eco, vt, 'berries', 0.015) * 3 : graze(eco, vt, 'shrub', 0.005) * 2.8 + graze(eco, vt, 'grass', 0.009) * 1.8;
+          if (got > 0.002) { s.energy[i] += got; s.foodField += got; break; }
+        }
+        if (step(s, w, i, hc.x + 1.2, hc.y + 0.8, WALK) === 0 && s.stuck[i] > 10) endVisit(s, i, day);
+        break;
+      }
+      if (s.visitT[i] === 0) arriveVisit(s, i, host, day);
+      s.visitT[i] += DAY;
+      // guests are fed from the host's store (hospitality, remembered and returned)
+      if (s.energy[i] < 0.6 && hc.food > 0.1) { const take = Math.min(0.02, hc.food); hc.food -= take; s.energy[i] += take; }
+      // news, stories and know-how pass both ways at the host fire
+      for (let j = 0; j < s.n; j++) {
+        if (!s.alive[j] || s.band[j] !== host || Math.abs(s.x[j] - s.x[i]) > 3 || Math.abs(s.y[j] - s.y[i]) > 3) continue;
+        if (s.rng() < DT / 20) { bump(s, i, j, 0.03); bump(s, j, i, 0.03); }
+        const give = s.knows[i] & ~s.knows[j], get = s.knows[j] & ~s.knows[i];
+        if ((give || get) && s.rng() < DT / 60) {
+          const [from, to, bits] = give && (!get || s.rng() < 0.5) ? [i, j, give] : [j, i, get];
+          for (let k = 0; k < KNOWLEDGE.length; k++) if (bits & (1 << k)) {
+            s.knows[to] |= 1 << k;
+            event(s, day, `${s.name[to]} learned ${KNOWLEDGE[k].name.toLowerCase()} from ${s.name[from]} of ${s.bands[s.band[from]].name}.`);
+            break;
+          }
+        }
+      }
       break;
     }
     case Task.Cook: {
@@ -1615,6 +1792,7 @@ function learn(s: Society, i: number, bit: number, day: number, how: string) {
   s.discoveries++;
   const k = KNOWLEDGE.findIndex((_, n) => 1 << n === bit);
   log(s, i, day, `Discovered ${KNOWLEDGE[k].name.toLowerCase()}!`);
+  feel(s, i, EMOTE.Idea, 0.6);
   event(s, day, `${s.name[i]} ${how}.`);
 }
 
@@ -1668,13 +1846,13 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const days = day - c.founded;
   if (days < 4) return;
   const r = s.rng;
-  let best = current, bx = 0, by = 0, bsh = 0;
+  let best = current + neighbours(s, c.x, c.y), bx = 0, by = 0, bsh = 0;
   let remembered: (typeof s.places)[number] | null = null;
   const consider = (x: number, y: number, sh: number) => {
     const d = Math.hypot(x - c.x, y - c.y);
     if (d < 8 || d > 32) return;
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) return;
-    const sc = siteScore(s, w, eco, fauna, x, y, sh, cold) - d * 0.006;
+    const sc = siteScore(s, w, eco, fauna, x, y, sh, cold) - d * 0.006 + neighbours(s, x, y);
     if (sc > best) { best = sc; bx = x; by = y; bsh = sh; remembered = null; }
   };
   for (let k = 0; k < 60; k++) {
@@ -1688,7 +1866,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     if (p.season !== seasonNext || p.yield < avgYield) continue;
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < 8 || d > 60 || !reachable(w, c.x, c.y, p.x, p.y, START_KNOWLEDGE)) continue;
-    const sc = siteScore(s, w, eco, fauna, p.x, p.y, p.shelter, cold) * (1.15 + 0.05 * Math.min(4, p.visits)) - d * 0.004;
+    const sc = siteScore(s, w, eco, fauna, p.x, p.y, p.shelter, cold) * (1.15 + 0.05 * Math.min(4, p.visits)) - d * 0.004 + neighbours(s, p.x, p.y);
     if (sc > best) { best = sc; bx = p.x; by = p.y; bsh = p.shelter; remembered = p; }
   }
   // known shelters nearby
@@ -1699,13 +1877,14 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     }
   }
   const hungry = c.food < 1.5 && siteFood(w, eco, c.x, c.y, r) < 0.5;
-  const margin = hungry ? 1.02 : days > 15 ? 1.1 : 1.25;
+  const crowded = neighbours(s, c.x, c.y) < -0.5; // another band on our ground
+  const margin = hungry || crowded ? 1.02 : days > 15 ? 1.1 : 1.25;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
   const reason = remembered ? `it is time for the ${SEASONS[remembered.season]} camp they know${remembered.visits > 1 ? ' well' : ''}`
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
-    : hungry ? 'food here is running out' : 'there is better land';
+    : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow
   s.move = { x: bx, y: by, shelter: bsh, ember, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [] };
@@ -1748,7 +1927,7 @@ export function settleIn(s: Society, w: WorldData) {
   // the founding people's customs: how they bury, share and settle quarrels
   const r = s.rng;
   s.tradition = { burial: (r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0) as 0 | 1 | 2, kinFirst: r() < 0.35, talkItOut: r() < 0.65, residence: (r() < 0.45 ? 0 : r() < 0.4 ? 1 : 2) as 0 | 1 | 2 };
-  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places }];
+  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places }];
   s.band.fill(0); s.cur = 0;
   // everyone starts knowing everyone: mothers and children, partners close; the rest friendly
   for (let i = 0; i < s.n; i++) for (let j = 0; j < s.n; j++) {
