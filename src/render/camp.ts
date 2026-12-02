@@ -205,6 +205,33 @@ function knapFloor(level: number): Painter {
   return p;
 }
 
+/** Drying rack: two forked posts and a crossbar, hung with strips of meat (more as the store grows). */
+function rack(level: number): Painter {
+  const p = new Painter(16, 16);
+  const post = hex('#5e4228'), bar = hex('#7a5638');
+  p.vline(1, 3, 15, post); p.vline(14, 3, 15, post); p.set(0, 2, post); p.set(2, 2, post); p.set(13, 2, post); p.set(15, 2, post);
+  p.hline(1, 14, 3, bar); p.hline(1, 14, 8, bar);
+  const strip = [hex('#7a2e24'), hex('#8e3a2c'), hex('#5e2a20')];
+  const n = Math.min(12, Math.round(level * 12));
+  for (let k = 0; k < n; k++) {
+    const row = k < 6 ? 4 : 9, x = 3 + (k % 6) * 2;
+    for (let y = 0; y < 4 - (k % 2); y++) p.set(x, row + y, strip[(k + y) % 3]);
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A haunch on a green-wood spit over the fire, while someone roasts. */
+function spit(): Painter {
+  const p = new Painter(18, 9);
+  const stick = hex('#6a4a2e');
+  p.line(1, 8, 3, 2, stick); p.line(16, 8, 14, 2, stick); p.hline(2, 15, 3, stick);
+  p.ellipse(9, 4, 3, 2, (_x, y) => (y < 4 ? hex('#a8582c') : hex('#7a3a1c')));
+  p.set(8, 3, hex('#d08048'));
+  p.outline(COL.outline);
+  return p;
+}
+
 /** Radius (tiles) of trodden ground: a fresh camp is a small scuffed patch that spreads with use. */
 const groundR = (c: CampSnapshot) => (c.active ? Math.min(2.6, 0.9 + c.age * 0.22) : Math.min(1.2, 0.6 + c.age * 0.1));
 
@@ -232,7 +259,7 @@ export class CampLayer {
 
   /** Rebuild when the camps change (cheap: a handful of sprites). Returns the trodden-ground tiles. */
   setCamps(camps: CampSnapshot[], width: number, height: number): Uint8Array | null {
-    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4)).join('')}`).join('|');
+    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.cooking ? 1 : 0}:${Math.min(4, Math.ceil(c.dried / 2))}:${c.meat > 0.5 ? 1 : 0}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4)).join('')}`).join('|');
     this.fires = camps.filter((c) => c.active && c.fire > 0).map((c) => ({ x: c.x * TILE, y: (c.y + 0.3) * TILE, strength: c.fire }));
     if (key === this.key) return null;
     this.key = key;
@@ -262,13 +289,19 @@ export class CampLayer {
         const hx = c.x * TILE, hy = (c.y + 0.5) * TILE;
         const wood = Math.min(9, Math.round(c.wood));
         if (wood > 0) add(art(`wood:${wood}`, () => woodpile(wood)), hx - 26, hy + 12, hy + 12);
-        const food = Math.min(4, Math.ceil(c.food / 4));
+        const food = Math.min(4, Math.ceil(c.food / 4)) + (c.meat > 0.5 && c.food < 12 ? 1 : 0);
         if (food > 0) add(art(`food:${food}`, () => foodStore(food)), hx + 24, hy - 8, hy - 8);
         const hides = Math.min(2, Math.floor(c.hides));
         if (hides > 0) add(art(`hides:${hides}`, () => hideFrame(hides)), hx + 30, hy + 16, hy + 16);
+        if (c.cooking && c.fire > 0) add(art('spit', spit), hx, hy - 1, hy + 2);
       }
       for (const st of c.structures) {
         const px = st.x * TILE, py = (st.y + 0.5) * TILE;
+        if (st.kind === 'rack') {
+          const lv = Math.min(4, Math.ceil(c.dried / 2)) / 4;
+          add(art(`rack:${lv}`, () => rack(lv)), px, py + 4, py + 4, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+          continue;
+        }
         if (st.kind === 'knap') {
           const lv = Math.round(st.progress * 4) / 4;
           add(art(`knap:${lv}`, () => knapFloor(lv)), px, py + 4, -1e6 + py);

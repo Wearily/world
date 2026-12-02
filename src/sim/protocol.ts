@@ -74,7 +74,9 @@ export interface CampSnapshot {
   fire: number;
   /** stores, drawn as piles: food (energy units), firewood (armfuls), hides */
   food: number; wood: number; hides: number;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap'; owner?: number; x: number; y: number; progress: number; angle: number }[];
+  /** raw and dried meat; someone roasting at the fire right now */
+  meat: number; dried: number; cooking: boolean;
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack'; owner?: number; x: number; y: number; progress: number; angle: number }[];
 }
 
 export type ToSim =
