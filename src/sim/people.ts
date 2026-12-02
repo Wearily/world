@@ -105,6 +105,9 @@ export interface Society {
   events: LogEntry[];
   /** every event ever logged (the list above keeps only the latest 60) */
   eventsTotal: number;
+  /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
+   *  that have any; `path` is 0 none, 1 faint track, 2 trail, 3 path; `pathVersion` bumps when a level changes */
+  wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
   births: number; deaths: number[]; discoveries: number;
   /** food brought into the store / eaten from it / eaten straight while foraging (running totals) */
   foodIn: number; foodEaten: number; foodField: number;
@@ -328,6 +331,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], eventsTotal: 0,
+    wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0,
     births: 0, deaths: [0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
@@ -1163,7 +1167,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
   if (daily && s.bands.length > 1) { bandRelations(s, day); gatherings(s, w, day, phase); feast(s, day); }
-  if (daily) noteKnowledge(s, day);
+  if (daily) { noteKnowledge(s, day); wearDaily(s); }
   updatePresence(s);
 }
 
@@ -1561,6 +1565,47 @@ function pickFishSpot(s: Society, w: WorldData, eco: Ecology, i: number): boolea
   return true;
 }
 
+// ── paths ───────────────────────────────────────────────────────────────────
+// Feet wear the ground: every tile walked through gains wear, and wear fades as the grass grows
+// back (a few % a day). Where people go the same way day after day (camp to water, camp to the
+// berry thickets) a trail appears, then a bare path. Paths are a little quicker to walk, and they
+// outlast the camp that made them for a few weeks: later bands find the old ways.
+
+const WEAR_FADE = 0.95;
+const LEVEL_UP = [10, 30, 80], LEVEL_DOWN = [6, 20, 60], WEAR_MAX = 240;
+const PATH_SPEED = [1, 1.03, 1.07, 1.12];
+
+function wearDaily(s: Society) {
+  for (const t of s.worn) {
+    const v = s.wear[t] * WEAR_FADE;
+    const was = s.path[t];
+    let lvl = was;
+    while (lvl < 3 && v >= LEVEL_UP[lvl]) lvl++;
+    while (lvl > 0 && v < LEVEL_DOWN[lvl - 1]) lvl--;
+    if (lvl !== was) { s.path[t] = lvl; s.pathVersion++; }
+    if (v < 0.5) { s.wear[t] = 0; s.worn.delete(t); } else s.wear[t] = v;
+  }
+}
+
+const LOOK = 1.6, TRAIL_ANGLES = [0, 0.35, -0.35, 0.7, -0.7];
+function followTrail(s: Society, w: WorldData, x: number, y: number, base: number): number {
+  let best = base, bestScore = -Infinity;
+  for (const off of TRAIL_ANGLES) {
+    const a = base + off, t = tileOf(w, x + Math.cos(a) * LOOK, y + Math.sin(a) * LOOK);
+    if (t < 0) continue;
+    const score = Math.cos(off) + Math.min(1, s.wear[t] / 40) * 0.6;
+    if (score > bestScore) { bestScore = score; best = a; }
+  }
+  return best;
+}
+
+/** The worn tiles as a flat list (tile * 4 + level), for the renderer. */
+export function pathList(s: Society): number[] {
+  const out: number[] = [];
+  for (const t of s.worn) if (s.path[t]) out.push(t * 4 + s.path[t]);
+  return out;
+}
+
 // ── acting ──────────────────────────────────────────────────────────────────
 
 function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed: number): number {
@@ -1570,13 +1615,17 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
   const ti = tileOf(w, s.x[i], s.y[i]);
   if (ti >= 0) {
     if (w.terrain[ti] === 2) speed *= 0.6; else if (w.terrain[ti] === 1) speed *= 0.9;
+    speed *= PATH_SPEED[s.path[ti]];
     if (ecoRef && ecoRef.snow[ti] > 0.4) {
       if (knows(s.knows[i], K.snowshoes)) speed *= 0.9;
       else { speed *= 0.55; if (s.rng() < DT / (40 * 60)) learn(s, i, K.snowshoes, dayNow, 'tied branches and hide into snowshoes'); }
     }
   }
   const stp = Math.min(d, speed * DT);
-  const base = Math.atan2(dy, dx);
+  let base = Math.atan2(dy, dx);
+  // desire lines: a walker drifts onto trodden ground that lies roughly the same way, so many
+  // feet going much the same way gather into one trail (and an old path pulls people onto it)
+  if (speed <= WALK * 1.6 && d > 2.5) base = followTrail(s, w, s.x[i], s.y[i], base);
   // standing where no one could walk (thawed ice, a flooded bank): wade out any way at all
   const marooned = !personWalkable(w, s.x[i], s.y[i], s.knows[i]);
   for (const off of [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2]) {
@@ -1584,6 +1633,7 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
     if (!marooned && !personWalkable(w, nx, ny, s.knows[i])) continue;
     s.x[i] = nx; s.y[i] = ny;
     s.stuck[i] = 0;
+    if (ti >= 0) { const v = s.wear[ti] + stp; s.wear[ti] = v > WEAR_MAX ? WEAR_MAX : v; if (v === stp) s.worn.add(ti); }
     const cx = Math.cos(a), cy = Math.sin(a);
     s.dir[i] = Math.abs(cx) > Math.abs(cy) ? (cx > 0 ? 2 : 3) : cy > 0 ? 0 : 1;
     s.moving[i] = speed > WALK * 1.6 ? 2 : 1;

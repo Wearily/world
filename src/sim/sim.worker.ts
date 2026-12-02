@@ -7,7 +7,7 @@ import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
 import { KNOWLEDGE } from './knowledge';
-import { Task, createSociety, settleIn, stepSociety, type Society } from './people';
+import { Task, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
 import type { FaunaSnapshot, FromSim, NatureSnapshot, SocietySnapshot, ToSim, WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
 
@@ -150,6 +150,7 @@ function sendPerson() {
   } });
 }
 
+let sentPaths = -1;
 function sendDetail() {
   const s = society;
   if (!s) return;
@@ -160,7 +161,8 @@ function sendDetail() {
     const c = s.camps[b.camp];
     return { id: b.id, name: b.name, color: b.color, size, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
-  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })) } });
+  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
+  sentPaths = s.pathVersion;
 }
 
 function sendTime() {
@@ -204,7 +206,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       weather = createWeather(world);
       eco = createEcology(world);
       fauna = createFauna(world);
-      society = createSociety(world, eco, fauna);
+      society = createSociety(world, eco, fauna); sentPaths = -1;
       settleIn(society, world);
       tick = START_TICK;
       for (let t = 0; t < (msg.startDay ?? 0) * TICKS_PER_DAY; t++) step();

@@ -105,6 +105,8 @@ export interface SocietyDetail {
   events: { day: number; text: string }[];
   /** graves and middens on the land */
   marks: { kind: 'grave' | 'midden'; x: number; y: number; day: number; style: number; name: string }[];
+  /** worn tiles (tile * 4 + level: 1 track, 2 trail, 3 path); only sent when they changed */
+  paths?: number[];
 }
 
 /** Everything the person card shows about one person (sent a few times a second while selected). */
