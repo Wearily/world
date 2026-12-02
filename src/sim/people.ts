@@ -1922,7 +1922,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (knows(s.knows[i], K.diggingStick)) got *= 1.35;
         else if (s.rng() < DT / 700) learn(s, i, K.diggingStick, day, 'hardened a stick in the fire to dig out roots');
         if (knows(s.knows[i], K.grinding)) got *= 1.2;
-        else if (knows(s.knows[i], K.baskets) && knows(s.knows[i], K.cookingRoots) && eco.grass[ti] > 0.4 && s.rng() < DT / 5000) learn(s, i, K.grinding, day, 'crushed grass seed on a flat stone into meal');
+        else if (knows(s.knows[i], K.baskets) && knows(s.knows[i], K.cookingRoots) && eco.grass[ti] > 0.3 && s.rng() < DT / 2500) learn(s, i, K.grinding, day, 'crushed grass seed on a flat stone into meal');
       }
       // round a base camp, tended stands (cleared, replanted, seeded) give more
       if (c && c.base && knows(s.knows[i], K.tending) && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 10) got *= 1.25;
@@ -2026,7 +2026,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // stalk in close, then throw: a hafted spear carries further than a thrust
       const bow = knows(s.knows[i], K.bow);
       const reach = bow ? 6.5 : knows(s.knows[i], K.spear) ? 4.2 : 3.2;
-      if (!bow && knows(s.knows[i], K.spear) && knows(s.knows[i], K.snares) && s.rng() < DT / 6000) learn(s, i, K.bow, day, 'bent a stave with a cord and shot a small spear far and true: a bow');
+      if (!bow && knows(s.knows[i], K.spear) && knows(s.knows[i], K.snares) && s.rng() < DT / 3000) learn(s, i, K.bow, day, 'bent a stave with a cord and shot a small spear far and true: a bow');
       if (knows(s.knows[i], K.cordage) && !knows(s.knows[i], K.snares) && SPECIES[fauna.species[j]].mass < 10 && s.rng() < DT / 300) learn(s, i, K.snares, day, 'set a loop of cord on a hare run');
       s.stalking[i] = d > reach && !fleeing ? 1 : 0;
       if (d < reach) { // throw
@@ -2215,7 +2215,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     if (sc > best) { best = sc; bx = p.x; by = p.y; bsh = p.shelter; remembered = p; }
   }
   // the winter home: when the cold is coming, the band goes back to its pit houses
-  const homeBase = cold > 0.05 || (phase > 0.55 && phase < 0.95) ? oldBase(s, c.x, c.y, 60) : undefined;
+  const homeBase = phase > 0.55 && phase < 0.95 ? oldBase(s, c.x, c.y, 60) : undefined;
   if (homeBase && reachable(w, c.x, c.y, homeBase.x, homeBase.y, START_KNOWLEDGE)) {
     const d = Math.hypot(homeBase.x - c.x, homeBase.y - c.y);
     const sc = siteScore(s, w, eco, fauna, homeBase.x, homeBase.y, 0, cold) * 1.6 + 0.05 - d * 0.003 + neighbours(s, homeBase.x, homeBase.y);
