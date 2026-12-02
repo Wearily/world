@@ -49,7 +49,7 @@ export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, 
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
 export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse';
 export interface Structure {
@@ -58,6 +58,8 @@ export interface Structure {
   owner?: number;
   /** how a shelter is built, from what grows round the camp: 0 bough lean-to, 1 bark dome (forest), 2 reed hut (marsh, shore), 3 grass dome (open country) */
   style?: number;
+  /** a field: how far the crop has grown (0 bare … 1 ripe); its progress is the sowing */
+  grow?: number;
 }
 export interface Camp {
   id: number;
@@ -278,6 +280,9 @@ export function personWalkable(w: WorldData, x: number, y: number, mask = 0): bo
 let ecoRef: Ecology | null = null;
 let dayNow = 0;
 let tickNow = 0;
+let phaseNow = 0;
+/** what the band being stepped knows between them (ideas combine across people) */
+let bandMaskNow = 0;
 /** people alive in the band this tick (crowded camps breed disease) */
 let crowd = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
@@ -448,12 +453,12 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   if (home) {
     const away = day - home.left;
     c.base = true;
-    for (const t of home.structures) if (t.kind === 'pithouse' || t.kind === 'rack') {
+    for (const t of home.structures) if (t.kind === 'pithouse' || t.kind === 'rack' || t.kind === 'field') {
       // a roof left a long while slumps and needs work before it is lived in again
       if (t.kind === 'pithouse' && away > 30) t.progress = Math.min(t.progress, 0.75);
       c.structures.push(t);
     }
-    home.structures = home.structures.filter((t) => t.kind !== 'pithouse' && t.kind !== 'rack');
+    home.structures = home.structures.filter((t) => t.kind !== 'pithouse' && t.kind !== 'rack' && t.kind !== 'field');
     home.base = false;
     event(s, day, 'They came home to their pit houses.');
   }
@@ -1187,6 +1192,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   seasonNow = season;
   dayNow = day;
   tickNow = tick;
+  phaseNow = phase;
   ecoRef = eco;
   const daily = tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25);
   if (daily) { computeFamilies(s); dailySocial(s, day); }
@@ -1204,6 +1210,8 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
 }
 
 function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number, day: number, phase: number, season: number, dp: number, night: boolean, daily: boolean) {
+  bandMaskNow = 0;
+  for (let j = 0; j < s.n; j++) if (member(s, j)) bandMaskNow |= s.knows[j];
   const c = s.camps[s.camp];
   // camp upkeep: the fire burns down, food spoils
   if (c) {
@@ -1472,7 +1480,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (c.meat > 0.3 && c.fire > 0 && busy(s, Task.Cook) < 2) options.push([Task.Cook, 0.8 + Math.min(0.3, c.meat * 0.05), 'Meat to roast before it spoils']);
   const rack = c.structures.find((st) => st.kind === 'rack');
   if (c.meat > 1 && rack && rack.progress >= 1 && busy(s, Task.Dry) < 2) options.push([Task.Dry, 0.75 + (phase > 0.45 && phase < 0.8 ? 0.2 : 0), 'Drying meat for the lean months']);
-  const unbuilt = c.structures.some((st) => st.progress < 1 && st.kind !== 'knap');
+  const unbuilt = c.structures.some(needsWork);
   if (unbuilt && busy(s, Task.Build) < 4) options.push([Task.Build, 0.7, 'The camp is still being made']);
   // four days of food; in autumn they lay in stores for the lean winter
   const autumn = phase > 0.45 && phase < 0.8;
@@ -1499,7 +1507,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   options.sort((a, b) => b[1] + r() * 0.08 - a[1]);
   const [task, , why] = options[0];
   set(s, i, task, why);
-  if (task === Task.Build) s.target[i] = c.structures.findIndex((st) => st.progress < 1 && st.kind !== 'knap');
+  if (task === Task.Build) s.target[i] = c.structures.findIndex(needsWork);
   if (task === Task.Scavenge) s.target[i] = nearestCarcass(fauna, c.x, c.y, 16);
   if (task === Task.Hunt) {
     // big game is a group effort: ask the free hunters in camp to come along (EARLY-LIFE §1, §3)
@@ -1626,18 +1634,65 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
   // dogs: wolves scavenge round a camp with a midden; one day a pup is raised by the fire
   if (!knows(mask, K.dogs) && stayed >= 6 && s.marks.some((m) => m.kind === 'midden' && Math.hypot(m.x - c.x, m.y - c.y) < 25)) {
     let wolf = false;
-    near(fauna, c.x, c.y, 14, (k) => { if (SPECIES[fauna.species[k]].key === 'wolf') { wolf = true; return true; } });
-    if (wolf && r() < 1 / 150) learn(s, who, K.dogs, day, 'raised a wolf pup found near the midden; it stayed, and others followed');
+    near(fauna, c.x, c.y, 25, (k) => { if (SPECIES[fauna.species[k]].key === 'wolf') { wolf = true; return true; } });
+    if (wolf && r() < 1 / 120) learn(s, who, K.dogs, day, 'raised a wolf pup found near the midden; it stayed, and others followed');
   }
   // pottery: by the hearth of a base camp with river clay close by
-  if (!knows(mask, K.pottery) && c.base && knows(mask, K.cookingRoots) && knows(mask, K.grinding) && stayed >= 8 && r() < 1 / 80) {
+  if (!knows(mask, K.pottery) && c.base && (knows(mask, K.cookingRoots) || knows(mask, K.grinding)) && stayed >= 8 && r() < 1 / 80) {
     let clay = false;
     for (let dy = -4; dy <= 4 && !clay; dy++) for (let dx = -4; dx <= 4; dx++) { const t = tileOf(w, c.x + dx, c.y + dy); if (t >= 0 && w.river[t]) { clay = true; break; } }
     if (clay) learn(s, who, K.pottery, day, 'shaped river clay into a pot and fired it hard in the hearth');
   }
+  // sowing: at a home lived in the year round, with pots for the seed and stands already tended
+  if (!knows(mask, K.sowing) && c.base && knows(mask, K.tending) && knows(mask, K.pottery) && stayed >= 30 && r() < 1 / 100) {
+    learn(s, who, K.sowing, day, 'kept back the fattest seed heads and sowed them in worked ground by the camp');
+    mask |= K.sowing;
+  }
+  if (knows(mask, K.sowing) && c.base && ecoRef) fields(s, w, ecoRef, c, adults.length, day, phase);
   // tending: people who come back to the same home learn to look after the plants round it
   if (!knows(mask, K.tending) && c.base && knows(mask, K.diggingStick) && knows(mask, K.grinding) && r() < 1 / 80) {
     learn(s, who, K.tending, day, 'cleared round a good stand of roots and replanted the small ones for next year');
+  }
+}
+
+/** Fields are sown in spring (the work is a Build job), grow through the summer with the rain,
+ *  and are brought in at the end of summer into the camp store. Then they lie as stubble. */
+const sowingTime = (phase: number) => phase > 0.02 && phase < 0.3;
+function needsWork(st: Structure): boolean {
+  if (st.kind === 'knap' || st.progress >= 1) return false;
+  return st.kind !== 'field' || sowingTime(phaseNow);
+}
+
+function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number, day: number, phase: number) {
+  const mine = c.structures.filter((t) => t.kind === 'field');
+  // in spring, clear one more plot if there are hands for it (about one per three adults)
+  if (sowingTime(phase) && mine.length < Math.min(6, Math.ceil(adults / 3)) && !mine.some((t) => t.progress < 1)) {
+    const r = s.rng;
+    for (let k = 0; k < 30; k++) {
+      const a = r() * Math.PI * 2, d = 4.5 + r() * 5;
+      const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+      const t = tileOf(w, x, y);
+      if (t < 0 || !dryGround(w, x, y, 0) || !dryGround(w, x + 1.4, y + 1, 0) || !dryGround(w, x - 1.4, y - 1, 0) || w.terrain[t] >= 2 || eco.trees[t] > 0.5) continue;
+      if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.4 : 2.4))) continue;
+      if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
+      c.structures.push({ kind: 'field', x, y, progress: 0, angle: 0, grow: 0 });
+      break;
+    }
+  }
+  for (const f of mine) {
+    if (f.progress < 1) continue;
+    const t = tileOf(w, f.x, f.y);
+    const water = t >= 0 ? eco.soil[t] : 0.4;
+    // grows from sowing to late summer; dry soil grows less
+    if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
+    // the harvest: late summer into autumn, a few days' work for the camp
+    if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
+      const crop = 14 * (f.grow ?? 0);
+      c.food += crop;
+      s.foodIn += crop;
+      if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
+      f.grow = 0; f.progress = 0; // stubble until spring
+    } else if (phase >= 0.85 && f.progress >= 1 && (f.grow ?? 0) <= 0.3) { f.progress = 0; f.grow = 0; }
   }
 }
 
@@ -1922,7 +1977,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (knows(s.knows[i], K.diggingStick)) got *= 1.35;
         else if (s.rng() < DT / 700) learn(s, i, K.diggingStick, day, 'hardened a stick in the fire to dig out roots');
         if (knows(s.knows[i], K.grinding)) got *= 1.2;
-        else if (knows(s.knows[i], K.baskets) && knows(s.knows[i], K.cookingRoots) && eco.grass[ti] > 0.3 && s.rng() < DT / 2500) learn(s, i, K.grinding, day, 'crushed grass seed on a flat stone into meal');
+        else if (knows(bandMaskNow, K.diggingStick) && eco.grass[ti] > 0.3 && s.rng() < DT / 2500) learn(s, i, K.grinding, day, 'crushed grass seed on a flat stone into meal');
       }
       // round a base camp, tended stands (cleared, replanted, seeded) give more
       if (c && c.base && knows(s.knows[i], K.tending) && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 10) got *= 1.25;
@@ -2003,10 +2058,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DT / 25) {
         learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
       }
-      const secs = st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'rack' ? 12 : 6;
+      const secs = st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'rack' ? 12 : 6;
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
-        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind}.`);
+        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind}.`);
         if (st.kind === 'tent' && first(s, 'tent')) event(s, day, 'The first hide tent stands in the camp.');
         if (st.kind === 'pithouse' && first(s, 'pithouse')) event(s, day, 'The first pit house is roofed with turf: a home dug into the earth.');
         if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
@@ -2026,7 +2081,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // stalk in close, then throw: a hafted spear carries further than a thrust
       const bow = knows(s.knows[i], K.bow);
       const reach = bow ? 6.5 : knows(s.knows[i], K.spear) ? 4.2 : 3.2;
-      if (!bow && knows(s.knows[i], K.spear) && knows(s.knows[i], K.snares) && s.rng() < DT / 3000) learn(s, i, K.bow, day, 'bent a stave with a cord and shot a small spear far and true: a bow');
+      if (!bow && knows(bandMaskNow, K.spear) && knows(bandMaskNow, K.cordage) && s.rng() < DT / 3000) learn(s, i, K.bow, day, 'bent a stave with a cord and shot a small spear far and true: a bow');
       if (knows(s.knows[i], K.cordage) && !knows(s.knows[i], K.snares) && SPECIES[fauna.species[j]].mass < 10 && s.rng() < DT / 300) learn(s, i, K.snares, day, 'set a loop of cord on a hare run');
       s.stalking[i] = d > reach && !fleeing ? 1 : 0;
       if (d < reach) { // throw
@@ -2188,6 +2243,8 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4;
   // a winter home is not left in winter (unless they are starving there)
   if (c.base && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
+  // fields sown: they stay to tend and bring them in
+  if (c.base && c.structures.some((t) => t.kind === 'field' && t.progress >= 1) && c.food > 1) return;
   if (days < 8 && !quickExit) return; // moving costs days of work: settle in a while
   const r = s.rng;
   let best = current + neighbours(s, c.x, c.y), bx = 0, by = 0, bsh = 0;
@@ -2231,7 +2288,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const hungry = c.food < 1.5 && siteFood(w, eco, c.x, c.y, r) < 0.5;
   const crowded = neighbours(s, c.x, c.y) < -0.5; // another band on our ground
   // a tended home with pots and stores is worth staying at: some bands stop moving at all
-  const rooted = c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1;
+  const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1);
   const margin = hungry || crowded ? 1.02 : (days > 15 ? 1.1 : 1.25) * rooted;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];

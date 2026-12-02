@@ -44,6 +44,7 @@ export const KNOWLEDGE: Discovery[] = [
   { key: 'pitHouse', name: 'Pit houses', how: 'a hollow dug into the ground, roofed with poles and turf: warm all winter', start: false },
   { key: 'grinding', name: 'Grinding stones', how: 'crushing seeds and nuts on a flat stone into meal', start: false },
   { key: 'pottery', name: 'Pottery', how: 'shaping river clay into pots and firing them hard', start: false },
+  { key: 'sowing', name: 'Sowing seed', how: 'keeping back the best seed and sowing it in worked ground near home: the first fields', start: false },
   { key: 'tending', name: 'Tending wild plants', how: 'clearing round good stands, replanting roots, scattering seed near home', start: false },
 ];
 
