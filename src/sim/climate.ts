@@ -14,6 +14,8 @@ import { SEA_LEVEL, type WorldData } from './worldgen';
 
 export const WCELL = 16;
 /** How far fronts move, in weather cells per day. */
+/** Weather is recomputed every this many ticks. */
+const WEATHER_EVERY = 4;
 const FRONT_SPEED = 0.8; // weather cells per day (~13 tiles): fronts drift, they don't race
 
 export interface Weather {
@@ -80,6 +82,9 @@ const smooth = (a: number, b: number, x: number) => {
 
 /** Advance the weather to `tick`. Cheap: gw×gh cells (40×40 on the default map). */
 export function updateWeather(wx: Weather, tick: number) {
+  // fronts move ~13 tiles a day: refreshing every few ticks (0.3 s of game time) looks and
+  // averages the same, at a quarter of the cost
+  if (tick % WEATHER_EVERY !== 0) return;
   const days = tick / TICKS_PER_DAY;
   const phase = (days / DAYS_PER_YEAR) % 1;
   // slow anomaly: changes over a few years
@@ -89,7 +94,7 @@ export function updateWeather(wx: Weather, tick: number) {
   const ang = base + wx.slow(days / 6, 3.1, 7.7) * 0.45;
   const dx = Math.cos(ang) * FRONT_SPEED * days, dy = Math.sin(ang) * FRONT_SPEED * days;
   const bias = seasonWetness(phase) + wx.anomaly * 0.18;
-  const decay = 1 / TICKS_PER_DAY; // EMA rate per tick
+  const decay = WEATHER_EVERY / TICKS_PER_DAY; // EMA rate per update
   for (let cy = 0; cy < wx.gh; cy++) {
     for (let cx = 0; cx < wx.gw; cx++) {
       const k = cy * wx.gw + cx;

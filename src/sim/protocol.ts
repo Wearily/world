@@ -90,5 +90,5 @@ export type ToSim =
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
-  | { type: 'time'; time: GameTime; speed: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
+  | { type: 'time'; time: GameTime; speed: number; /** speed actually reached (can fall short at high speeds) */ actual?: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
   | { type: 'nature'; nature: NatureSnapshot };

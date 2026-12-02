@@ -142,6 +142,7 @@ async function start() {
     } else if (msg.type === 'time') {
       speed = msg.speed;
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
+      actual = msg.actual ?? 0;
       dayNum = Math.floor(msg.time.tick / TICKS_PER_DAY) + 1; showSpeed();
       if (msg.weather) atmosphere?.setWeather(msg.weather);
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
@@ -169,7 +170,8 @@ async function start() {
 
   // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
   // Space = pause (the label turns red while paused).
-  const SPEEDS = [1, 2, 4, 8, 16, 32];
+  const SPEEDS = [1, 2, 4, 8, 16, 32, 64, 128];
+  let actual = 0;
   let dayNum = 1;
   let chosen = 1; // the speed to run at when not paused
   let paused = false;
@@ -180,7 +182,7 @@ async function start() {
     userSelect: 'none', letterSpacing: '1px',
   });
   document.body.appendChild(speedEl);
-  const showSpeed = () => { speedEl.textContent = `Day ${dayNum} • ${chosen}x`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
+  const showSpeed = () => { speedEl.textContent = `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
   speedEl.onclick = () => { chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };

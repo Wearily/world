@@ -33,7 +33,7 @@ function step() {
   stepEcology(eco, world, weather, tick);
   stepFauna(fauna, world, eco, tick);
   if (society) stepSociety(society, world, eco, fauna, tick);
-  if (tick % TICKS_PER_DAY === 0) sendNature();
+  if (tick % TICKS_PER_DAY === 0) natureDue = true;
 }
 
 const q = (f: Float32Array) => {
@@ -129,15 +129,29 @@ function sendTime() {
   const transfer = fs ? [fs.uid, fs.x, fs.y, fs.species, fs.anim, fs.facing, fs.flags, fs.carcX, fs.carcY].map((a) => a.buffer as ArrayBuffer) : [];
   const ss = societySnapshot();
   if (ss) transfer.push(...[ss.uid, ss.x, ss.y, ss.dir, ss.moving, ss.task, ss.look, ss.flags, ss.emote, ss.band].map((a) => a.buffer as ArrayBuffer));
-  send({ type: 'time', time, speed, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs, society: ss }, transfer);
+  send({ type: 'time', time, speed, actual, weather: weatherSnapshot(), seasonTemp: seasonTemp(time.yearPhase), fauna: fs, society: ss }, transfer);
 }
 
 // Fixed timestep: every 100 ms run `speed` ticks (0 = paused).
+// High speeds run as many of the asked-for ticks as fit in the slot (wall-clock is only used to
+// pace the loop, never inside the sim, so histories stay deterministic). The speed actually
+// reached is reported so the label can say so honestly.
+const SLOT_MS = 1000 / TICKS_PER_SECOND;
+let natureDue = false, lastNature = 0, doneTicks = 0, rateFrom = 0, actual = 0;
 setInterval(() => {
-  if (!world || speed === 0) return;
-  for (let i = 0; i < speed; i++) step();
+  if (!world || speed === 0) { actual = 0; return; }
+  const t0 = performance.now();
+  for (let i = 0; i < speed; i++) {
+    step();
+    doneTicks++;
+    if (performance.now() - t0 > SLOT_MS * 0.85) break; // can't keep up: run slower than asked
+  }
+  const now = performance.now();
+  if (now - rateFrom > 1000) { actual = (doneTicks * 1000) / (now - rateFrom) / TICKS_PER_SECOND; doneTicks = 0; rateFrom = now; }
+  // plants change slowly; at high speed the main thread repaints them at most every 1.5 s
+  if (natureDue && now - lastNature > 1500) { sendNature(); natureDue = false; lastNature = now; }
   sendTime();
-}, 1000 / TICKS_PER_SECOND);
+}, SLOT_MS);
 
 self.onmessage = (e: MessageEvent<ToSim>) => {
   const msg = e.data;
