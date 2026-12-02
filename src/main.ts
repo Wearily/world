@@ -184,7 +184,7 @@ async function start() {
     } else if (msg.type === 'detail') {
       hud.setDetail(msg.detail);
       tabIcon.setCamps(msg.detail.bands);
-      camps?.setMarks(msg.detail.marks);
+      camps?.setMarks(msg.detail.marks, msg.detail.day);
       if (msg.detail.paths) terrain?.setPaths(msg.detail.paths);
     } else if (msg.type === 'time') {
       speed = msg.speed;

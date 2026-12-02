@@ -23,7 +23,7 @@ import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './cl
 import { graze, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
 import { K, KNOWLEDGE, START_KNOWLEDGE, knows } from './knowledge';
-import { hashSeed, mulberry32 } from './rng';
+import { hash2, hashSeed, mulberry32 } from './rng';
 import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
 
@@ -465,7 +465,12 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   if (prev) {
     prev.left = day; prev.fire = 0;
     // a camp lived in for a while leaves a midden of bones, shells and ash
-    if (day - prev.founded >= 6) { s.marks.push({ kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' }); if (s.marks.length > 400) s.marks.shift(); }
+    if (day - prev.founded >= 6) {
+      // one heap per place: coming back to a spot adds to the old midden (and freshens it)
+      const old = s.marks.find((m) => m.kind === 'midden' && Math.hypot(m.x - prev.x - 1.6, m.y - prev.y - 1.2) < 5);
+      if (old) old.day = day;
+      else { s.marks.push({ kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' }); if (s.marks.length > 400) s.marks.shift(); }
+    }
     // remember how the place served them, for this season (the seasonal round is built from these)
     const stayed = Math.max(1, day - prev.founded);
     const yieldPerDay = (s.foodIn - prev.foodIn0) / stayed / Math.max(1, livingCount(s));
@@ -1335,8 +1340,15 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       const how = s.tradition.burial === 1 ? 'buried at the edge of the camp' : s.tradition.burial === 2 ? 'laid in the ground with ochre and their tools' : 'laid out under stones away from the camp';
       event(s, day, `${s.name[i]} was ${how}. ${mourners > 2 ? 'Many mourned.' : 'Their family mourned.'}`);
       // the grave stays on the land: at the camp's edge (or away from it, by custom)
-      const a = s.rng() * Math.PI * 2, rr = s.tradition.burial === 0 ? 7 : 4.5;
-      s.marks.push({ kind: 'grave', x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr, day, style: s.tradition.burial, name: s.name[i] });
+      // one burial ground per camp, on one side, clear of houses and fields
+      const side = hash2(c.id, 3, 977) * Math.PI * 2;
+      let gx = c.x, gy = c.y;
+      for (let k = 0; k < 10; k++) {
+        const a = side + (s.rng() - 0.5) * 0.9, rr = (s.tradition.burial === 0 ? 7 : 5) + s.rng() * 1.5;
+        gx = c.x + Math.cos(a) * rr; gy = c.y + Math.sin(a) * rr;
+        if (!c.structures.some((t) => Math.hypot(t.x - gx, t.y - gy) < (t.kind === 'field' ? 2.6 : 1.6))) break;
+      }
+      s.marks.push({ kind: 'grave', x: gx, y: gy, day, style: s.tradition.burial, name: s.name[i] });
       if (s.marks.length > 400) s.marks.shift();
     }
     // knowledge dies with its last holder
@@ -1674,6 +1686,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
       const t = tileOf(w, x, y);
       if (t < 0 || !dryGround(w, x, y, 0) || !dryGround(w, x + 1.4, y + 1, 0) || !dryGround(w, x - 1.4, y - 1, 0) || w.terrain[t] >= 2 || eco.trees[t] > 0.5) continue;
       if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.4 : 2.4))) continue;
+      if (s.marks.some((m) => m.kind === 'grave' && Math.abs(m.x - x) < 2.2 && Math.abs(m.y - y) < 1.8)) continue;
       if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
       c.structures.push({ kind: 'field', x, y, progress: 0, angle: 0, grow: 0 });
       break;

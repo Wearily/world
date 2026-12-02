@@ -268,15 +268,14 @@ function spit(): Painter {
 
 /** Graves by custom: 0 a cairn of stones, 1 an earth mound, 2 a mound marked with ochre. */
 function grave(style: number): Painter {
-  const p = new Painter(12, 9);
-  if (style === 0) {
-    for (const [x, y, rx, ry] of [[6, 6.5, 4.5, 2], [6, 4.5, 3, 1.6], [6, 3, 1.6, 1]] as const) p.ellipse(x, y, rx, ry, (xx, yy) => (hash2(xx, yy, 61) < 0.5 ? stoneA : stoneB));
-  } else {
-    p.ellipse(6, 6, 5, 2.5, (_x, y) => (y < 6 ? hex('#8a6a48') : hex('#6a4a2e')));
-    if (style === 2) { p.set(5, 4, hex('#c0442c')); p.set(6, 4, hex('#c0442c')); p.set(7, 5, hex('#a8342a')); }
-    p.vline(6, 0, 4, hex('#5e4228')); p.hline(5, 7, 1, hex('#5e4228')); // a marker stick
+  // a low mound of earth over the dead: stones on it (style 0), a stick (1), or red ochre and a stick (2)
+  const p = new Painter(9, 6);
+  p.ellipse(4.5, 4, 4, 1.7, (_x, y) => (y < 4 ? hex('#7e6248') : hex('#664c36')));
+  if (style === 0) for (const [x, y] of [[3, 3], [5, 3], [4, 2], [6, 4]] as const) p.set(x, y, hash2(x, y, 61) < 0.5 ? stoneA : stoneB);
+  else {
+    if (style === 2) { p.set(3, 3, hex('#b8442c')); p.set(5, 4, hex('#a8342a')); }
+    p.vline(4, 0, 3, hex('#5e4228'));
   }
-  p.outline(COL.outline);
   return p;
 }
 
@@ -336,17 +335,11 @@ export function field(sown: number, grow: number, stubble: boolean): Painter {
   return p;
 }
 
-/** A midden: the heap an old camp leaves — dark earth and ash, with bones and shells showing. */
+/** A midden: a low dark patch of earth and ash where an old camp threw its rubbish, a few bones showing. */
 function midden(): Painter {
-  const p = new Painter(22, 11);
-  p.ellipse(11, 6, 10, 4.5, (_x, y) => (y < 5 ? hex('#6e5a44') : hex('#54402e')));
-  p.ellipse(10, 5, 6, 2.5, (x, y) => (hash2(x, y, 71) < 0.4 ? ashLight : ash));
-  for (let k = 0; k < 16; k++) {
-    const x = 3 + Math.floor(hash2(k, 1, 72) * 16), y = 3 + Math.floor(hash2(k, 2, 72) * 6);
-    p.set(x, y, k % 3 === 0 ? hex('#f0e8d4') : k % 3 === 1 ? hex('#d8d0bc') : hex('#e8dcc0'));
-    if (k % 4 === 0) p.set(x + 1, y, hex('#f0e8d4')); // a longer bone
-  }
-  p.outline(COL.outline);
+  const p = new Painter(14, 7);
+  p.ellipse(7, 3.5, 6.5, 3, (x, y) => (hash2(x, y, 71) < 0.35 ? ashLight : hash2(x, y, 73) < 0.5 ? hex('#5a4634') : hex('#6a5440')));
+  for (let k = 0; k < 5; k++) p.set(3 + Math.floor(hash2(k, 1, 72) * 8), 2 + Math.floor(hash2(k, 2, 72) * 3), hex('#e0d6c0'));
   return p;
 }
 
@@ -461,17 +454,23 @@ export class CampLayer {
   /** Graves and middens: ground marks that stay as long as the world does. */
   private markSprites: Sprite[] = [];
   private markCount = -1;
-  setMarks(marks: { kind: 'grave' | 'midden'; x: number; y: number; style: number }[]) {
-    if (marks.length === this.markCount) return;
-    this.markCount = marks.length;
+  /** Middens grass over in about two years; graves sink over about fifteen (then are gone from the map). */
+  setMarks(marks: { kind: 'grave' | 'midden'; x: number; y: number; style: number; day: number }[], today: number) {
+    const key = marks.length * 1000 + Math.floor(today / 10);
+    if (key === this.markCount) return;
+    this.markCount = key;
     for (const m of this.markSprites) m.destroy();
     this.markSprites = [];
     for (const m of marks) {
+      const age = (today - m.day) / 40;
+      const life = m.kind === 'grave' ? 15 : 2;
+      if (age > life) continue;
       const t = m.kind === 'grave' ? art(`grave:${m.style}`, () => grave(m.style)) : art('midden', midden);
       const sp = new Sprite(t);
       sp.anchor.set(0.5, 1);
       sp.position.set(Math.round(m.x * TILE), Math.round((m.y + 0.5) * TILE));
-      sp.zIndex = m.kind === 'grave' ? (m.y + 0.5) * TILE : -1e6 + m.y * TILE;
+      sp.zIndex = -1e6 + m.y * TILE;
+      sp.alpha = Math.min(1, 1.15 - age / life);
       this.view.addChild(sp);
       this.markSprites.push(sp);
     }
