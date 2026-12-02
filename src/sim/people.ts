@@ -151,6 +151,8 @@ export interface Band {
   affinity: number[];
   /** the band's marker colour (ochre headband or necklace), an index into the renderer's palette */
   color: number;
+  /** the day the band first had each piece of knowledge (by KNOWLEDGE index), -1 = not (yet) known; for the UI */
+  known: number[];
   camp: number; move: Society['move']; home: Society['home']; forage: number; embers: number;
   tradition: Society['tradition']; places: Place[];
 }
@@ -730,6 +732,15 @@ function endVisit(s: Society, i: number, day: number) {
   set(s, i, Task.Return, 'Home from a visit');
 }
 
+/** Record the first day each band had each piece of knowledge (bookkeeping for the UI). */
+function noteKnowledge(s: Society, day: number) {
+  for (const b of s.bands) {
+    let mask = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) mask |= s.knows[i];
+    for (let k = 0; k < KNOWLEDGE.length; k++) if (mask & (1 << k) && b.known[k] < 0) b.known[k] = day;
+  }
+}
+
 /**
  * Breaking camp: everyone falls in behind the most respected adult, the rest by standing, small
  * children beside their mothers; the embers go in a horn. The file walks at a steady pace.
@@ -830,7 +841,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const id = s.bands.length;
   const nb: Band = {
     id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp,
-    affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8,
+    affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known],
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
     // customs carry over, with a little drift (a new band does some things its own way)
@@ -1017,6 +1028,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) maybeSplit(s, w, eco, fauna, b, day); keepBand(s, b); }
   if (daily && s.bands.length > 1) bandRelations(s, day);
+  if (daily) noteKnowledge(s, day);
   updatePresence(s);
 }
 
@@ -1946,7 +1958,7 @@ export function settleIn(s: Society, w: WorldData) {
   // the founding people's customs: how they bury, share and settle quarrels
   const r = s.rng;
   s.tradition = { burial: (r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0) as 0 | 1 | 2, kinFirst: r() < 0.35, talkItOut: r() < 0.65, residence: (r() < 0.45 ? 0 : r() < 0.4 ? 1 : 2) as 0 | 1 | 2 };
-  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places }];
+  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), known: KNOWLEDGE.map(() => -1), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places }];
   s.band.fill(0); s.cur = 0;
   // everyone starts knowing everyone: mothers and children, partners close; the rest friendly
   for (let i = 0; i < s.n; i++) for (let j = 0; j < s.n; j++) {

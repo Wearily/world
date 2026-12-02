@@ -18,6 +18,8 @@ import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
 import { showSpriteSheet } from './render/spriteSheet';
 import { showUiKit } from './ui/kit';
+import { Hud } from './ui/hud';
+import { TabIcon } from './render/favicon';
 import { showBuildingSheet } from './render/buildingSheet';
 import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
@@ -72,6 +74,16 @@ async function start() {
   let animals: AnimalLayer | null = null;
   let town: SettlementDemo | null = null;
   let people: PeopleLayer | null = null;
+  const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
+  // the menu top-left and its modals (Knowledge, Chronicle, Bands, Settings)
+  const hud = new Hud({
+    viewTile: () => { const c = camera.center(); return { x: c.x / TILE, y: c.y / TILE }; },
+    panTo: (x, y) => camera.panTo(x * TILE, y * TILE, 2),
+    toggles: [
+      { name: 'Day and night shading', icon: 'day', key: 'N', get: () => atmosphere?.daylight ?? true, set: (v) => { if (atmosphere) atmosphere.daylight = v; } },
+      { name: 'Bubbles over heads', icon: 'talk', key: 'H', get: () => people?.bubbles ?? true, set: (v) => { if (people) people.bubbles = v; } },
+    ],
+  });
   let camps: CampLayer | null = null;
   let focused = false;
   let started = false; // the worker is held at speed 0 until the first view is painted
@@ -80,6 +92,7 @@ async function start() {
 
   app.ticker.add((t) => {
     camera.update(t.deltaMS);
+    tabIcon.tick(performance.now());
     tribe?.update(t.deltaMS * speed); // demo walkers follow the sim speed / pause
     if (terrain) {
       const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
@@ -105,6 +118,7 @@ async function start() {
   sim.onmessage = (e: MessageEvent<FromSim>) => {
     const msg = e.data;
     if (msg.type === 'world') {
+      tabIcon.setWorld(msg.world);
       delete document.body.dataset.ready;
       terrain?.destroy();
       tribe?.destroy();
@@ -141,6 +155,9 @@ async function start() {
       }
       camera.setWorldSize(world.width * TILE, world.height * TILE);
       camera.fit();
+    } else if (msg.type === 'detail') {
+      hud.setDetail(msg.detail);
+      tabIcon.setCamps(msg.detail.bands);
     } else if (msg.type === 'time') {
       speed = msg.speed;
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
@@ -161,6 +178,7 @@ async function start() {
         if (!focused && home) { focused = true; camera.focus(home.x * TILE, home.y * TILE, 2); }
       }
     } else if (msg.type === 'nature') {
+      tabIcon.setSnow(msg.nature.snow);
       terrain?.setNature(msg.nature);
       town?.setSnow(msg.nature.snow);
       heatmap?.setNature(msg.nature);

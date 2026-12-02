@@ -90,5 +90,14 @@ export type ToSim =
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
+  | { type: 'detail'; detail: SocietyDetail }
   | { type: 'time'; time: GameTime; speed: number; /** speed actually reached (can fall short at high speeds) */ actual?: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
   | { type: 'nature'; nature: NatureSnapshot };
+
+/** Slow-changing society facts for the UI panels (sent about once a second). */
+export interface SocietyDetail {
+  day: number;
+  bands: { id: number; name: string; color: number; size: number; x: number; y: number; known: number[]; adults: number; children: number }[];
+  /** the latest chronicle lines (newest last) */
+  events: { day: number; text: string }[];
+}

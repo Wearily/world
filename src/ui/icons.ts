@@ -1,0 +1,122 @@
+// UI icons: 12x12 pixel drawings, made in code like everything else, with the usual dark outline.
+// icon(kind) returns a data URL (cached). Kinds cover the menu, needs, chronicle events, and one
+// per discovery (KNOWLEDGE_ICON maps knowledge keys to kinds; unknown keys get a generic spark).
+
+import { Painter, hex } from '../render/sprites/painter';
+import type { RGBA } from '../render/sprites/pixelArt';
+
+const C = (h: string): RGBA => hex(h);
+const ink = C('#2b1d16'), wood = C('#8a5a32'), woodD = C('#5a3a22'), woodL = C('#b07a44');
+const stone = C('#a29c94'), stoneD = C('#6f6a64'), flint = C('#7a8088'), red = C('#a8343c'), redL = C('#e06060');
+const ochre = C('#d08a2a'), gold = C('#e8c050'), flame = C('#e8822c'), moss = C('#6a8a3a'), mossD = C('#4a6a2a');
+const sky = C('#4a7aa0'), skyL = C('#9ccaf0'), paper = C('#f2e2b6'), hide = C('#c8a878'), hideD = C('#a8885c');
+const skin = C('#d9a477'), snow = C('#eef4f8'), meat = C('#9c3c30'), bone = C('#ece4d2'), grey = C('#8a8680');
+
+type Pt = [number, number];
+const pts = (p: Painter, list: Pt[], c: RGBA) => { for (const [x, y] of list) p.set(x, y, c); };
+const flameAt = (p: Painter, x: number, y: number) => {
+  pts(p, [[x, y], [x - 1, y + 1], [x, y + 1], [x + 1, y + 1], [x - 2, y + 2], [x - 1, y + 2], [x, y + 2], [x + 1, y + 2], [x + 2, y + 2], [x - 1, y + 3], [x, y + 3], [x + 1, y + 3]], flame);
+  pts(p, [[x, y + 2], [x, y + 3]], gold);
+};
+const person = (p: Painter, x: number, y: number, body: RGBA) => { p.ellipse(x, y, 1.6, 1.6, skin); p.rect(x - 1, y + 2, 3, 4, body); };
+
+const DRAW: Record<string, (p: Painter) => void> = {
+  // needs
+  food: (p) => { p.ellipse(6, 7, 4, 3, red); p.set(5, 5, redL); p.vline(6, 1, 3, moss); p.set(7, 2, moss); },
+  water: (p) => { for (let y = 2; y < 11; y++) { const w = Math.max(0, Math.round((y - 2) * 0.6)); p.hline(6 - w, 6 + w, y, sky); } p.set(5, 7, skyL); },
+  rest: (p) => { p.ellipse(5, 6, 4, 4, gold); for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) if ((x - 8) ** 2 + (y - 4.5) ** 2 < 11) p.set(x, y, null); },
+  warm: (p) => flameAt(p, 6, 3),
+  // menu
+  knowledge: (p) => { // a glowing idea: an ember-lit flint
+    p.ellipse(6, 5, 3.5, 3.5, gold); p.set(5, 3, paper); p.rect(5, 8, 3, 3, stoneD); p.hline(4, 8, 8, stone);
+  },
+  chronicle: (p) => { // a hide scroll with marks
+    p.rect(2, 2, 8, 8, hide); p.vline(2, 2, 9, hideD); p.vline(9, 2, 9, hideD);
+    for (const y of [4, 6, 8]) p.hline(4, 7, y, woodD);
+  },
+  band: (p) => { person(p, 3, 3, wood); person(p, 8, 3, woodL); person(p, 6, 6, ochre); },
+  settings: (p) => { // stone wheel
+    p.ellipse(6, 6, 4.5, 4.5, stone); p.ellipse(6, 6, 1.6, 1.6, stoneD);
+    for (const [x, y] of [[6, 0], [6, 11], [0, 6], [11, 6], [2, 2], [10, 2], [2, 10], [10, 10]] as Pt[]) p.set(x, y, stone);
+  },
+  close: (p) => { for (let k = 2; k < 10; k++) { p.set(k, k, ink); p.set(11 - k, k, ink); } },
+  // chronicle events
+  birth: (p) => { p.ellipse(6, 7, 4, 3, hide); p.ellipse(4, 6, 1.6, 1.6, skin); },
+  death: (p) => { p.ellipse(6, 7, 4, 3.5, stone); p.rect(3, 8, 7, 3, stone); p.hline(4, 8, 7, stoneD); p.vline(6, 5, 9, stoneD); },
+  hunt: (p) => { p.line(2, 10, 9, 3, wood); pts(p, [[9, 2], [10, 1], [10, 2], [9, 3]], flint); },
+  move: (p) => { // footprints
+    for (const [x, y] of [[3, 8], [7, 5], [4, 2]] as Pt[]) { p.ellipse(x, y, 1.2, 1.8, woodD); p.set(x, y - 2, woodD); }
+  },
+  quarrel: (p) => pts(p, [[1, 1], [2, 2], [3, 3], [4, 4], [3, 5], [5, 1], [6, 2], [7, 1], [5, 3], [6, 4], [7, 5], [8, 8], [9, 9], [10, 10], [8, 10], [10, 8]], red),
+  talk: (p) => { p.rect(1, 2, 10, 6, paper); p.set(3, 8, paper); p.set(3, 9, paper); for (const x of [3, 5, 7]) p.set(x, 5, ink); },
+  visit: (p) => { p.ellipse(7, 8, 4, 3.5, hide); p.rect(6, 8, 2, 3, woodD); person(p, 2, 4, wood); },
+  love: (p) => pts(p, [[2, 3], [3, 2], [4, 2], [5, 3], [6, 3], [7, 2], [8, 2], [9, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4], [3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [4, 6], [5, 6], [6, 6], [7, 6], [5, 7], [6, 7]], red),
+  split: (p) => { p.vline(6, 6, 10, woodD); p.line(6, 6, 2, 2, woodD); p.line(6, 6, 10, 2, woodD); pts(p, [[2, 1], [1, 2], [10, 1], [11, 2]], woodD); },
+  fire: (p) => { flameAt(p, 6, 2); p.hline(3, 9, 9, woodD); p.hline(4, 8, 10, wood); },
+  fireout: (p) => { p.hline(3, 9, 9, woodD); p.hline(4, 8, 10, grey); pts(p, [[5, 6], [6, 4], [7, 6], [6, 2]], grey); },
+  meat: (p) => { p.ellipse(4, 5, 3, 3, meat); p.set(3, 4, redL); pts(p, [[7, 7], [8, 8], [9, 9], [9, 8], [8, 9]], bone); },
+  sick: (p) => { p.vline(6, 2, 9, red); p.hline(3, 9, 6, red); p.vline(5, 2, 9, red); p.hline(3, 9, 5, red); },
+  hungry: (p) => { p.hline(1, 10, 5, wood); p.hline(2, 9, 6, wood); p.hline(3, 8, 7, woodD); },
+  cold: (p) => { p.vline(6, 1, 10, skyL); p.hline(1, 10, 6, skyL); p.line(2, 2, 10, 10, skyL); p.line(10, 2, 2, 10, skyL); },
+  burial: (p) => { p.ellipse(6, 9, 5, 2, stoneD); p.ellipse(6, 7, 3.5, 2, stone); p.ellipse(6, 5, 2, 1.5, stone); },
+  day: (p) => { p.ellipse(6, 6, 3, 3, gold); for (const [x, y] of [[6, 1], [6, 11], [1, 6], [11, 6], [2, 2], [10, 2], [2, 10], [10, 10]] as Pt[]) p.set(x, y, gold); },
+  season: (p) => { p.ellipse(6, 6, 4, 2.5, moss); p.line(2, 9, 9, 3, mossD); },
+  people: (p) => { person(p, 4, 3, wood); person(p, 8, 3, woodL); },
+  idea: (p) => { for (const [x, y] of [[6, 1], [6, 2], [6, 4], [6, 5], [4, 3], [5, 3], [7, 3], [8, 3], [5, 2], [7, 4]] as Pt[]) p.set(x, y + 2, gold); },
+  eye: (p) => { p.ellipse(6, 6, 5, 3, paper); p.ellipse(6, 6, 2, 2, sky); p.set(6, 6, ink); },
+  // discoveries
+  knapping: (p) => { pts(p, [[4, 2], [3, 3], [4, 3], [5, 3], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [2, 5], [3, 5], [4, 5], [5, 5], [6, 5], [3, 6], [4, 6], [5, 6], [3, 7], [4, 7], [4, 8]], flint); pts(p, [[3, 4], [4, 5]], C('#b0b6be')); pts(p, [[8, 7], [9, 8], [8, 9]], stoneD); },
+  carryFire: (p) => { p.line(3, 9, 9, 6, hideD); p.line(3, 10, 9, 7, hide); p.set(10, 6, bone); pts(p, [[4, 7], [5, 6], [4, 5]], flame); p.set(5, 7, gold); },
+  windbreak: (p) => { for (let k = 0; k < 4; k++) p.line(2 + k * 2, 10, 3 + k * 2, 3, k % 2 ? wood : woodD); p.hline(1, 10, 10, woodD); pts(p, [[3, 2], [5, 2], [7, 2], [9, 2]], moss); },
+  fireMaking: (p) => { p.ellipse(4, 8, 2.5, 2, flint); p.ellipse(8, 8, 2.5, 2, stone); pts(p, [[6, 5], [5, 3], [7, 3], [6, 2], [8, 4]], gold); },
+  spear: (p) => { p.line(1, 11, 9, 3, wood); pts(p, [[9, 2], [10, 1], [11, 0], [10, 2], [9, 3], [11, 1]], flint); pts(p, [[8, 4], [7, 4]], hideD); },
+  fishing: (p) => { p.ellipse(6, 7, 4, 2, sky); p.set(4, 6, skyL); pts(p, [[10, 5], [11, 4], [10, 9], [11, 10], [10, 7]], sky); p.set(3, 6, ink); },
+  fishHook: (p) => { p.vline(7, 1, 7, bone); p.hline(4, 7, 8, bone); p.vline(4, 6, 7, bone); p.set(3, 6, bone); p.vline(7, 0, 0, C('#d8c8a0')); },
+  iceFishing: (p) => { p.rect(1, 3, 10, 7, snow); p.ellipse(6, 6, 2.5, 1.5, sky); p.vline(6, 0, 5, woodD); },
+  swimming: (p) => { p.ellipse(5, 4, 1.6, 1.6, skin); for (const y of [7, 9]) for (let x = 0; x < 12; x++) p.set(x, y + ((x >> 1) & 1), y === 7 ? skyL : sky); },
+  climbing: (p) => { for (let y = 0; y < 12; y++) p.set(5 + ((y >> 1) & 1), y, hideD); pts(p, [[8, 3], [9, 4], [8, 8], [9, 9], [2, 6]], stoneD); },
+  snowshoes: (p) => { p.ellipse(6, 6, 3, 5, wood); p.ellipse(6, 6, 2, 4, snow); p.hline(4, 8, 6, hideD); p.vline(6, 2, 10, hideD); },
+  leanTo: (p) => { for (let k = 0; k < 6; k++) p.line(1 + k * 2, 10, 3 + k * 2, 3, k % 2 ? moss : mossD); p.hline(2, 11, 3, wood); },
+  hideTent: (p) => { for (let y = 3; y < 11; y++) { const h = Math.round((y - 3) * 0.6); p.hline(6 - h, 6 + h, y, y % 3 ? hide : hideD); } p.line(6, 3, 4, 0, woodD); p.line(6, 3, 8, 0, woodD); pts(p, [[6, 9], [6, 10], [5, 10], [7, 10]], ink); },
+  drying: (p) => { p.vline(1, 2, 11, woodD); p.vline(10, 2, 11, woodD); p.hline(1, 10, 2, wood); for (const x of [3, 5, 7]) p.vline(x, 3, 7, meat); },
+};
+
+/** Every icon kind there is (for the ?ui sheet). */
+export const ICON_KINDS = (): string[] => Object.keys(DRAW);
+
+/** Knowledge key → icon kind (unknown keys fall back to a spark). */
+export const KNOWLEDGE_ICON: Record<string, string> = {
+  knapping: 'knapping', carryFire: 'carryFire', windbreak: 'windbreak', fireMaking: 'fireMaking', spear: 'spear',
+  fishing: 'fishing', fishHook: 'fishHook', iceFishing: 'iceFishing', swimming: 'swimming', climbing: 'climbing',
+  snowshoes: 'snowshoes', leanTo: 'leanTo', hideTent: 'hideTent', drying: 'drying',
+};
+
+const cache = new Map<string, string>();
+export function icon(kind: string): string {
+  let url = cache.get(kind);
+  if (url) return url;
+  const p = new Painter(12, 12);
+  (DRAW[kind] ?? DRAW.idea)(p);
+  if (kind !== 'close' && kind !== 'quarrel') p.outline(ink);
+  url = p.toCanvas().toDataURL();
+  cache.set(kind, url);
+  return url;
+}
+
+/** Pick an icon for a chronicle line from what it says. */
+export function eventIcon(text: string): string {
+  const t = text.toLowerCase();
+  if (t.includes('was born')) return 'birth';
+  if (t.includes('buried') || t.includes('laid in the ground') || t.includes('laid out under')) return 'burial';
+  if (t.includes(' died')) return 'death';
+  if (t.includes('brought down') || t.includes('set off after') || t.includes('kept the best')) return 'hunt';
+  if (t.includes('became a pair') || t.includes('married')) return 'love';
+  if (t.includes('left to make their own band')) return 'split';
+  if (t.includes('came to blows') || t.includes('quarrel') || t.includes('same ground')) return 'quarrel';
+  if (t.includes('visit')) return 'visit';
+  if (t.includes('learned') || t.includes('discovered') || t.includes('stretched') || t.includes('made a hook') || t.includes('hung strips') || t.includes('tied branches')) return 'idea';
+  if (t.includes('fire went out')) return 'fireout';
+  if (t.includes('fire') || t.includes('embers') || t.includes('hearth')) return 'fire';
+  if (t.includes('move') || t.includes('broke camp') || t.includes('made camp')) return 'move';
+  return 'chronicle';
+}

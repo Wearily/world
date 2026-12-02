@@ -123,6 +123,19 @@ function societySnapshot(): SocietySnapshot | undefined {
   return out;
 }
 
+function sendDetail() {
+  const s = society;
+  if (!s) return;
+  const day = Math.floor(tick / TICKS_PER_DAY);
+  const bands = s.bands.map((b) => {
+    let size = 0, adults = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
+    const c = s.camps[b.camp];
+    return { id: b.id, name: b.name, color: b.color, size, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+  }).filter((b) => b.size > 0);
+  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })) } });
+}
+
 function sendTime() {
   const time = timeFromTick(tick);
   const fs = faunaSnapshot();
@@ -137,6 +150,7 @@ function sendTime() {
 // pace the loop, never inside the sim, so histories stay deterministic). The speed actually
 // reached is reported so the label can say so honestly.
 const SLOT_MS = 1000 / TICKS_PER_SECOND;
+let lastDetail = 0;
 let natureDue = false, lastNature = 0, doneTicks = 0, rateFrom = 0, actual = 0;
 setInterval(() => {
   if (!world || speed === 0) { actual = 0; return; }
@@ -150,6 +164,7 @@ setInterval(() => {
   if (now - rateFrom > 1000) { actual = (doneTicks * 1000) / (now - rateFrom) / TICKS_PER_SECOND; doneTicks = 0; rateFrom = now; }
   // plants change slowly; at high speed the main thread repaints them at most every 1.5 s
   if (natureDue && now - lastNature > 1500) { sendNature(); natureDue = false; lastNature = now; }
+  if (now - lastDetail > 1000) { sendDetail(); lastDetail = now; }
   sendTime();
 }, SLOT_MS);
 
@@ -169,6 +184,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       send({ type: 'world', world });
       sendNature();
       sendTime();
+      sendDetail();
       break;
     case 'setSpeed':
       speed = msg.speed;
