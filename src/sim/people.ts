@@ -61,6 +61,8 @@ export interface Camp {
   /** 0 open ground, 1 rock overhang, 2 cave */
   shelter: number;
   founded: number; // day
+  /** the band's food-in total when the camp was made (how well a place fed them = memory) */
+  foodIn0: number;
   left: number; // day the band left, -1 while in use
   /** fire fuel 0..1; 0 = out */
   fire: number;
@@ -118,6 +120,8 @@ export interface Society {
   emote: Uint8Array; emoteT: Float32Array;
   /** the band's customs (rolled per seed, will drift per band): see docs/EARLY-LIFE.md §6 */
   tradition: { burial: 0 | 1 | 2; kinFirst: boolean; talkItOut: boolean };
+  /** remembered camp sites: where, which season (0 spring … 3 winter), how well it fed them per day */
+  places: { x: number; y: number; season: number; yield: number; shelter: number; visits: number }[];
 }
 
 const HOME_R = 40, HOME_W = HOME_R * 2 + 1;
@@ -276,7 +280,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), grief: new Float32Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
-    tradition: { burial: 0, kinFirst: false, talkItOut: true },
+    tradition: { burial: 0, kinFirst: false, talkItOut: true }, places: [],
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -343,7 +347,7 @@ function event(s: Society, day: number, text: string) {
 function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: number, day: number, ember: boolean) {
   const prev = s.camps[s.camp];
   const c: Camp = {
-    id: s.camps.length, x, y, shelter, founded: day, left: -1,
+    id: s.camps.length, x, y, shelter, founded: day, left: -1, foodIn0: s.foodIn,
     fire: ember ? 0.45 : 0, food: prev ? prev.food * 0.8 : 1.5, wood: prev ? Math.min(prev.wood, 3) : 2, meat: prev ? prev.meat * 0.8 : 0, dried: prev ? prev.dried : 0, structures: [],
     // hides come along, and so do the tents (rolled up: their hides go up again at the new camp)
     hides: prev ? prev.hides + prev.structures.filter((t) => t.kind === 'tent').length * TENT_HIDES : 0,
@@ -359,7 +363,17 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
       if (dryGround(w, wx, wy, 0)) c.structures.push({ kind: 'windbreak', x: wx, y: wy, progress: 0, angle: wa + Math.PI });
     }
   }
-  if (prev) { prev.left = day; prev.fire = 0; }
+  if (prev) {
+    prev.left = day; prev.fire = 0;
+    // remember how the place served them, for this season (the seasonal round is built from these)
+    const stayed = Math.max(1, day - prev.founded);
+    const yieldPerDay = (s.foodIn - prev.foodIn0) / stayed / Math.max(1, livingCount(s));
+    const season = Math.floor((((prev.founded + stayed / 2) / DAYS_PER_YEAR) % 1) * 4);
+    const known = s.places.find((p) => Math.hypot(p.x - prev.x, p.y - prev.y) < 5 && p.season === season);
+    if (known) { known.yield = known.yield * 0.5 + yieldPerDay * 0.5; known.visits++; }
+    else s.places.push({ x: prev.x, y: prev.y, season, yield: yieldPerDay, shelter: prev.shelter, visits: 1 });
+    if (s.places.length > 40) s.places.sort((a, b) => b.yield - a.yield).length = 40;
+  }
   s.camps.push(c);
   s.camp = c.id;
 }
@@ -1461,16 +1475,27 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   if (days < 4) return;
   const r = s.rng;
   let best = current, bx = 0, by = 0, bsh = 0;
+  let remembered: (typeof s.places)[number] | null = null;
   const consider = (x: number, y: number, sh: number) => {
     const d = Math.hypot(x - c.x, y - c.y);
     if (d < 8 || d > 32) return;
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) return;
     const sc = siteScore(s, w, eco, fauna, x, y, sh, cold) - d * 0.006;
-    if (sc > best) { best = sc; bx = x; by = y; bsh = sh; }
+    if (sc > best) { best = sc; bx = x; by = y; bsh = sh; remembered = null; }
   };
   for (let k = 0; k < 60; k++) {
     const a = r() * Math.PI * 2, d = 8 + r() * 24;
     consider(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 0);
+  }
+  // places remembered as good at this time of year (the seasonal round): a well-trodden way
+  const seasonNext = Math.floor(((phase + 0.05) % 1) * 4);
+  const avgYield = s.places.length ? s.places.reduce((a, p) => a + p.yield, 0) / s.places.length : 0;
+  for (const p of s.places) {
+    if (p.season !== seasonNext || p.yield < avgYield) continue;
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < 8 || d > 60 || !reachable(w, c.x, c.y, p.x, p.y, START_KNOWLEDGE)) continue;
+    const sc = siteScore(s, w, eco, fauna, p.x, p.y, p.shelter, cold) * (1.15 + 0.05 * Math.min(4, p.visits)) - d * 0.004;
+    if (sc > best) { best = sc; bx = p.x; by = p.y; bsh = p.shelter; remembered = p; }
   }
   // known shelters nearby
   for (let y = Math.max(0, Math.floor(c.y) - 32); y < Math.min(w.height, Math.floor(c.y) + 32); y += 1) {
@@ -1482,7 +1507,9 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const hungry = c.food < 1.5 && siteFood(w, eco, c.x, c.y, r) < 0.5;
   const margin = hungry ? 1.02 : days > 15 ? 1.1 : 1.25;
   if (best <= Math.max(0.05, current) * margin) return;
-  const reason = bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
+  const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+  const reason = remembered ? `it is time for the ${SEASONS[remembered.season]} camp they know${remembered.visits > 1 ? ' well' : ''}`
+    : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => s.alive[j] && knows(s.knows[j], K.carryFire));
