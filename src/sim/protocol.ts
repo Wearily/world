@@ -84,7 +84,9 @@ export interface CampSnapshot {
   food: number; wood: number; hides: number;
   /** raw and dried meat; someone roasting at the fire right now */
   meat: number; dried: number; cooking: boolean;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field'; grow?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen'; grow?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
+  /** tame beasts kept here: species key (as in species.ts) and how many */
+  herd?: { key: string; n: number };
 }
 
 export type ToSim =
@@ -104,7 +106,7 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** graves and middens on the land */

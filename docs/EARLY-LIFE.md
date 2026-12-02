@@ -123,6 +123,21 @@ Every adult has an **opinion** of everyone they know (−1..1) and **memory** of
 
 Raids, feuds with killing and inherited status wait for the settled eras; the early game keeps violence rare, as the evidence suggests.
 
+### 8. The hamlet era (built)
+
+- **Houses:** at a base lived in for a full year, with fields and pottery, someone works out wattle-and-daub. Families rebuild their pit houses as roundhouses one at a time (5 wood, a long build). Houses protect best (0.9), stand when the band is away, and make a home very hard to leave.
+- **Granary:** after a big harvest at a home with houses: a raised store, which halves spoilage.
+- **Herds:** at a settled home with fields, hunters who kill a goat, boar, reindeer or bison sometimes bring home its young. The first time, that is the discovery of herding, and after it they collect a few more until the herd can breed (one kind of beast per home). The herd, once a day:
+  - it eats the real grass and shrub within ~10 tiles (overgrazing is possible);
+  - it breeds in spring if well fed and dies off if starved;
+  - in autumn it is culled down to about two head per adult (meat and hides);
+  - it is eaten into in hunger;
+  - wolves and big cats take beasts (×0.35 with dogs, ×0.4 with a pen);
+  - once milking is learned (pottery and four or more head) it gives milk every day.
+  - The herd moves with the band, and a splitting band takes about a third.
+- **Growth:** at a farming home children are weaned at 2.2 years (1.8 with houses or a herd) instead of 3, so births come closer together. Hamlets grow past 30 and split; the daughter band knows everything its parents knew and soon founds its own base, fields and houses.
+- **Era label:** 0 Band, 1 Camp (a base it returns to), 2 Hamlet (houses or a pen at home), shown in the Bands modal.
+
 ## Sources this leans on (for whoever extends it)
 
 General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).

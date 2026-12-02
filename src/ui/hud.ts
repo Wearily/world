@@ -2,7 +2,7 @@
 // modals — Knowledge, Chronicle, Bands, Settings — and a pixel tooltip for hovering icons.
 // Icons first, words second: names and dates live in tooltips. Reads SocietyDetail snapshots.
 
-import { KNOWLEDGE } from '../sim/knowledge';
+import { ALL_KNOWLEDGE as KNOWLEDGE } from '../sim/knowledge';
 import type { SocietyDetail } from '../sim/protocol';
 import { BAND_COLORS } from '../render/sprites/tribesman';
 import { UI, S, T, font, el, img, frame, woodPanel, paperCard, inset, button, dusk } from './parts';
@@ -80,7 +80,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -201,7 +201,9 @@ export class Hud {
       const known = b.known.filter((d) => d >= 0).length;
       const card = el('div', { display: 'flex', alignItems: 'center', gap: '12px' }, undefined,
         el('div', { width: '18px', height: '18px', background: colorCss(b.color), border: `3px solid ${UI.ink}` }),
-        el('div', { font: `600 ${T.body} ${font}`, minWidth: '180px' }, b.name),
+        el('div', { minWidth: '180px' }, undefined,
+          el('div', { font: `600 ${T.body} ${font}` }, b.name),
+          el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''}`)),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);
       list.appendChild(card);

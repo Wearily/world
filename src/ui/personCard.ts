@@ -3,7 +3,7 @@
 // icons first, words in tooltips. Built from the kit (parts.ts, icons.ts).
 
 import type { PersonDetail } from '../sim/protocol';
-import { KNOWLEDGE } from '../sim/knowledge';
+import { ALL_KNOWLEDGE as KNOWLEDGE } from '../sim/knowledge';
 import { Task, TASK_NAMES } from '../sim/people';
 import { BAND_COLORS } from '../render/sprites/tribesman';
 import { UI, S, T, font, el, img, frame, woodPanel, inset, button, portrait } from './parts';
