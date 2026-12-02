@@ -1,0 +1,241 @@
+// In-game UI, built from the kit (parts.ts, icons.ts): a row of icon buttons top-left that open
+// modals — Knowledge, Chronicle, Bands, Settings — and a pixel tooltip for hovering icons.
+// Icons first, words second: names and dates live in tooltips. Reads SocietyDetail snapshots.
+
+import { KNOWLEDGE } from '../sim/knowledge';
+import type { SocietyDetail } from '../sim/protocol';
+import { BAND_COLORS } from '../render/sprites/tribesman';
+import { UI, S, T, font, el, img, frame, woodPanel, paperCard, inset, button, dusk } from './parts';
+import { KNOWLEDGE_ICON, eventIcon, icon } from './icons';
+
+type Modal = 'knowledge' | 'chronicle' | 'bands' | 'settings';
+const MENU: { id: Modal; icon: string; name: string; key: string }[] = [
+  { id: 'knowledge', icon: 'knowledge', name: 'Knowledge', key: 'K' },
+  { id: 'chronicle', icon: 'chronicle', name: 'Chronicle', key: 'C' },
+  { id: 'bands', icon: 'band', name: 'Bands', key: 'B' },
+  { id: 'settings', icon: 'settings', name: 'Settings', key: 'O' },
+];
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const SEASON_ICON = ['season', 'day', 'season', 'cold'];
+const colorCss = (c: number) => { const [r, g, b] = BAND_COLORS[c % BAND_COLORS.length]; return `rgb(${r},${g},${b})`; };
+export const when = (day: number) => ({ year: Math.floor(day / 40) + 1, season: Math.floor((day % 40) / 10), d: (day % 10) + 1 });
+
+export interface HudHooks {
+  /** world point (tiles) at the centre of the view: the band nearest it is "the one you look at" */
+  viewTile(): { x: number; y: number };
+  panTo(tileX: number, tileY: number): void;
+  toggles: { name: string; icon: string; key: string; get(): boolean; set(v: boolean): void }[];
+}
+
+export class Hud {
+  private root = el('div', { position: 'fixed', inset: '0', pointerEvents: 'none', font: `${T.body} ${font}`, zIndex: '10' });
+  private tip = el('div', { position: 'fixed', display: 'none', pointerEvents: 'none', zIndex: '30', maxWidth: '300px', color: UI.text, font: `${T.small} ${font}` });
+  private shade = el('div', { position: 'fixed', inset: '0', background: 'rgba(10,12,8,0.45)', display: 'none', pointerEvents: 'auto', zIndex: '20' });
+  private modal = el('div', { position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', display: 'none', pointerEvents: 'auto', zIndex: '21', maxHeight: '86vh', font: `${T.body} ${font}`, color: UI.text });
+  private open: Modal | null = null;
+  private detail: SocietyDetail | null = null;
+  private bandSel = -1; // chosen band id (-1: the nearest to the view)
+
+  constructor(private hooks: HudHooks) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap';
+    document.head.appendChild(link);
+    frame(this.tip, paperCard(), 2);
+    // the menu: icon buttons, top-left
+    const bar = el('div', { position: 'fixed', left: '10px', top: '10px', display: 'flex', gap: '6px', pointerEvents: 'auto' });
+    for (const m of MENU) {
+      const b = el('div', { cursor: 'pointer' }, undefined, img(icon(m.icon), 12));
+      frame(b, button('normal'), 0);
+      b.onmouseenter = () => { frame(b, button('hover'), 0); this.showTip(b, [m.name], m.key); };
+      b.onmouseleave = () => { frame(b, button(this.open === m.id ? 'pressed' : 'normal'), 0); this.hideTip(); };
+      b.onclick = () => this.toggle(m.id);
+      b.dataset.menu = m.id;
+      bar.appendChild(b);
+    }
+    this.root.appendChild(bar);
+    this.shade.onclick = () => this.close();
+    document.body.append(this.root, this.shade, this.modal, this.tip);
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.key === 'Escape' && this.open) { this.close(); return; }
+      const m = MENU.find((x) => x.key.toLowerCase() === e.key.toLowerCase());
+      if (m) this.toggle(m.id);
+    });
+  }
+
+  setDetail(d: SocietyDetail) {
+    this.detail = d;
+    // keep an open panel live, but only rebuild it when what it shows has changed (a rebuild under
+    // the pointer would drop the tooltip)
+    if (this.open && this.open !== 'settings') {
+      const sig = this.signature();
+      if (sig !== this.shownSig) this.render();
+    }
+  }
+  private shownSig = '';
+  private signature(): string {
+    const d = this.detail;
+    if (!d) return '';
+    const b = this.band();
+    if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
+    if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}`).join(',')}`;
+  }
+
+  // ── open / close ──────────────────────────────────────────────────────────
+  private toggle(m: Modal) { if (this.open === m) this.close(); else { this.open = m; this.bandSel = -1; this.render(); } }
+  private close() {
+    this.open = null;
+    this.modal.style.display = this.shade.style.display = 'none';
+    this.hideTip();
+    this.refreshMenu();
+  }
+  private refreshMenu() {
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-menu]')) frame(b, button(this.open === b.dataset.menu ? 'pressed' : 'normal'), 0);
+  }
+
+  private render() {
+    if (!this.open) return;
+    this.shownSig = this.signature();
+    const keepScroll = (this.modal.querySelector('[data-scroll]') as HTMLElement | null)?.scrollTop ?? 0;
+    this.modal.replaceChildren();
+    const m = MENU.find((x) => x.id === this.open)!;
+    const body = this.open === 'knowledge' ? this.knowledge() : this.open === 'chronicle' ? this.chronicle() : this.open === 'bands' ? this.bands() : this.settings();
+    const p = el('div', { display: 'flex', flexDirection: 'column', gap: '12px', color: UI.text, width: this.open === 'settings' ? '420px' : '620px', maxHeight: '80vh' });
+    frame(p, woodPanel(), 6);
+    const x = el('div', { cursor: 'pointer', marginLeft: 'auto' }, undefined, img(icon('close'), 8));
+    frame(x, button('normal'), 0);
+    x.onclick = () => this.close();
+    p.appendChild(el('div', { display: 'flex', alignItems: 'center', gap: '10px', borderBottom: `3px solid ${UI.paperDeep}`, paddingBottom: '8px' }, undefined,
+      img(icon(m.icon), 12), el('div', { font: `600 ${T.head} ${font}` }, m.name), x));
+    p.appendChild(body);
+    this.modal.appendChild(p);
+    this.modal.style.display = this.shade.style.display = 'block';
+    const sc = this.modal.querySelector('[data-scroll]') as HTMLElement | null;
+    if (sc) sc.scrollTop = keepScroll;
+    this.refreshMenu();
+  }
+
+  // ── the band being looked at ──────────────────────────────────────────────
+  private band() {
+    const bands = this.detail?.bands ?? [];
+    if (!bands.length) return null;
+    const chosen = bands.find((b) => b.id === this.bandSel);
+    if (chosen) return chosen;
+    const v = this.hooks.viewTile();
+    return bands.reduce((a, b) => (Math.hypot(b.x - v.x, b.y - v.y) < Math.hypot(a.x - v.x, a.y - v.y) ? b : a));
+  }
+  private bandHeader(b: NonNullable<ReturnType<Hud['band']>>) {
+    const bands = this.detail?.bands ?? [];
+    const sw = el('div', { width: '18px', height: '18px', background: colorCss(b.color), border: `3px solid ${UI.ink}` });
+    const row = el('div', { display: 'flex', alignItems: 'center', gap: '10px' }, undefined, sw,
+      el('div', { font: `600 ${T.body} ${font}` }, b.name),
+      this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'));
+    if (bands.length > 1) {
+      const next = el('div', { cursor: 'pointer', marginLeft: 'auto', font: `600 ${T.body} ${font}` }, '›');
+      frame(next, button('normal'), 0);
+      next.onmouseenter = () => this.showTip(next, ['Next band']);
+      next.onmouseleave = () => this.hideTip();
+      next.onclick = () => { const k = bands.findIndex((x) => x.id === b.id); this.bandSel = bands[(k + 1) % bands.length].id; this.render(); };
+      row.appendChild(next);
+    }
+    return row;
+  }
+  private stat(ic: string, v: string, name: string) {
+    const s = el('div', { display: 'flex', alignItems: 'center', gap: '4px', font: `${T.small} ${font}`, color: UI.textSoft }, undefined, img(icon(ic), 8), el('span', {}, v));
+    s.onmouseenter = () => this.showTip(s, [name]);
+    s.onmouseleave = () => this.hideTip();
+    return s;
+  }
+
+  // ── Knowledge: one icon per thing this band knows; hover for what and when ─
+  private knowledge() {
+    const b = this.band();
+    if (!b) return el('div', {}, '…');
+    const known = KNOWLEDGE.map((d, k) => ({ d, k, day: b.known[k] ?? -1 })).filter((x) => x.day >= 0).sort((a, c) => a.day - c.day || a.k - c.k);
+    const grid = el('div', { display: 'flex', flexWrap: 'wrap', gap: '8px' });
+    for (const { d, day } of known) {
+      const slot = el('div', { width: `${18 * S}px`, height: `${18 * S}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'help' }, undefined, img(icon(KNOWLEDGE_ICON[d.key] ?? 'idea'), 12));
+      frame(slot, inset());
+      const w = when(day);
+      slot.onmouseenter = () => this.showTip(slot, [d.name, d.how], day === 0 ? 'Known from the start' : `Year ${w.year}, day ${(day % 40) + 1} (${SEASONS[w.season]})`);
+      slot.onmouseleave = () => this.hideTip();
+      grid.appendChild(slot);
+    }
+    return el('div', { display: 'flex', flexDirection: 'column', gap: '12px' }, undefined, this.bandHeader(b),
+      el('div', { display: 'flex', alignItems: 'center', gap: '6px', font: `${T.small} ${font}`, color: UI.textSoft }, undefined, img(icon('idea'), 8), el('span', {}, `${known.length}`)),
+      grid);
+  }
+
+  // ── Chronicle: what happened, newest first, an icon per kind of event ──────
+  private chronicle() {
+    const b = this.band();
+    const multi = (this.detail?.bands.length ?? 0) > 1;
+    const rows = (this.detail?.events ?? []).slice().reverse()
+      .filter((e) => !/ set off after a /.test(e.text)) // departures are noise; the kills are kept
+      .filter((e) => !multi || !b || !/^[^:]+'s people: |^The band: /.test(e.text) || e.text.startsWith(`${b.name}: `));
+    const list = el('div', { display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto', maxHeight: '58vh', paddingRight: '6px' });
+    list.dataset.scroll = '1';
+    for (const e of rows) {
+      const text = e.text.replace(/^[^:]{1,40}'s people: |^The band: /, '');
+      const w = when(e.day);
+      const date = el('div', { display: 'flex', alignItems: 'center', gap: '3px', minWidth: '78px', font: `${T.small} ${font}`, color: UI.textSoft }, undefined, img(icon(SEASON_ICON[w.season]), 7), el('span', {}, `${w.year}·${(e.day % 40) + 1}`));
+      date.onmouseenter = () => this.showTip(date, [`Year ${w.year}, day ${(e.day % 40) + 1}`, SEASONS[w.season]]);
+      date.onmouseleave = () => this.hideTip();
+      list.appendChild(el('div', { display: 'flex', gap: '8px', alignItems: 'flex-start' }, undefined, img(icon(eventIcon(text)), 9), date, el('div', { flex: '1' }, text)));
+    }
+    return el('div', { display: 'flex', flexDirection: 'column', gap: '12px' }, undefined, ...(b ? [this.bandHeader(b)] : []), list);
+  }
+
+  // ── Bands: every band of the people, and a button to go and look ──────────
+  private bands() {
+    const list = el('div', { display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto', maxHeight: '60vh' });
+    list.dataset.scroll = '1';
+    for (const b of this.detail?.bands ?? []) {
+      const go = el('div', { cursor: 'pointer', marginLeft: 'auto' }, undefined, img(icon('eye'), 9));
+      frame(go, button('normal'), 0);
+      go.onmouseenter = () => this.showTip(go, ['Go to their camp']);
+      go.onmouseleave = () => this.hideTip();
+      go.onclick = () => { this.hooks.panTo(b.x, b.y); this.close(); };
+      const known = b.known.filter((d) => d >= 0).length;
+      const card = el('div', { display: 'flex', alignItems: 'center', gap: '12px' }, undefined,
+        el('div', { width: '18px', height: '18px', background: colorCss(b.color), border: `3px solid ${UI.ink}` }),
+        el('div', { font: `600 ${T.body} ${font}`, minWidth: '180px' }, b.name),
+        this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
+      frame(card, paperCard(), 4);
+      list.appendChild(card);
+    }
+    return list;
+  }
+
+  // ── Settings: the view toggles, with their keys ───────────────────────────
+  private settings() {
+    const col = el('div', { display: 'flex', flexDirection: 'column', gap: '10px' });
+    for (const t of this.hooks.toggles) {
+      const box = el('div', { width: `${10 * S}px`, height: `${10 * S}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' });
+      frame(box, inset());
+      if (t.get()) box.appendChild(el('div', { width: '12px', height: '12px', background: UI.moss, boxShadow: '3px 3px 0 #4a6a2a' }));
+      const key = el('div', { font: `600 ${T.small} ${font}`, color: UI.ink, minWidth: '14px', textAlign: 'center' }, t.key);
+      frame(key, button('normal'), 0);
+      const row = el('div', { display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }, undefined, box, img(icon(t.icon), 9), el('span', { flex: '1' }, t.name), key);
+      row.onclick = () => { t.set(!t.get()); this.render(); };
+      col.appendChild(row);
+    }
+    return col;
+  }
+
+  // ── tooltip ───────────────────────────────────────────────────────────────
+  private showTip(anchor: HTMLElement, lines: string[], foot?: string) {
+    this.tip.replaceChildren(el('div', { font: `600 ${T.body} ${font}` }, lines[0]), ...lines.slice(1).map((l) => el('div', {}, l)));
+    if (foot) this.tip.appendChild(el('div', { display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: UI.textSoft }, undefined, img(icon('day'), 7), el('span', {}, foot)));
+    this.tip.style.display = 'block';
+    const r = anchor.getBoundingClientRect();
+    const tw = this.tip.offsetWidth, th = this.tip.offsetHeight;
+    this.tip.style.left = `${Math.min(window.innerWidth - tw - 8, Math.max(8, r.left))}px`;
+    this.tip.style.top = `${r.bottom + 6 + th > window.innerHeight ? r.top - th - 6 : r.bottom + 6}px`;
+  }
+  private hideTip() { this.tip.style.display = 'none'; }
+}
+
+export { dusk };
