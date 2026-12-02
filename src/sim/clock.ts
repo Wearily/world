@@ -1,7 +1,9 @@
 // Game time. The sim advances in fixed ticks; everything else is derived from the tick count.
 
 export const TICKS_PER_SECOND = 10; // at 1x speed
-export const TICKS_PER_DAY = 120; // 12 real seconds per day at 1x
+export const TICKS_PER_DAY = 240; // 24 real seconds per day at 1x
+/** how much longer a day is than the original 120-tick day: per-tick work and chances scale by 1/DAY_SCALE */
+export const DAY_SCALE = TICKS_PER_DAY / 120;
 /** The game opens at first light (tick 0 is midnight), so the band walks in by day. */
 export const START_TICK = Math.round(TICKS_PER_DAY * 0.22);
 export const DAYS_PER_SEASON = 10;

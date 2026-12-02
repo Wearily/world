@@ -46,7 +46,7 @@ Feature sizes are in tiles. Default map: 640×640, ~40% land.
 **Tests** (`tests/worldgen.test.ts`): determinism, ocean border, land ~40%, fields finite and in range, sea level matches ocean biomes, every river drains to the sea, lakes < 8% of land, ≥ 13 land biomes and none over 25%, no inland beaches.
 
 ### `clock.ts`
-- 120 ticks/day, 10 days/season, 4 seasons/year (a year is 8 minutes at 1×).
+- 240 ticks/day (24 s at 1×; `DAY_SCALE` = 2 against the original 120), 10 days/season, 4 seasons/year (a year is 16 minutes at 1×). Per-tick work and chances in the band sim scale by 1/DAY_SCALE; walking is per second.
 - `timeFromTick(tick)` → `{ day, season, year, dayProgress, yearPhase }`; `seasonTemp(phase)` (±0.2, peak mid-summer), `dailyTemp`.
 
 ### `climate.ts` (weather)
