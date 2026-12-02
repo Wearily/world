@@ -70,6 +70,7 @@ No React yet, and almost no HUD (the old one was removed 2026-12-01 because it l
   - `constants.ts`: `TILE`, `CHUNK`
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
   - `spriteSheet.ts` (`?sprites`), `buildingSheet.ts` (`?buildings`): debug pages
+- `src/ui/kit.ts` (`?ui`): UI design kit mock-up (pixel wood/parchment/ink frames as procedural 9-slices, Pixelify Sans), not wired to the sim yet
 - `tests/`: `worldgen`, `ecology`, `fauna`, `people`, `camera`
 
 ## Docs
