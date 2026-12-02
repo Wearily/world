@@ -8,7 +8,7 @@ import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { KNOWLEDGE } from '../src/sim/knowledge.ts';
-import { TASK_NAMES, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
+import { TASK_NAMES, bandSize, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
 import { generateWorld } from '../src/sim/worldgen.ts';
 
 const seed = process.argv[2] ?? 'adrian';
@@ -36,7 +36,8 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
     for (let i = 0; i < soc.n; i++) if (soc.alive[i]) tasks[TASK_NAMES[soc.task[i]]] = (tasks[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
     let e = 0, n = 0; for (let i = 0; i < soc.n; i++) if (soc.alive[i]) { e += soc.energy[i]; n++; }
     const known = KNOWLEDGE.filter((_, k) => [...Array(soc.n).keys()].some((i) => soc.alive[i] && soc.knows[i] & (1 << k))).map((d) => d.key);
-    console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive, forage ${soc.forage.toFixed(2)}, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, meat ${c.meat.toFixed(1)}, dried ${c.dried.toFixed(1)}, wood ${c.wood.toFixed(1)}, hides ${c.hides.toFixed(1)}, shelters ${c.structures.filter((t) => (t.kind === 'leanto' || t.kind === 'tent') && t.progress >= 1).map((t) => t.kind).join('+') || '-'}, fire ${c.fire.toFixed(2)}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
+    const bands = soc.bands.length > 1 ? ` [bands: ${soc.bands.map((b) => `${b.name} ${bandSize(soc, b.id)}`).join(', ')}]` : '';
+    console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive${bands}, forage ${soc.forage.toFixed(2)}, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, meat ${c.meat.toFixed(1)}, dried ${c.dried.toFixed(1)}, wood ${c.wood.toFixed(1)}, hides ${c.hides.toFixed(1)}, shelters ${c.structures.filter((t) => (t.kind === 'leanto' || t.kind === 'tent') && t.progress >= 1).map((t) => t.kind).join('+') || '-'}, fire ${c.fire.toFixed(2)}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
     if (process.argv.includes('--why')) {
       const tot = Object.values(share).reduce((a, b) => a + b, 0) || 1;
       console.log(`    adult time: ${Object.entries(share).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(100 * v / tot).toFixed(0)}%`).join(', ')}`);
