@@ -53,12 +53,46 @@ function load(kind: 'wood' | 'basket' | 'meat'): Texture {
   return t;
 }
 
+// ── emotes over the head (sim people.EMOTE) ─────────────────────────────────
+const emotes = new Map<number, Texture>();
+function emoteTex(e: number): Texture {
+  let t = emotes.get(e);
+  if (t) return t;
+  const p = new Painter(9, 9);
+  const W = hex('#f4f1e8');
+  // a small speech-balloon backing so it reads on any ground
+  p.rect(0, 0, 9, 7, W); p.set(3, 7, W); p.set(3, 8, W); p.set(4, 7, W);
+  if (e === 1) { // love: a heart
+    const r = hex('#d8404a');
+    for (const [x, y] of [[2, 1], [3, 1], [5, 1], [6, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2], [6, 2], [7, 2], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [4, 4], [5, 4], [4, 5]]) p.set(x, y, r);
+  } else if (e === 2) { // anger: a jagged red mark
+    const r = hex('#c8302a');
+    for (const [x, y] of [[1, 1], [2, 2], [3, 3], [4, 4], [3, 5], [5, 1], [6, 2], [7, 1], [5, 3], [6, 4], [7, 5]]) p.set(x, y, r);
+  } else if (e === 3) { // talking: three dots
+    const d = hex('#3a2c24');
+    for (const x of [2, 4, 6]) p.set(x, 3, d);
+  } else if (e === 4) { // grief: a tear
+    const b = hex('#4a7ab8');
+    for (const [x, y] of [[4, 1], [4, 2], [3, 3], [4, 3], [5, 3], [3, 4], [4, 4], [5, 4], [4, 5]]) p.set(x, y, b);
+  } else if (e === 5) { // sharing: a drumstick
+    const m = hex('#9c3c30'), b = hex('#ece4d2');
+    p.ellipse(3, 3, 2, 2, m); p.set(5, 4, b); p.set(6, 5, b); p.set(7, 5, b); p.set(6, 6, b);
+  } else if (e === 6) { // hurt: a small grey cloud
+    const g = hex('#8a8680');
+    p.hline(2, 6, 3, g); p.hline(3, 5, 2, g); p.hline(1, 7, 4, g);
+  }
+  p.outline(COL.outline);
+  t = p.toTexture();
+  emotes.set(e, t);
+  return t;
+}
+
 // tasks shown sitting, or crouched at work (when not walking)
 const SIT = new Set<number>([Task.Socialize, Task.Eat, Task.Knap, Task.Idle]);
 const WORK = new Set<number>([Task.Gather, Task.Build, Task.Tend, Task.Scavenge, Task.Fish, Task.MakeFire, Task.Wood, Task.Cook, Task.Dry]);
 
 interface Person {
-  s: Sprite; set: SpriteSet; key: string; carry: Sprite;
+  s: Sprite; set: SpriteSet; key: string; carry: Sprite; bubble: Sprite; emote: number;
   px: number; py: number; tx: number; ty: number;
   dir: number; moving: number; task: number; flags: number; seen: number;
 }
@@ -84,8 +118,11 @@ export class PeopleLayer {
         const carry = new Sprite();
         carry.anchor.set(0.5, 1);
         carry.visible = false;
-        this.view.addChild(s, carry);
-        p = { s, set, key, carry, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
+        const bubble = new Sprite();
+        bubble.anchor.set(0.5, 1);
+        bubble.visible = false;
+        this.view.addChild(s, carry, bubble);
+        p = { s, set, key, carry, bubble, emote: 0, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
         this.live.set(uid, p);
       } else {
         p.px = p.px + (p.tx - p.px) * t;
@@ -94,10 +131,10 @@ export class PeopleLayer {
         if (Math.hypot(p.tx - p.px, p.ty - p.py) > 4) { p.px = p.tx; p.py = p.ty; }
         if (p.key !== key) { p.key = key; p.set = setFor(f.look[k], f.flags[k], uid); } // grew up, grew old
       }
-      p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k];
+      p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k]; p.emote = f.emote[k];
       p.seen = this.gen;
     }
-    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); this.live.delete(uid); }
+    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); this.live.delete(uid); }
   }
 
   frame(now: number, x0: number, y0: number, x1: number, y1: number, zoom: number) {
@@ -111,7 +148,14 @@ export class PeopleLayer {
       const vis = x > x0 - m && x < x1 + m && y > y0 - m && y < y1 + m;
       p.s.visible = vis;
       p.carry.visible = false;
+      p.bubble.visible = false;
       if (!vis) continue;
+      if (p.emote) {
+        p.bubble.texture = emoteTex(p.emote);
+        p.bubble.visible = true;
+        p.bubble.position.set(Math.round(x) + 3, Math.round(y) - (p.task === Task.Sleep && !p.moving ? 8 : 15) + (Math.floor(now / 400 + uid) % 2));
+        p.bubble.zIndex = 1e8 + y;
+      }
       const sleeping = p.task === Task.Sleep && !p.moving; // walk to bed upright, lie down once there
       const child = (p.flags & 2) !== 0;
       p.s.position.set(Math.round(x), Math.round(y));

@@ -61,8 +61,10 @@ export interface SocietySnapshot {
   task: Uint8Array;
   /** skin | hair << 2 | long hair << 5 */
   look: Uint8Array;
-  /** bit 0 male, bit 1 child, bit 2 elder, bit 3 hunter, bit 4 carrying */
+  /** bit 0 male, bit 1 child, bit 2 elder, bit 3 hunter, bit 4 carrying food, bit 5 wood, bit 6 meat */
   flags: Uint8Array;
+  /** a feeling shown over the head (people.EMOTE), 0 = none */
+  emote: Uint8Array;
   camps: CampSnapshot[];
 }
 export interface CampSnapshot {
