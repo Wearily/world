@@ -54,12 +54,29 @@ export class Camera {
     this.apply();
   }
 
+  /** Glide to centre on a world point (over ~0.4 s), zooming in to at least `minZoom`. */
+  panTo(wx: number, wy: number, minZoom = 1) {
+    if (this.zoom < minZoom) { const k = ZOOMS.indexOf(minZoom); if (k >= 0) this.zi = k; }
+    this.glide = { x: wx - this.canvas.clientWidth / 2 / this.zoom, y: wy - this.canvas.clientHeight / 2 / this.zoom };
+  }
+  private glide: { x: number; y: number } | null = null;
+
+  /** World point at the centre of the view. */
+  center() { return { x: this.x + this.canvas.clientWidth / 2 / this.zoom, y: this.y + this.canvas.clientHeight / 2 / this.zoom }; }
+
   screenToWorld(sx: number, sy: number) {
     return { x: this.x + sx / this.zoom, y: this.y + sy / this.zoom };
   }
 
   /** Call every frame (handles keyboard panning). */
   update(dtMs: number) {
+    if (this.glide) {
+      const k = 1 - Math.exp(-dtMs / 90);
+      this.x += (this.glide.x - this.x) * k;
+      this.y += (this.glide.y - this.y) * k;
+      if (Math.abs(this.glide.x - this.x) + Math.abs(this.glide.y - this.y) < 0.5) { this.x = this.glide.x; this.y = this.glide.y; this.glide = null; }
+      this.apply();
+    }
     let dx = 0, dy = 0;
     if (this.keys.has('a') || this.keys.has('arrowleft')) dx--;
     if (this.keys.has('d') || this.keys.has('arrowright')) dx++;

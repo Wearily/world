@@ -918,7 +918,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
       const p = s.partner[i];
-      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.00026 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
+      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.0009 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
           s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && !nursing(s, i)) {
         s.pregnant[i] = 30;
         log(s, i, day, 'Expecting a child.');

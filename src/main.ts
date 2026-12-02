@@ -195,6 +195,12 @@ async function start() {
     if (e.key === '.') stepSpeed(1);
     if (e.key === ',') stepSpeed(-1);
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
+    if (e.key === 'p' || e.key === 'P') {
+      // pan to the nearest person; press again to hop on to the next one out
+      const c = camera.center();
+      const t = people?.nearest(c.x, c.y, 1.5 * TILE);
+      if (t) camera.panTo(t.x, t.y, 2);
+    }
   });
 
   const seed = params.get('seed') || randomSeed();

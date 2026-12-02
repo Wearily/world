@@ -141,5 +141,15 @@ export class PeopleLayer {
     }
   }
 
-  destroy() { this.view.destroy({ children: true }); }
+  /** The person nearest a world point (px), skipping anyone already within `skip` px of it. */
+  nearest(wx: number, wy: number, skip = 0): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null, bd = Infinity;
+    for (const p of this.live.values()) {
+      const x = p.tx * TILE, y = p.ty * TILE, d = Math.hypot(x - wx, y - wy);
+      if (d > skip && d < bd) { bd = d; best = { x, y }; }
+    }
+    return best;
+  }
+
+    destroy() { this.view.destroy({ children: true }); }
 }
