@@ -108,6 +108,12 @@ export interface Society {
   embers: number;
   /** family (household) of each person: the root person's index; recomputed daily (computeFamilies) */
   family: Int32Array;
+  /** what i thinks of j (−1..1) at [i * MAX_PEOPLE + j]; standing (respect) per person; generosity (a trait) */
+  opinion: Float32Array; standing: Float32Array; generosity: Float32Array;
+  /** days of grief left after losing someone close */
+  grief: Float32Array;
+  /** the band's customs (rolled per seed, will drift per band): see docs/EARLY-LIFE.md §6 */
+  tradition: { burial: 0 | 1 | 2; kinFirst: boolean; talkItOut: boolean };
 }
 
 const HOME_R = 40, HOME_W = HOME_R * 2 + 1;
@@ -264,6 +270,8 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     births: 0, deaths: [0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
+    opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), grief: new Float32Array(N),
+    tradition: { burial: 0, kinFirst: false, talkItOut: true },
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -308,6 +316,9 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.look[i] = Math.floor(r() * 4) | (Math.floor(r() * 5) << 2) | ((r() < 0.5 ? 1 : 0) << 5);
   // a tendency, not a rule: in most forager groups men did more of the big-game hunting
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
+  s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
+  s.standing[i] = 0; s.grief[i] = 0;
+  for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
   return i;
@@ -386,9 +397,135 @@ function pairUp(s: Society, day: number) {
       if (d < bd) { bd = d; best = j; }
     }
     if (best < 0) continue;
+    // others who hoped for one of them resent the match
+    for (let k = 0; k < s.n; k++) {
+      if (!s.alive[k] || k === i || k === best || s.partner[k] >= 0 || s.age[k] < ADULT) continue;
+      if (s.sex[k] !== s.sex[best] && op(s, k, best) > 0.45) { bump(s, k, i, -0.35); log(s, k, day, `Wanted ${s.name[best]}; ${s.name[i]} got there first.`); }
+      if (s.sex[k] !== s.sex[i] && op(s, k, i) > 0.45) { bump(s, k, best, -0.35); log(s, k, day, `Wanted ${s.name[i]}; ${s.name[best]} got there first.`); }
+    }
     s.partner[i] = best; s.partner[best] = i;
+    s.opinion[i * MAX_PEOPLE + best] = Math.max(0.6, s.opinion[i * MAX_PEOPLE + best]); s.opinion[best * MAX_PEOPLE + i] = Math.max(0.6, s.opinion[best * MAX_PEOPLE + i]);
     log(s, i, day, `Paired with ${s.name[best]}.`); log(s, best, day, `Paired with ${s.name[i]}.`);
     event(s, day, `${s.name[i]} and ${s.name[best]} became a pair.`);
+  }
+}
+
+// ── the social life of the band (docs/EARLY-LIFE.md §3) ───────────────────────
+
+const op = (s: Society, i: number, j: number) => s.opinion[i * MAX_PEOPLE + j];
+const bump = (s: Society, i: number, j: number, d: number) => { const k = i * MAX_PEOPLE + j; s.opinion[k] = Math.max(-1, Math.min(1, s.opinion[k] + d)); };
+
+/**
+ * A hunter home with meat: it goes into the common store (sharing is the rule), and the band
+ * thinks well of a giver. A stingy hunter, or a band whose custom is kin-first, keeps the best
+ * part for the family; the rest of the band notices.
+ */
+function shareMeat(s: Society, i: number, day: number) {
+  const c = s.camps[s.camp];
+  const meat = s.carryMeat[i];
+  s.carryMeat[i] = 0;
+  s.foodIn += meat;
+  const keep = s.generosity[i] < 0.3 || (s.tradition.kinFirst && s.generosity[i] < 0.6) ? 0.35 : 0;
+  if (keep > 0) {
+    // the family eats first
+    let fed = 0;
+    for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] === s.family[i] && s.energy[j] < 0.95) { s.energy[j] = Math.min(1, s.energy[j] + (meat * keep) / 3); fed++; }
+    for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] !== s.family[i]) bump(s, j, i, -0.04);
+    if (meat > 0.8) event(s, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`);
+  }
+  c.meat += meat * (1 - keep);
+  if (keep === 0) {
+    s.standing[i] += 0.02 * meat;
+    for (let j = 0; j < s.n; j++) if (s.alive[j] && j !== i) bump(s, j, i, 0.015 * Math.min(2, meat));
+  }
+  log(s, i, day, keep ? 'Brought meat home; kept some for my family.' : 'Brought meat home and shared it.');
+}
+
+/**
+ * Demand sharing: someone hungry asks a person carrying food. Refusing is possible but costs
+ * goodwill, and a refusal between people who already dislike each other can become a quarrel.
+ */
+function demandShare(s: Society, i: number, day: number) {
+  for (let j = 0; j < s.n; j++) {
+    if (j === i || !s.alive[j] || s.carryFood[j] < 0.3) continue;
+    if (Math.abs(s.x[j] - s.x[i]) > 2 || Math.abs(s.y[j] - s.y[i]) > 2) continue;
+    const kin = s.family[j] === s.family[i];
+    const give = kin || s.rng() < s.generosity[j] * 0.7 + op(s, j, i) * 0.4 + 0.15;
+    if (give) {
+      const g = Math.min(s.carryFood[j], 0.3);
+      s.carryFood[j] -= g; s.energy[i] = Math.min(1, s.energy[i] + g);
+      bump(s, i, j, 0.05);
+      log(s, i, day, `Asked ${s.name[j]} for food; they shared.`);
+    } else {
+      bump(s, i, j, -0.15);
+      log(s, i, day, `Asked ${s.name[j]} for food and was refused.`);
+      log(s, j, day, `Refused ${s.name[i]} food.`);
+      if (op(s, i, j) < -0.3) quarrel(s, i, j, day, 'food refused');
+    }
+    return;
+  }
+}
+
+/**
+ * A quarrel and how it ends: talked out at the fire (more likely with a respected elder about
+ * and a custom of talking), the two avoiding each other, or a fight. (Families leaving to join
+ * another band comes with multiple bands.)
+ */
+function quarrel(s: Society, a: number, b: number, day: number, why: string) {
+  const r = s.rng;
+  let mediator = -1, best = 0.05;
+  for (let k = 0; k < s.n; k++) if (k !== a && k !== b && s.alive[k] && s.age[k] > ADULT && s.standing[k] > best) { best = s.standing[k]; mediator = k; }
+  const talk = (s.tradition.talkItOut ? 0.5 : 0.2) + (mediator >= 0 ? 0.25 : 0);
+  const roll = r();
+  if (roll < talk) {
+    bump(s, a, b, 0.3); bump(s, b, a, 0.3);
+    if (mediator >= 0) s.standing[mediator] += 0.05;
+    event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`);
+  } else if (roll < talk + 0.35) {
+    bump(s, a, b, -0.05); bump(s, b, a, -0.05);
+    event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
+  } else {
+    s.health[a] -= 0.15 + r() * 0.25; s.health[b] -= 0.15 + r() * 0.25;
+    bump(s, a, b, -0.2); bump(s, b, a, -0.2);
+    for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
+    event(s, day, `${s.name[a]} and ${s.name[b]} came to blows over ${why}.`);
+  }
+}
+
+/**
+ * Once a day: grief eases, care for the injured (kin tend them, which heals faster and binds
+ * them closer), standing slowly fades unless renewed, and old grudges can flare into quarrels.
+ */
+function dailySocial(s: Society, day: number) {
+  const r = s.rng;
+  for (let i = 0; i < s.n; i++) {
+    if (!s.alive[i]) continue;
+    s.grief[i] = Math.max(0, s.grief[i] - 1);
+    s.standing[i] *= 0.995;
+    if (s.health[i] < 0.75) {
+      for (let j = 0; j < s.n; j++) {
+        if (j === i || !s.alive[j] || s.age[j] < 10 * YEAR || op(s, j, i) < 0.3) continue;
+        s.health[i] = Math.min(1, s.health[i] + 0.15);
+        bump(s, i, j, 0.08);
+        log(s, i, day, `${s.name[j]} tended my wounds.`);
+        break;
+      }
+    }
+    // everyday rubbing along: a few dealings a day nudge people's views of each other; the
+    // generous and the tight-fisted grate on one another
+    if (s.age[i] > 12 * YEAR) for (let k = 0; k < 3; k++) {
+      const j = Math.floor(r() * s.n);
+      if (j === i || !s.alive[j] || s.age[j] < 12 * YEAR) continue;
+      const clash = Math.abs(s.generosity[i] - s.generosity[j]);
+      bump(s, i, j, (r() - 0.47) * 0.25 - clash * 0.04);
+    }
+    // a grudge flares up now and then
+    if (s.age[i] > 12 * YEAR && r() < 0.05) {
+      for (let j = 0; j < s.n; j++) {
+        if (j === i || !s.alive[j] || s.age[j] < 12 * YEAR) continue;
+        if (op(s, i, j) < -0.25 && r() < 0.35) { quarrel(s, i, j, day, r() < 0.5 ? 'an old grudge' : 'an insult'); break; }
+      }
+    }
   }
 }
 
@@ -541,7 +678,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
     c.dried = Math.max(0, c.dried - c.dried * 0.005 * DAY);
   }
-  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); computeFamilies(s); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
+  if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); computeFamilies(s); dailySocial(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   crowd = livingCount(s);
   for (let i = 0; i < s.n; i++) {
@@ -609,6 +746,9 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       const b = addPerson(s, s.x[i] + 0.3, s.y[i] + 0.2, s.rng() < 0.5 ? 1 : 0, 0);
       if (b >= 0) {
         s.mother[b] = i;
+        s.opinion[i * MAX_PEOPLE + b] = 0.8; s.opinion[b * MAX_PEOPLE + i] = 0.8;
+        const dad = s.partner[i];
+        if (dad >= 0) { s.opinion[dad * MAX_PEOPLE + b] = 0.7; s.opinion[b * MAX_PEOPLE + dad] = 0.7; }
         s.births++;
         log(s, i, day, `Gave birth to ${s.name[b]}.`);
         event(s, day, `${s.name[b]} was born to ${s.name[i]}.`);
@@ -623,6 +763,17 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     const p = s.partner[i];
     if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
     event(s, day, `${s.name[i]} died of ${DEATH_NAMES[cause]}${s.age[i] < ADULT ? ' (a child)' : ''}.`);
+    // those who were close grieve; the band does what its custom says with the body
+    let mourners = 0;
+    for (let j = 0; j < s.n; j++) {
+      if (!s.alive[j] || j === i) continue;
+      const close = s.opinion[j * MAX_PEOPLE + i];
+      if (close > 0.45) { s.grief[j] = Math.max(s.grief[j], 1 + close * 2); mourners++; }
+    }
+    if (c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 8 && mourners > 0) {
+      const how = s.tradition.burial === 1 ? 'buried at the edge of the camp' : s.tradition.burial === 2 ? 'laid in the ground with ochre and their tools' : 'laid out under stones away from the camp';
+      event(s, day, `${s.name[i]} was ${how}. ${mourners > 2 ? 'Many mourned.' : 'Their family mourned.'}`);
+    }
     // knowledge dies with its last holder
     for (let k = 0; k < KNOWLEDGE.length; k++) {
       const bit = 1 << k;
@@ -734,6 +885,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (s.task[i] !== Task.Idle && s.task[i] !== Task.Socialize && s.task[i] !== Task.Play && s.task[i] !== Task.Knap && s.task[i] !== Task.Eat && s.task[i] !== Task.Sleep) return;
 
   if (child) { set(s, i, Task.Play, 'Playing near camp'); return; }
+  if (s.grief[i] > 0.5 && s.energy[i] > 0.4) { set(s, i, Task.Socialize, 'Mourning'); return; }
   if (!c) return;
 
   // the band's needs, weighed
@@ -937,7 +1089,7 @@ function campSpot(s: Society, i: number): [number, number] {
 function deposit(s: Society, i: number, day: number) {
   const c = s.camps[s.camp];
   if (s.carryFood[i] > 0) { s.foodIn += s.carryFood[i]; c.food += s.carryFood[i]; log(s, i, day, `Brought food back to camp.`); s.carryFood[i] = 0; }
-  if (s.carryMeat[i] > 0) { s.foodIn += s.carryMeat[i]; c.meat += s.carryMeat[i]; log(s, i, day, `Brought meat back to camp.`); s.carryMeat[i] = 0; }
+  if (s.carryMeat[i] > 0) { shareMeat(s, i, day); }
   if (s.carryWood[i] > 0) { c.wood += s.carryWood[i]; s.carryWood[i] = 0; }
 }
 
@@ -947,6 +1099,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
   // anything carried goes into the camp store as soon as you're back in camp
   if (c && (s.carryFood[i] > 0 || s.carryWood[i] > 0 || s.carryMeat[i] > 0) && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 3 &&
       s.task[i] !== Task.Gather && s.task[i] !== Task.Wood && s.task[i] !== Task.Fish && s.task[i] !== Task.Hunt) deposit(s, i, day);
+  if (s.energy[i] < 0.35 && s.rng() < DT / 3) demandShare(s, i, day);
   const loaded = s.carryFood[i] + s.carryWood[i] + s.carryMeat[i] > 0.5;
   const walk = loaded ? CARRY_WALK : WALK;
   s.moving[i] = 0;
@@ -995,7 +1148,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
       const p = s.partner[i];
-      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.0013 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
+      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.002 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
           s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && !nursing(s, i)) {
         s.pregnant[i] = 30;
         log(s, i, day, 'Expecting a child.');
@@ -1234,6 +1387,8 @@ function socialize(s: Society, i: number, day: number) {
   for (let j = 0; j < s.n; j++) {
     if (j === i || !s.alive[j] || s.task[j] !== Task.Socialize) continue;
     if (Math.hypot(s.x[j] - c.x, s.y[j] - c.y) > 3) continue;
+    // evenings at the fire: people warm to each other (and grief eases in company)
+    if (r() < 0.02) { s.opinion[i * MAX_PEOPLE + j] = Math.min(1, s.opinion[i * MAX_PEOPLE + j] + 0.01); s.grief[i] = Math.max(0, s.grief[i] - 0.02); }
     // teaching: j learns something i knows
     const teach = s.knows[i] & ~s.knows[j];
     if (teach && s.age[j] > 8 * YEAR && r() < 0.004) {
@@ -1241,6 +1396,7 @@ function socialize(s: Society, i: number, day: number) {
         if (!(teach & (1 << k))) continue;
         s.knows[j] |= 1 << k;
         log(s, j, day, `${s.name[i]} taught me ${KNOWLEDGE[k].name.toLowerCase()}.`);
+        s.standing[i] += 0.03; s.opinion[j * MAX_PEOPLE + i] = Math.min(1, s.opinion[j * MAX_PEOPLE + i] + 0.1);
         log(s, i, day, `Taught ${s.name[j]} ${KNOWLEDGE[k].name.toLowerCase()}.`);
         break;
       }
@@ -1336,6 +1492,15 @@ function arrive(s: Society, w: WorldData, day: number) {
 
 /** Called once after creation (beds need the people). */
 export function settleIn(s: Society, w: WorldData) {
+  // the founding people's customs: how they bury, share and settle quarrels
+  const r = s.rng;
+  s.tradition = { burial: (r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0) as 0 | 1 | 2, kinFirst: r() < 0.35, talkItOut: r() < 0.65 };
+  // everyone starts knowing everyone: mothers and children, partners close; the rest friendly
+  for (let i = 0; i < s.n; i++) for (let j = 0; j < s.n; j++) {
+    if (i === j || !s.alive[i] || !s.alive[j]) continue;
+    const kin = s.mother[i] === j || s.mother[j] === i || s.partner[i] === j;
+    s.opinion[i * MAX_PEOPLE + j] = kin ? 0.6 : 0.1 + (r() - 0.5) * 0.3;
+  }
   computeFamilies(s);
   planBeds(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
