@@ -1,0 +1,120 @@
+# Early life: families, bands and the people — design
+
+Status: design (2026-12-02). Replaces the thin "band of 14" model. Builds on `SETTLEMENTS.md` (eras, milestones) and keeps its rule: **one founding people**; every later difference (bands, rivalries, customs) grows inside it.
+
+The aim is to be accurate to how people actually lived, period by period, then turn that into simple rules the sim can run. Where the evidence is thin or debated, that's said, and the sim keeps it as a tendency, not a law.
+
+## 1. What life was like, by period
+
+### Lower and Middle Palaeolithic (before ~50,000 years ago): the start of the game
+
+- **Group size:** small bands of ~10–30, mostly a few related families. Population density was tiny: neighbouring bands might be days apart.
+- **Economy:** gathering (plants, nuts, roots, honey, shellfish), scavenging and hunting; ambush and close-range spears, not bows. Hunting big game was a group effort; small game and plants were most of the daily food in most climates.
+- **Fire:** used and carried long before anyone could reliably *make* it. Losing it mattered.
+- **Tools:** hand axes and flakes, wooden spears, digging sticks. Change was slow: the same toolkit could last for thousands of generations.
+- **Social life:** strongly egalitarian. No chiefs; the experienced and persuasive have influence that lasts only as long as people listen. Food from big kills is shared across the band ("demand sharing": you can't refuse someone who asks). Meat sharing builds standing; stinginess earns mockery.
+- **Care:** the old, injured and disabled were looked after (healed fractures, toothless elders who survived for years).
+- **Violence:** low but not zero. Quarrels were usually settled by **leaving**: a family moves to another band or camps apart. Fights happen; organised raids are rare (not enough people or stored wealth worth taking).
+- **Symbolic life:** burials (sometimes), ochre, a few ornaments late in the period.
+
+### Upper Palaeolithic (~50,000–12,000)
+
+- **Fission–fusion:** families spread out in small groups most of the year and gather in larger camps (50–150) for a few weeks when food allows (a salmon run, reindeer migration, nut season). That gathering is where marriages are arranged, goods traded, stories and skills passed on, and disputes heard.
+- **The people:** a few hundred to a few thousand people who share a dialect, marry each other and know each other's relatives. This is the "tribe" of anthropology; not a political unit, but a marriage and identity network.
+- **Identity markers:** beads, ochre, styles of tools and clothes that differ from region to region. People know who is "us".
+- **Tools:** blades, bone needles (tailored clothing, essential in cold climates), spear throwers, nets; bows late.
+- **Exchange:** shells and good stone travel hundreds of kilometres by gift-giving from band to band.
+
+### Mesolithic and the first settled foragers (~12,000–8,000 in the Near East and Europe)
+
+- **Settling down where food is rich and dependable:** coasts, estuaries, lakes, salmon rivers, nut groves. Base camps used for months, then year-round. Storage pits, smoking and drying racks, fish weirs, canoes, pit houses.
+- **Inequality starts:** stored food and good spots are worth defending. Some families have more; burials start to differ.
+- **Conflict rises:** the first clear evidence of group violence (massacre sites, embedded arrowheads) comes from settled or territorial foragers. Territory now matters.
+
+### Neolithic (farming, from ~10,000 in the Near East)
+
+- Farming and herding (see the domestication plan in `ROADMAP.md`). Households own fields and herds; inheritance matters; villages of 100–1000.
+- **Lineages and clans** become the backbone: who your ancestors are decides land rights.
+- Feuds and raids between villages are common; palisades appear.
+- Ritual life gets organised: shrines, communal monuments, feasts that build prestige.
+
+### Chalcolithic and Bronze Age
+
+- Chiefdoms, then early states: hereditary leaders, specialists, long-distance trade in metals, warfare, walls, writing in some places. This is eras 3–4 in `SETTLEMENTS.md`.
+
+## 2. The social model the sim will use
+
+```
+person ─▶ family (a hearth: a couple, their children, maybe a grandparent or a widowed sibling)
+       ─▶ band (2–6 families who camp, move and share food together; 10–40 people)
+       ─▶ the people (every band descended from the founders; marriage and identity network)
+```
+
+- **Family** is the basic unit. It has its own hearth and shelter within the camp, eats together, and its children are raised by it. Families form when a couple pairs up and leaves their parents' hearth; they end when the couple dies and the children join other families.
+- **Band** is a set of families who travel together. Membership is **flexible**: families join and leave. A band has no fixed leader; decisions (move camp, hunt together) are a council of adults weighted by experience and respect.
+- **The people** starts as one band. Bands form by **fission**: when a band grows past what the land and its relationships can carry (about 30–40), a cluster of related families leaves to camp elsewhere.
+- **Kinship is tracked:** mother, father, partner, siblings, children. Everything social uses it: who you share with first, who you follow when a band splits, who you can't marry (no siblings or parents; first cousins depend on tradition).
+- **Residence after marriage** is a tradition setting that varies between peoples and drifts: the new couple joins the man's family's band, the woman's, or either. It decides how families and knowledge move between bands.
+
+## 3. Relationships and interactions
+
+Every adult has an **opinion** of everyone they know (−1..1) and **memory** of what happened between them. Opinions start from kinship (kin like kin) and change through interactions. Each interaction has several possible **outcomes**, picked from both sides' state, so the same situation plays out differently.
+
+| Interaction | When | Possible outcomes |
+|---|---|---|
+| **Sharing food** | Someone has a surplus (a kill, a full basket) | Shared widely (standing up, everyone fed) · shared with kin only (kin like it, others note it) · hoarded (mockery, opinion falls, may be "demanded" anyway) |
+| **Demand sharing** | Someone hungry asks someone with food | Given · given grudgingly (small opinion drop) · refused (big drop, quarrel risk) |
+| **Joint hunt** | Big game seen, several hunters free | Success: meat shared, the hunters' standing up · failure: someone blamed or not · injury: carried home, cared for |
+| **Teaching** | At the fire, or a child watching an adult work | Skill passed · not passed (the child wasn't interested, or the teacher was impatient) |
+| **Play and copying** | Children near adults working | Children pick up the first steps of skills; children's friendships become adult alliances |
+| **Courtship** | Unpaired adults of age, not close kin | Pair forms · rejected (small drop) · rivalry when two court the same person (quarrel risk) |
+| **Care** | Someone sick, injured, old, or a new mother | Fed and nursed by kin (survives more often, bond up) · neglected if relations are bad |
+| **Mourning** | A death | Grief (less work for days); a burial if the tradition has one; the dead person's knowledge is gone unless taught |
+| **Adoption** | A child orphaned | Taken in by kin (usual) · by a friendly family · left to the band as a whole |
+| **Quarrel** | Low opinion plus a trigger (food refused, rival suitor, blame for a failed hunt, insult) | Talked out at the fire (an elder or a respected person helps) · avoidance (they camp apart) · a fight (injury, rarely death) · one family leaves the band |
+| **Visit** | A family or a few people go to another band | News, gifts, a marriage arranged, knowledge spreads; or they're coldly received if the bands are on bad terms |
+| **Gathering** | Bands meet at a rich place in the good season | Many marriages, exchange of goods and skills, quarrels settled, feasts; also where rivalries become public |
+| **Theft** | Hungry person, poorly guarded store (mostly later, with storage) | Unnoticed · caught (shame, quarrel, maybe exile) |
+| **Feud** | A killing, or an unsettled serious quarrel between families | Compensation (gifts) · revenge (a cycle) · the families split into different bands |
+| **Raid** | Later eras: bands or villages with stored food or territory, and bad relations | Stores taken · people hurt · a band driven off · alliances formed in response |
+
+**Standing (respect)** grows from being generous, a good hunter or gatherer, a good teacher, a peacemaker, and from age. It's what gives a person's words weight at the council. There is no chief in the early eras; standing that becomes inherited is what turns into chiefs later (Neolithic onward).
+
+## 4. Tribalism: how "us" and "them" grow inside one people
+
+- Each band has an **affinity** toward every other band: how much they feel like "us". It starts high (they were one band), and changes with:
+  - **kin ties:** shared relatives raise it; marriages between bands keep it up
+  - **contact:** visits and gatherings raise it; years apart lower it
+  - **difference:** traditions and knowledge drift apart in separated bands (different shelters, tools, customs); the more different, the lower
+  - **events:** help in a famine, gifts and shared hunts raise it; quarrels between members, theft, a killing lower it a lot
+  - **competition:** two bands using the same land in a hard season lowers it
+- Affinity decides what happens when bands meet: intermarry and share, keep politely apart, or quarrel.
+- **Markers:** as traditions drift, bands look different (hide colours, ochre, ornaments, shelter style), so the player can *see* the groups diverge.
+- **Early eras:** rivalry mostly means avoidance and fewer marriages. **Later eras** (settled, with stores and territory): it can become feuds and raids (`SETTLEMENTS.md` §7, defences).
+
+## 5. Daily and seasonal rhythm
+
+- **Time budget:** ethnographic foragers spend roughly 4–7 hours a day getting food and a few more on tools and chores; a lot of time is social. The sim keeps this: the evening fire is long, and days with a full store are spent making things and visiting.
+- **Division of labour** is a *tendency* from the band's tradition and from body and circumstance (pregnancy, nursing infants, strength), not a hard rule: in most forager groups men did more big-game hunting and women more gathering, and both did plenty of the other. Children forage with adults from young ages; elders teach, mind children and make tools.
+- **Seasonal round:** the band follows food through the year: e.g. spring at the river for fish, summer on the grassland for game and seeds, autumn in the nut woods (and the big gathering), winter in a sheltered valley or cave. Each band learns *its* round from what worked; the memory of good places is knowledge that can be lost.
+
+## 6. Variation: why two islands (and two bands) play differently
+
+- **Land:** coast and rivers make fishers who can settle early; open grassland makes hunters who move a lot; forest makes nut and root gatherers; cold makes clothing and shelter the key discoveries.
+- **The founding tradition** is rolled per seed: residence rule, sharing norms (generous or kin-first), how they deal with quarrels (talk or leave), burial, style. It drifts per band.
+- **Events:** a famine, a great hunt, a death of the only person who knew something, a feud: history makes bands diverge.
+
+## 7. How this maps onto the build order
+
+1. **Visible work** (step 1): every task shows a pose or prop and leaves something on the ground; carried loads show. Families get their own hearth and shelter cluster in camp, so the camp layout shows the family structure.
+2. **Processing chains** (step 2): butchering, roasting, drying, caches, hide scraping, poles vs firewood, bone tools.
+3. **How a band works** (step 3): hunting parties, gathering groups with children, elders teaching; kinship, opinions, standing; the interaction table above (sharing, demand sharing, care, mourning, courtship, quarrel outcomes).
+4. **Seasonal round** (step 4): known places, returning to them.
+5. **Bands and the people** (step 5): fission, visits, gatherings, affinity, markers; residence rules move families between bands.
+6. **Variation** (step 6): founding tradition per seed, materials by region.
+
+Raids, feuds with killing and inherited status wait for the settled eras; the early game keeps violence rare, as the evidence suggests.
+
+## Sources this leans on (for whoever extends it)
+
+General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).

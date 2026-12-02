@@ -78,6 +78,7 @@ No React yet, and almost no HUD (the old one was removed 2026-12-01 because it l
 - `docs/ARCHITECTURE.md`: how the pieces fit, data flow, worldgen details
 - `docs/ROADMAP.md`: phases, and the detailed Phase 2 design (ecology)
 - `docs/SETTLEMENTS.md`: plan for settlements, building, town life and the stone-age start (Phase 3+)
+- `docs/EARLY-LIFE.md`: how people actually lived by period, and the family → band → people model, interactions and outcomes, tribalism, and the build order for the early game
 - `docs/ART-GUIDE.md`: pixel-art conventions, how to add sprites, buildings and roles
 - `docs/DECISIONS.md`: decisions made so far, and why
 - `docs/notes/`: Adrian's original idea sticky notes. `docs/screenshots/`: the current look.
