@@ -1192,7 +1192,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
   const season = seasonTemp(phase);
   const dp = (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
-  const night = dp < 0.2 || dp > 0.83;
+  const night = dp < 0.13 || dp > 0.88; // about a quarter of the day: a short game day is mostly for work
   const day = dayOf(tick);
   seasonNow = season;
   dayNow = day;
@@ -1289,7 +1289,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   burn *= 1 + stress;
   s.energy[i] -= burn;
   s.thirst[i] += 0.22 * DAY;
-  s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 2.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
+  s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 3.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
   s.health[i] = clamp01(s.health[i] - stress * 0.5 * DAY + (s.energy[i] > 0.3 && stress < 0.05 ? 0.15 * DAY : 0));
   s.age[i] += DAY;
   if (s.emoteT[i] > 0) { s.emoteT[i] -= DAY; if (s.emoteT[i] <= 0) s.emote[i] = 0; }
@@ -1510,11 +1510,11 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     options.push([Task.Gather, 0.45, 'Helping gather near camp']);
   }
   // keen hunters go after game most days whatever the store holds: meat is prized and shared
-  if (adult && !night && dp > 0.25 && dp < 0.6 && s.hunterPref[i] > 0.45 && busy(s, Task.Hunt) < 4) options.push([Task.Hunt, 0.3 + s.hunterPref[i] * 0.35, 'Out after game']);
+  if (adult && !night && dp > 0.16 && dp < 0.68 && s.hunterPref[i] > 0.45 && busy(s, Task.Hunt) < 4) options.push([Task.Hunt, 0.3 + s.hunterPref[i] * 0.35, 'Out after game']);
   // summer and autumn: hunters go out for hides as well as meat (tents, winter clothes)
-  if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.25 && dp < 0.65 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
-  if (adult && !night && dp < 0.7) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
-  if (dp > 0.7 || dp < 0.25) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
+  if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.16 && dp < 0.7 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
+  if (adult && !night && dp < 0.78) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
+  if (dp > 0.8 || dp < 0.16) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
   options.push([Task.Idle, 0.2, 'Resting']);
   options.sort((a, b) => b[1] + r() * 0.08 - a[1]);
   const [task, , why] = options[0];
