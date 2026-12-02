@@ -7,7 +7,7 @@ import type { WorldData } from '../sim/worldgen';
 import { isWater } from '../sim/biomes';
 import { TILE } from './constants';
 
-const MODES = ['off', 'grass', 'shrub', 'trees', 'soil', 'snow', 'vigor', 'berries'] as const;
+const MODES = ['off', 'grass', 'shrub', 'trees', 'soil', 'snow', 'vigor', 'berries', 'floodplain', 'flood', 'silt'] as const;
 type Mode = (typeof MODES)[number];
 
 // dark violet → teal → yellow (readable on any terrain)
@@ -54,7 +54,8 @@ export class Heatmap {
     this.sprite.visible = on;
     this.setLabel(this.mode === 'off' ? null : `${this.mode} (V: next)`);
     if (!on) return;
-    const field = this.nature![this.mode as Exclude<Mode, 'off'>];
+    const field = this.mode === 'floodplain' ? this.world.floodplain : this.nature![this.mode as Exclude<Mode, 'off' | 'floodplain'>];
+    if (!field) return;
     const ctx = this.canvas.getContext('2d')!;
     const img = ctx.createImageData(this.world.width, this.world.height);
     for (let i = 0; i < field.length; i++) {

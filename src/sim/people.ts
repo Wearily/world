@@ -122,6 +122,8 @@ export interface Society {
   wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
   /** once-only milestones already told in the chronicle (the first tent, the first pit house…) */
   firsts: Set<string>;
+  /** bands that have lost a camp to a flood: they keep off the flood plain from then on */
+  floodWary: Set<number>;
   births: number; deaths: number[]; discoveries: number;
   /** food brought into the store / eaten from it / eaten straight while foraging (running totals) */
   foodIn: number; foodEaten: number; foodField: number;
@@ -327,7 +329,12 @@ function siteScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: numb
   const food = siteFood(w, eco, x, y, s.rng);
   // by a stream, not in it: the hearth wants dry ground a couple of steps from the water
   if (!dryGround(w, x, y, 2)) return -1;
-  const flood = w.river[i] >= 2 ? 0.3 : 0;
+  // the flood plain: rich but wet. Everyone shuns ground under water now; a band that has been
+  // flooded out keeps off low ground by big rivers, most of all in the wet months
+  const prone = w.floodplain[i] / 255;
+  const wetSeason = phaseNow > 0.7 || phaseNow < 0.3 ? 1 : 0.45;
+  const wary = s.floodWary.has(s.cur) ? 1 : 0.3;
+  const flood = (w.river[i] >= 2 ? 0.15 : 0) + prone * (0.2 + 0.9 * wary) * wetSeason + eco.flood[i] * 3;
   return food * 2 + water * 0.6 + warm * 0.5 + (shelter === 2 ? 0.9 : shelter === 1 ? 0.5 : 0) * (0.3 + cold) - flood;
 }
 
@@ -348,7 +355,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], eventsTotal: 0,
-    wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, firsts: new Set(),
+    wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
@@ -1214,7 +1221,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     keepBand(s, b);
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
-  if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) settlingDown(s, w, fauna, day, phase); keepBand(s, b); }
+  if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { settlingDown(s, w, fauna, day, phase); floodCheck(s, w, day); } keepBand(s, b); }
   if (daily && s.bands.length > 1) { bandRelations(s, day); gatherings(s, w, day, phase); feast(s, day); }
   if (daily) { noteKnowledge(s, day); wearDaily(s); }
   updatePresence(s);
@@ -1686,6 +1693,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
   // in spring, clear one more plot if there are hands for it (about one per three adults)
   if (sowingTime(phase) && mine.length < Math.min(6, Math.ceil(adults / 3)) && !mine.some((t) => t.progress < 1)) {
     const r = s.rng;
+    let bx = 0, by = 0, bestF = -1;
     for (let k = 0; k < 30; k++) {
       const a = r() * Math.PI * 2, d = 4.5 + r() * 5;
       const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
@@ -1694,9 +1702,11 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
       if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.4 : 2.4))) continue;
       if (s.marks.some((m) => m.kind === 'grave' && Math.abs(m.x - x) < 2.2 && Math.abs(m.y - y) < 1.8)) continue;
       if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
-      c.structures.push({ kind: 'field', x, y, progress: 0, angle: 0, grow: 0 });
-      break;
+      // silted flood ground is the best soil there is (and worth the risk); then damp ground
+      const score = 1 + eco.silt[t] * 2 + (w.floodplain[t] / 255) * 0.6 + eco.soil[t] * 0.5 - eco.flood[t] * 3 - d * 0.05;
+      if (score > bestF) { bestF = score; bx = x; by = y; }
     }
+    if (bestF > 0) c.structures.push({ kind: 'field', x: bx, y: by, progress: 0, angle: 0, grow: 0 });
   }
   for (const f of mine) {
     if (f.progress < 1) continue;
@@ -1706,12 +1716,35 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
-      const crop = 14 * (f.grow ?? 0);
+      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6);
       c.food += crop;
       s.foodIn += crop;
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
       f.grow = 0; f.progress = 0; // stubble until spring
     } else if (phase >= 0.85 && f.progress >= 1 && (f.grow ?? 0) <= 0.3) { f.progress = 0; f.grow = 0; }
+  }
+}
+
+/** The river over its banks: a flooded camp loses what it can't lift clear; flooded fields lose crop. */
+function floodCheck(s: Society, w: WorldData, day: number) {
+  const c = s.camps[s.camp], eco = ecoRef;
+  if (!c || !eco || c.left >= 0) return;
+  const here = tileOf(w, c.x, c.y);
+  const fl = here >= 0 ? eco.flood[here] : 0;
+  if (fl > 0.3 && c.food + c.dried + c.meat > 0 && !s.move) {
+    c.food *= 0.5; c.dried *= 0.6; c.meat = 0;
+    if (fl > 0.6) { c.fire *= 0.5; for (const t of c.structures) if (t.kind === 'pithouse' && t.progress >= 1) t.progress = 0.7; }
+    event(s, day, fl > 0.6 ? 'The river burst its banks in the night and the camp stood in water: food spoiled, roofs slumped.' : 'The river came up into the camp: the stores got wet and half of them spoiled.');
+    if (first(s, `flood:${s.cur}`)) for (let i = 0; i < s.n; i++) if (member(s, i)) log(s, i, day, 'The river flooded our camp. We will not sleep on low ground by it again.');
+    s.floodWary.add(s.cur);
+  }
+  for (const f of c.structures) {
+    if (f.kind !== 'field' || f.progress < 1 || (f.grow ?? 0) < 0.05) continue;
+    const t = tileOf(w, f.x, f.y);
+    if (t >= 0 && eco.flood[t] > 0.5) {
+      f.grow = (f.grow ?? 0) * 0.5;
+      if (first(s, `fieldflood:${s.cur}:${Math.floor(day / DAYS_PER_YEAR)}`)) event(s, day, 'Flood water lay over the fields; much of the young crop was lost, though the silt will feed next year\'s.');
+    }
   }
 }
 
@@ -1778,6 +1811,7 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
   if (ti >= 0) {
     if (w.terrain[ti] === 2) speed *= 0.6; else if (w.terrain[ti] === 1) speed *= 0.9;
     speed *= PATH_SPEED[s.path[ti]];
+    if (ecoRef && ecoRef.flood[ti] > 0.3) speed *= 0.55; // wading
     if (ecoRef && ecoRef.snow[ti] > 0.4) {
       if (knows(s.knows[i], K.snowshoes)) speed *= 0.9;
       else { speed *= 0.55; if (s.rng() < DL / (40 * 60)) learn(s, i, K.snowshoes, dayNow, 'tied branches and hide into snowshoes'); }
@@ -2258,12 +2292,13 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const cold = winterComing ? coldHere : coldHere * 0.3;
   const current = siteScore(s, w, eco, fauna, c.x, c.y, c.shelter, cold);
   const days = day - c.founded;
-  if (days < 4) return;
-  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4;
+  if (days < 4 && !(ecoRef && ecoRef.flood[here] > 0.3)) return;
+  const flooded = !!ecoRef && ecoRef.flood[here] > 0.3;
+  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded;
   // a winter home is not left in winter (unless they are starving there)
-  if (c.base && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
+  if (c.base && !flooded && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
   // fields sown: they stay to tend and bring them in
-  if (c.base && c.structures.some((t) => t.kind === 'field' && t.progress >= 1) && c.food > 1) return;
+  if (c.base && !flooded && c.structures.some((t) => t.kind === 'field' && t.progress >= 1) && c.food > 1) return;
   if (days < 8 && !quickExit) return; // moving costs days of work: settle in a while
   const r = s.rng;
   let best = current + neighbours(s, c.x, c.y), bx = 0, by = 0, bsh = 0;
@@ -2308,13 +2343,14 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const crowded = neighbours(s, c.x, c.y) < -0.5; // another band on our ground
   // a tended home with pots and stores is worth staying at: some bands stop moving at all
   const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1);
-  const margin = hungry || crowded ? 1.02 : (days > 15 ? 1.1 : 1.25) * rooted;
+  const margin = hungry || crowded || flooded ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
   const reason = remembered && oldBase(s, bx, by) ? 'winter is coming and their pit houses wait for them'
     : remembered ? `it is time for the ${SEASONS[remembered.season]} camp they know${remembered.visits > 1 ? ' well' : ''}`
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
+    : flooded ? 'the river has flooded the camp'
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow

@@ -48,11 +48,11 @@ function sendNature() {
   const nature: NatureSnapshot = {
     day: Math.floor(tick / TICKS_PER_DAY),
     grass: q(eco.grass), shrub: q(eco.shrub), trees: q(eco.trees), snow: q(eco.snow),
-    vigor: q(eco.vigor), soil: q(eco.soil), berries: q(eco.berries),
+    vigor: q(eco.vigor), soil: q(eco.soil), berries: q(eco.berries), flood: q(eco.flood), silt: q(eco.silt),
   };
   send({ type: 'nature', nature }, [
     nature.grass.buffer, nature.shrub.buffer, nature.trees.buffer, nature.snow.buffer,
-    nature.vigor.buffer, nature.soil.buffer, nature.berries.buffer,
+    nature.vigor.buffer, nature.soil.buffer, nature.berries.buffer, nature.flood!.buffer, nature.silt!.buffer,
   ] as ArrayBuffer[]);
 }
 

@@ -30,6 +30,8 @@ export const DEFAULT_SIZE = 640;
 const LAND_TARGET = 0.4;
 /** Catchment (in average-rain tiles) needed for a stream, a river and a big river. */
 const RIVER_MIN = 450, RIVER_BIG = 3000, RIVER_HUGE = 12000;
+/** how far above its river (in normalised land height, per river class) a floodplain reaches */
+const FLOOD_RISE = 0.004;
 /** How deep (in raw height units) a filled depression must be to count as a lake. */
 const LAKE_DEPTH = 0.025;
 
@@ -56,6 +58,14 @@ export interface WorldData {
   shelter: Uint8Array;
   /** ground steepness: 0 flat, 1 slope, 2 steep (slow, heavy animals can't), 3 cliff (climbers only) */
   terrain: Uint8Array;
+  /** how prone a tile is to flooding from its river, 0..255 (0 = never) */
+  floodplain: Uint8Array;
+  /** the river tile whose level floods this tile (-1 = none) */
+  floodSrc: Int32Array;
+  /** mean flow through each tile (rain-weighted catchment), the yardstick for today's river level */
+  discharge: Float32Array;
+  /** land tiles from the coast upward (iterate backwards to route water downstream) */
+  drainOrder: Int32Array;
   stats: {
     landFraction: number;
     riverTiles: number;
@@ -452,6 +462,45 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
     }
   }
 
+  // ── Floodplains: low, flat ground beside a river that the water spreads over when it runs high.
+  // Nearest river by a short search (bigger rivers reach further); proneness falls with distance
+  // and with height above the river's own level. The wettest, flattest of it is marsh.
+  const floodSrc = new Int32Array(N).fill(-1);
+  const plain = new Uint8Array(N);
+  {
+    const fd = new Uint8Array(N).fill(255);
+    const q = new Int32Array(N);
+    let qh = 0, qt = 0;
+    for (let i = 0; i < N; i++) if (river[i] && !lake[i]) { floodSrc[i] = i; fd[i] = 0; q[qt++] = i; }
+    const reach = (r: number) => (r === 3 ? 10 : r === 2 ? 6 : 2);
+    while (qh < qt) {
+      const c = q[qh++];
+      if (fd[c] >= reach(river[floodSrc[c]])) continue;
+      const cx = c % width, cy = (c / width) | 0;
+      for (let k = 0; k < 4; k++) {
+        const x = cx + DX[k], y = cy + DY[k];
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const n = y * width + x;
+        if (fd[n] !== 255 || elevation[n] < SEA_LEVEL || lake[n]) continue;
+        fd[n] = fd[c] + 1; floodSrc[n] = floodSrc[c]; q[qt++] = n;
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      const src = floodSrc[i];
+      if (src < 0 || fd[i] === 0) continue;
+      const R = reach(river[src]);
+      const dh = hOf(i) - hOf(src);
+      const f = (1 - (fd[i] - 1) / R) * clamp01(1 - dh / (FLOOD_RISE * river[src]));
+      plain[i] = Math.round(clamp01(f) * 255);
+      // the lowest, flattest reaches of the plain stay waterlogged: marsh (bog where cold)
+      const b = biome[i];
+      if (plain[i] > 190 && moisture[i] > 0.45 && (b === Biome.Grassland || b === Biome.Shrubland || b === Biome.Savanna || b === Biome.Steppe || b === Biome.Woodland || b === Biome.Heath)) {
+        const nb = temperature[i] < 0.35 ? Biome.Bog : Biome.Marsh;
+        biomeCounts[b]--; biomeCounts[nb]++; biome[i] = nb;
+      }
+    }
+  }
+
   // ── Natural shelters: caves and rock overhangs at the foot of rock ──────────
   // A walkable tile next to bare rock (mountain, cliffs) or a sharp rise can hold a shelter.
   // Candidates are taken in hash order with a minimum spacing, so they're scattered.
@@ -509,6 +558,7 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
 
   return {
     seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter, terrain,
+    floodplain: plain, floodSrc, discharge: acc, drainOrder: order.slice(0, orderLen),
     stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },
   };
 }

@@ -67,7 +67,7 @@ function leafStage(phase: number, baseTemp: number, jitter = 0): number {
 }
 
 /** Thresholds for "this chunk looks different enough to repaint". */
-const SIG_EPS = [0.06, 0.03, 0.05, 0.03, 0.05, 0.05, 0.5, 0.5];
+const SIG_EPS = [0.06, 0.03, 0.05, 0.03, 0.05, 0.05, 0.5, 0.5, 0.004];
 const sigChanged = (a: Float32Array, b: Float32Array) => a.some((v, k) => Math.abs(v - b[k]) > SIG_EPS[k]);
 
 export class TerrainRenderer {
@@ -380,14 +380,15 @@ export class TerrainRenderer {
   private chunkSig(k: number): Float32Array {
     const w = this.world, n = this.nature!;
     const cx = k % this.chunksX, cy = Math.floor(k / this.chunksX);
-    const out = new Float32Array(8);
-    let cnt = 0, temp = 0, frozen = 0;
+    const out = new Float32Array(9);
+    let cnt = 0, temp = 0, frozen = 0, flood = 0;
     for (let y = cy * CHUNK; y < Math.min(w.height, (cy + 1) * CHUNK); y++) {
       for (let x = cx * CHUNK; x < Math.min(w.width, (cx + 1) * CHUNK); x++) {
         const i = y * w.width + x;
         if (w.biome[i] === Biome.Lake && w.temperature[i] + this.seasonOff < 0.07) frozen++;
         if (this.water[i]) continue;
         out[0] += n.vigor[i]; out[1] += n.snow[i]; out[2] += n.grass[i]; out[3] += n.trees[i]; out[4] += n.shrub[i]; out[5] += n.berries[i];
+        if (n.flood) flood += n.flood[i];
         temp += w.temperature[i];
         cnt++;
       }
@@ -395,11 +396,12 @@ export class TerrainRenderer {
     for (let j = 0; j < 6; j++) out[j] /= Math.max(1, cnt) * 255;
     out[6] = leafStage(this.phase, cnt ? temp / cnt : 0.5);
     out[7] = frozen;
+    out[8] = flood / (Math.max(1, cnt) * 255);
     return out;
   }
 
   private globalSig(): Float32Array {
-    const n = this.nature!, out = new Float32Array(8);
+    const n = this.nature!, out = new Float32Array(9);
     let cnt = 0;
     for (let i = 0; i < n.vigor.length; i += 7) {
       if (this.water[i]) continue;
@@ -407,6 +409,7 @@ export class TerrainRenderer {
       cnt++;
     }
     for (let j = 0; j < 6; j++) out[j] /= Math.max(1, cnt) * 255;
+    if (n.flood) { let f = 0; for (let i = 0; i < n.flood.length; i += 7) f += n.flood[i]; out[8] = f / (Math.max(1, cnt) * 255); }
     out[6] = leafStage(this.phase, 0.5);
     out[7] = Math.round(this.seasonOff * 20);
     return out;
@@ -537,6 +540,26 @@ export class TerrainRenderer {
     const a = f[y0 * width + x0] * (1 - tx) + f[y0 * width + x1] * tx;
     const b = f[y1 * width + x0] * (1 - tx) + f[y1 * width + x1] * tx;
     return (a * (1 - ty) + b * ty) / 255;
+  }
+
+  /** Flood water at a pixel: muddy, shallow, ragged at the edge; null where dry. */
+  private floodAt(gx: number, gy: number, under: RGB): RGB | null {
+    const n = this.nature;
+    if (!n || !n.flood) return null;
+    // warp where the field is sampled so the waterline meanders instead of following tile steps
+    const wx = gx + (vnoise(gx, gy, 26, 134) - 0.5) * 30, wy = gy + (vnoise(gx, gy, 26, 135) - 0.5) * 30;
+    const { width, height } = this.world;
+    const tx = Math.max(0, Math.min(width - 1, wx >> 4)), ty = Math.max(0, Math.min(height - 1, wy >> 4));
+    if (!n.flood[ty * width + tx] && !this.world.floodplain[ty * width + tx]) return null;
+    const v = this.natAt(n.flood, Math.max(0, wx), Math.max(0, wy)) + (vnoise(gx, gy, 7, 133) - 0.5) * 0.14;
+    if (v < 0.2) return null;
+    const deep = Math.min(1, (v - 0.2) / 0.55);
+    // silty water over drowned ground: the edge is a wet brown fringe, open water a dull olive-grey
+    const silt: RGB = [112, 104, 78], water: RGB = [84, 104, 104];
+    let c = mix(mix(under, silt, 0.7), mix(silt, water, deep), Math.min(1, (v - 0.2) / 0.08));
+    if (v < 0.24) c = mix(under, [92, 82, 58], 0.6); // mud line
+    else if (deep > 0.3 && hash2(gx >> 2, gy, 132) > 0.95) c = mix(c, [176, 188, 182], 0.3); // ripples
+    return c;
   }
 
   /** Season and ecology on the ground: snow cover, dormant/dry browning, grazed bare patches. */
@@ -769,6 +792,8 @@ export class TerrainRenderer {
           const rock = this.rockAt(gx, gy, l, col);
           if (rock) col = rock;
           if (this.clearedAt(gx, gy) > 0.5) col = this.snowOver(COLORS.dirt[1], gx, gy, 0.75);
+          const fo = this.nature?.flood ? this.nature.flood[i] / 255 : 0;
+          if (fo > 0.15) col = mix(col, [80, 104, 112], Math.min(0.85, 0.35 + fo * 0.6));
           shade = this.shadeAt(gx, gy);
           // plants as dots: a canopy pixel + its shadow
           const d = DECOR[b];
@@ -897,7 +922,9 @@ export class TerrainRenderer {
           col = this.cleared[ti] || this.clearedAt(gx, gy) > 0.5
             ? (this.clearedAt(gx, gy) > 0.5 ? this.snowOver(COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1], gx, gy, 0.75) : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy))
             : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
-          const tv = trails ? trails[ly * size + lx] : 0;
+          const fw = rv === 0 ? this.floodAt(gx, gy, col) : null;
+          if (fw) col = fw;
+          const tv = trails && !fw ? trails[ly * size + lx] : 0;
           if (tv > 0 && rv === 0) col = mix(col, this.snowOver(COLORS.dirt[hash2(gx, gy, 95) < 0.35 ? 0 : 1], gx, gy, 0.6), tv);
           // steep ground and cliffs: rock shows through (cliff faces hold only a little snow)
           const rock = this.rockAt(gx, gy, l, col);
@@ -948,7 +975,9 @@ export class TerrainRenderer {
         const ox = tx * TILE - gx0, oy = ty * TILE - gy0;
         const nat = this.nature;
         const tileSnow = nat ? nat.snow[i] / 255 : 0;
-        if (d?.tuft && tileSnow < 0.3 && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
+        const tileFlood = nat?.flood ? nat.flood[i] / 255 : 0;
+        const wet = tileFlood > 0.25; // under water: no tufts, flowers or low plants; trees stand in it
+        if (d?.tuft && !wet && tileSnow < 0.3 && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
           const tuftCol = nat && GRASSY[b] ? mix(d.tuft, straw(d.tuft), (1 - nat.vigor[i] / 255) * 0.9) : d.tuft;
           for (let k = 0; k < 3; k++) {
             if (hash2(tx, ty, 50 + k) >= (d.tuftChance ?? 0)) continue;
@@ -961,7 +990,7 @@ export class TerrainRenderer {
         }
         // flowers bloom spring to midsummer, and only on vigorous ground
         const blooming = !nat || ((this.phase < 0.45 || this.phase > 0.97) && nat.vigor[i] > 110 && tileSnow < 0.05);
-        if (d?.flowers && blooming && hash2(tx, ty, 56) < (d.flowerChance ?? 0) * 3) {
+        if (d?.flowers && blooming && !wet && hash2(tx, ty, 56) < (d.flowerChance ?? 0) * 3) {
           for (let k = 0; k < 3; k++) {
             const f = d.flowers[Math.floor(hash2(tx, ty, 57 + k) * d.flowers.length)];
             const sx = ox + 1 + Math.floor(hash2(tx, ty, 60 + k) * (TILE - 2)), sy = oy + 1 + Math.floor(hash2(tx, ty, 63 + k) * (TILE - 2));
@@ -977,6 +1006,7 @@ export class TerrainRenderer {
           const ay = ty * TILE + Math.floor(hash2(tx, ty, 74 + k) * TILE);
           const plant = this.pickPlant(deco, hash2(tx, ty, 82 + k));
           const look = this.plantLook(plant, i, tx, ty, k);
+          if (wet && SPRITES[plant.sprite].length < 8 && plant.sprite !== 'reeds' && plant.sprite !== 'cattail') continue;
           if (hash2(tx, ty, 78 + k) >= deco.density * this.clump(deco, ax, ay) * look.ratio) continue;
           const lx = ax - gx0, ly = ay - gy0;
           // plant only on solid land (checked inside this chunk; outside, trust the tile)
