@@ -2,7 +2,8 @@
 //
 // Knowledge lives in people, not in "the band": it is discovered by doing (a small chance
 // while doing the related work), taught at the evening fire, and lost when the last person
-// who knows it dies untaught. A person's knowledge is a bit mask (≤ 32 entries for now).
+// who knows it dies untaught. A person's knowledge is two 32-bit masks: `knows` for KNOWLEDGE
+// (the band and camp eras) and `knows2` for KNOWLEDGE2 (the hamlet era on). ALL_KNOWLEDGE indexes both.
 
 export interface Discovery {
   key: string;
@@ -48,8 +49,22 @@ export const KNOWLEDGE: Discovery[] = [
   { key: 'tending', name: 'Tending wild plants', how: 'clearing round good stands, replanting roots, scattering seed near home', start: false },
 ];
 
+/** The hamlet era (early Neolithic): year-round homes, herds, stores. Second mask (`knows2`). */
+export const KNOWLEDGE2: Discovery[] = [
+  { key: 'houses', name: 'Wattle-and-daub houses', how: 'walls of woven hazel plastered with clay and dung under a thatched roof: a house that stands for a lifetime', start: false },
+  { key: 'herding', name: 'Herding', how: 'raising the young of wild beasts by the fire, penning them, and keeping their young in turn', start: false },
+  { key: 'granary', name: 'Raised granary', how: 'a store on posts, out of reach of damp and mice', start: false },
+  { key: 'milking', name: 'Milking', how: 'drawing milk from penned ewes and cows, and keeping it in pots', start: false },
+];
+
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
 export const START_KNOWLEDGE = KNOWLEDGE.reduce((m, d, i) => (d.start ? m | (1 << i) : m), 0);
 
 export const knows = (mask: number, bit: number) => (mask & bit) !== 0;
 export const knowledgeNames = (mask: number) => KNOWLEDGE.filter((_, i) => mask & (1 << i)).map((d) => d.name);
+
+export const K2 = Object.fromEntries(KNOWLEDGE2.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
+/** Every discovery, both masks: index k < KNOWLEDGE.length is bit k of `knows`, the rest bits of `knows2`. */
+export const ALL_KNOWLEDGE: Discovery[] = [...KNOWLEDGE, ...KNOWLEDGE2];
+export const kWord = (k: number) => (k < KNOWLEDGE.length ? 0 : 1);
+export const kBit = (k: number) => 1 << (k < KNOWLEDGE.length ? k : k - KNOWLEDGE.length);

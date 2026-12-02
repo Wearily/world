@@ -6,8 +6,8 @@ import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
-import { K, KNOWLEDGE } from './knowledge';
-import { Task, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
+import { ALL_KNOWLEDGE, K, kBit, kWord } from './knowledge';
+import { HERD_NAMES, Task, bandEra, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
 import type { FaunaSnapshot, FromSim, NatureSnapshot, SocietySnapshot, ToSim, WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
 
@@ -120,10 +120,10 @@ function societySnapshot(): SocietySnapshot | undefined {
   }
   // the camp in use plus the last few abandoned ones (their traces)
   // every band's camp in use, plus the last few abandoned ones (their traces)
-  const shown = new Set([...s.camps.filter((c) => c.left < 0 || c.structures.some((t) => t.kind === 'pithouse')), ...s.camps.slice(-6)]);
+  const shown = new Set([...s.camps.filter((c) => c.left < 0 || c.structures.some((t) => t.kind === 'pithouse' || t.kind === 'house')), ...s.camps.slice(-6)]);
   for (const c of shown) {
     out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 && !packed(c) ? c.food : 0, wood: c.left < 0 && !packed(c) ? c.wood : 0, hides: c.left < 0 && !packed(c) ? c.hides : 0, meat: c.left < 0 ? c.meat : 0, dried: c.left < 0 ? c.dried : 0,
-      cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })) });
+      cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })), herd: c.left < 0 && c.herd ? { key: SPECIES[c.herd.species].key, n: c.herd.n } : undefined });
   }
   return out;
 }
@@ -149,7 +149,7 @@ function sendPerson() {
     task: s.task[i], why: s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
     partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
-    knows: KNOWLEDGE.filter((_, k) => s.knows[i] & (1 << k)).map((d) => d.key), standing: s.standing[i],
+    knows: ALL_KNOWLEDGE.filter((_, k) => (kWord(k) ? s.knows2 : s.knows)[i] & kBit(k)).map((d) => d.key), standing: s.standing[i],
     x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
   } });
 }
@@ -163,7 +163,8 @@ function sendDetail() {
     let size = 0, adults = 0;
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
     const c = s.camps[b.camp];
-    return { id: b.id, name: b.name, color: b.color, size, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    const herd = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
   send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
   sentPaths = s.pathVersion;

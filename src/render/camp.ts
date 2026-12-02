@@ -8,6 +8,7 @@ import type { CampSnapshot } from '../sim/protocol';
 import { hash2 } from '../sim/rng';
 import { TILE } from './constants';
 import { COL, Painter, hex } from './sprites/painter';
+import { animalFrames } from './sprites/animals';
 
 // ── art ─────────────────────────────────────────────────────────────────────
 const tex = new Map<string, Texture>();
@@ -305,6 +306,78 @@ export function pithouse(lived: boolean): Painter {
   return p;
 }
 
+/** A wattle-and-daub roundhouse: clay-plastered wall under a tall cone of thatch, door to the front. */
+export function house(lived: boolean): Painter {
+  const W = 30, H = 30;
+  const p = new Painter(W, H);
+  const daub = hex('#c9ae82'), daubL = hex('#dcc49a'), daubD = hex('#a88c62');
+  const thatch = hex('#b8954c'), thatchL = hex('#d0ae62'), thatchD = hex('#8a6c34'), thatchDD = hex('#6e5428');
+  const cx = 15, wallTop = 18, wallBot = 26, rx = 12;
+  // wall: a short cylinder (front face), shaded from the left
+  for (let x = cx - rx; x <= cx + rx; x++) {
+    const t = (x - (cx - rx)) / (2 * rx);
+    const curve = Math.round(Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2)) * 2.5);
+    for (let y = wallTop; y <= wallBot + curve; y++) p.set(x, y, t < 0.3 ? daubL : t < 0.75 ? daub : daubD);
+    if (hash2(x, 3, 111) < 0.25) p.set(x, wallTop + 2 + Math.floor(hash2(x, 4, 112) * 5), daubD); // cracks and patches
+  }
+  // door: a dark opening with a lintel, a little off centre
+  p.rect(cx - 2, wallTop + 2, 5, wallBot - wallTop + 1, hex('#2a1c12'));
+  p.hline(cx - 3, cx + 3, wallTop + 1, hex('#6a4a2c'));
+  if (lived) { p.set(cx, wallBot, hex('#c8702a')); p.set(cx - 1, wallBot - 1, hex('#8a4a20')); }
+  // the roof: a cone of thatch overhanging the wall, apex near the top
+  const apexY = 1, eaveY = wallTop + 2;
+  for (let y = apexY; y <= eaveY; y++) {
+    const f = (y - apexY) / (eaveY - apexY);
+    const half = 1 + f * (rx + 1.5);
+    const sag = f > 0.85 ? 1 : 0;
+    for (let x = Math.round(cx - half); x <= Math.round(cx + half); x++) {
+      const t = (x - (cx - half)) / Math.max(1, 2 * half);
+      let c = t < 0.28 ? thatchL : t < 0.7 ? thatch : thatchD;
+      if ((x * 3 + y * 7) % 5 === 0) c = t < 0.5 ? thatch : thatchDD; // straw lines
+      p.set(x, y + sag * (Math.abs(x - cx) > half - 2 ? 1 : 0), c);
+    }
+  }
+  p.hline(cx - rx - 1, cx + rx + 1, eaveY + 1, thatchDD); // the shadowed eave edge
+  p.set(cx, apexY, thatchDD); p.set(cx, apexY - 1 < 0 ? 0 : apexY, thatchDD);
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A raised granary: a small thatched store on four posts, out of the damp and the mice. */
+export function granary(): Painter {
+  const p = new Painter(18, 22);
+  const post = hex('#5a3e26'), wall = hex('#a07a4a'), wallD = hex('#7e5c36'), thatch = hex('#c4a058'), thatchD = hex('#8a6c34');
+  for (const x of [3, 14]) p.vline(x, 13, 20, post);
+  for (const x of [6, 11]) p.vline(x, 14, 19, hex('#46301e'));
+  p.rect(2, 8, 14, 6, wall);
+  for (let x = 2; x < 16; x++) if (x % 3 === 0) p.vline(x, 8, 13, wallD);
+  p.hline(2, 15, 13, wallD);
+  for (let y = 1; y <= 8; y++) { const half = 2 + y * 1.1; for (let x = Math.round(9 - half); x <= Math.round(9 + half); x++) p.set(x, y, x < 9 ? thatch : thatchD); }
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A pen of woven wattle fencing, an oval with a gate (the beasts are separate sprites). */
+export function pen(): Painter {
+  const W = 56, H = 34;
+  const p = new Painter(W, H);
+  const wattle = hex('#8a6a42'), wattleL = hex('#a8865a'), stake = hex('#5a3e26'), floor = hex('#7e7444');
+  const cx = W / 2, cy = H / 2 + 2, rx = W / 2 - 2, ry = H / 2 - 5;
+  // trodden floor inside
+  p.ellipse(cx, cy, rx - 1, ry - 1, (x, y) => (hash2(x, y, 121) < 0.25 ? hex('#6e6438') : floor));
+  // the fence ring: back half thin, front half tall (seen from above and in front)
+  for (let a = 0; a < Math.PI * 2; a += 0.02) {
+    const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+    const front = Math.sin(a) > 0;
+    if (front && Math.abs(Math.cos(a)) < 0.12 && Math.sin(a) > 0.9) continue; // the gate
+    const h = front ? 4 : 2;
+    for (let k = 0; k < h; k++) p.set(x, y - k, (x + k) % 2 ? wattle : wattleL);
+    if (Math.round(a * 50) % 9 === 0) p.vline(x, y - h, y, stake);
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
 /** A small field: worked rows of earth; the crop comes up green, ripens gold, then stubble.
  *  `sown` 0..1 = how much of it is worked; `grow` 0..1 = the crop. */
 export function field(sown: number, grow: number, stubble: boolean): Painter {
@@ -370,7 +443,7 @@ export class CampLayer {
 
   /** Rebuild when the camps change (cheap: a handful of sprites). Returns the trodden-ground tiles. */
   setCamps(camps: CampSnapshot[], width: number, height: number): Uint8Array | null {
-    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.cooking ? 1 : 0}:${Math.min(4, Math.ceil(c.dried / 2))}:${c.meat > 0.5 ? 1 : 0}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4) + (t.grow !== undefined ? Math.round(t.grow * 5) : '')).join('')}`).join('|');
+    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.cooking ? 1 : 0}:${Math.min(4, Math.ceil(c.dried / 2))}:${c.meat > 0.5 ? 1 : 0}:${c.structures.map((t) => t.kind.slice(0, 2) + Math.round(t.progress * 4) + (t.grow !== undefined ? Math.round(t.grow * 5) : '')).join('')}:${c.herd ? c.herd.key + Math.min(10, c.herd.n) : ''}`).join('|');
     this.fires = camps.filter((c) => c.active && c.fire > 0).map((c) => ({ x: c.x * TILE, y: (c.y + 0.3) * TILE, strength: c.fire }));
     if (key === this.key) return null;
     this.key = key;
@@ -431,6 +504,24 @@ export class CampLayer {
           const g = Math.round((st.grow ?? 0) * 5) / 5, sown = Math.round(st.progress * 7) / 7;
           const stubble = st.progress === 0 && g === 0 && c.age > 20;
           add(art(`field:${sown}:${g}:${stubble}`, () => field(st.progress === 0 && stubble ? 1 : sown, g, stubble)), px, py + 16, -1e6 + py - 1);
+        } else if (st.kind === 'house') {
+          add(art(`house:${c.active}`, () => house(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+        } else if (st.kind === 'granary') {
+          add(art('granary', granary), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+        } else if (st.kind === 'pen') {
+          add(art('pen', pen), px, py + 14, -1e6 + py, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+          // the herd, standing about in the pen (or near it)
+          if (c.active && c.herd) {
+            const n = Math.min(10, c.herd.n);
+            for (let k = 0; k < n; k++) {
+              const young = k >= 2 && hash2(c.id, k, 131) < 0.3;
+              const fr = animalFrames(c.herd.key, hash2(c.id, k, 132) < 0.3, young);
+              const ax = px + (hash2(c.id, k, 133) - 0.5) * 36, ay = py + 1 + (hash2(c.id, k, 134) - 0.5) * 12; // inside the fence (its floor is centred ~3 px above py)
+              const sp = add(fr.frames[hash2(c.id, k, 135) < 0.5 ? 'eat' : 'stand'], ax, ay, ay);
+              sp.anchor.set(fr.ax / fr.w, fr.ay / fr.h);
+              if (hash2(c.id, k, 136) < 0.5) sp.scale.x = -1;
+            }
+          }
         } else if (st.kind === 'pithouse') {
           add(art(`pit:${c.active}`, () => pithouse(c.active)), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
         } else if (!c.active) {
