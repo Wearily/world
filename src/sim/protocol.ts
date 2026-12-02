@@ -14,6 +14,10 @@ export interface NatureSnapshot {
   vigor: Uint8Array;
   soil: Uint8Array;
   berries: Uint8Array;
+  /** flood water on the plain, 0..255 */
+  flood?: Uint8Array;
+  /** fresh silt, 0..255 */
+  silt?: Uint8Array;
 }
 
 /** Coarse weather grid (cells of `cell` tiles), sent with every time update. */

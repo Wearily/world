@@ -69,6 +69,21 @@ export interface Ecology {
   active: Uint8Array;
   /** soil water floor from nearby rivers/lakes (0 = none) */
   wetFloor: Float32Array;
+  // ── water on the move ──
+  /** water each tile shed today (rain and melt the soil could not hold, plus seepage) */
+  runoff: Float32Array;
+  /** river level: today's flow over the river's long-run mean flow (1 = normal; river tiles only) */
+  level: Float32Array;
+  /** flood water standing on the floodplain, 0..1 */
+  flood: Float32Array;
+  /** fresh silt left by floods, 0..1: fertile ground that fades over a year or so */
+  silt: Float32Array;
+  /** long-run island runoff per unit of rain weight (the yardstick for river levels) */
+  runoffMean: number;
+  /** total rain weight that drains to the sea (Σ discharge at outlets) */
+  rainWeight: number;
+  /** floodplain tiles (indices), for the daily flood pass */
+  plain: Int32Array;
   /** next row to update */
   cursor: number;
   /** completed daily passes over the whole map */
@@ -88,8 +103,19 @@ export function createEcology(world: WorldData): Ecology {
     fish: new Float32Array(N), capF: new Float32Array(N),
     capG: new Float32Array(N), capS: new Float32Array(N), capT: new Float32Array(N),
     active: new Uint8Array(N), wetFloor: new Float32Array(N),
+    runoff: new Float32Array(N), level: new Float32Array(N).fill(1), flood: new Float32Array(N), silt: new Float32Array(N),
+    runoffMean: 0, rainWeight: 0, plain: new Int32Array(0),
     cursor: 0, days: 0,
   };
+  {
+    const plain: number[] = [];
+    for (let i = 0; i < N; i++) {
+      if (world.floodplain[i] > 0) plain.push(i);
+      const d = world.flow[i];
+      if (world.elevation[i] >= SEA_LEVEL && (d < 0 || world.elevation[d] < SEA_LEVEL)) e.rainWeight += world.discharge[i];
+    }
+    e.plain = Int32Array.from(plain);
+  }
   // fish: lakes, rivers (bigger rivers hold more), shallow sea and reefs
   for (let i = 0; i < N; i++) {
     const b = world.biome[i];
@@ -161,7 +187,44 @@ export function stepEcology(e: Ecology, world: WorldData, wx: Weather, tick: num
       }
     }
     e.cursor++;
-    if (e.cursor >= e.height) { e.cursor = 0; e.days++; }
+    if (e.cursor >= e.height) { e.cursor = 0; e.days++; routeRivers(e, world); }
+  }
+}
+
+/**
+ * Once a day: route today's runoff down the drainage network (every tile sends its water to the
+ * tile below it), compare each river's flow with its long-run mean, and let high water out onto
+ * the flood plain. Floods rise fast and drain slowly; the flattest ground holds water longest.
+ */
+export function routeRivers(e: Ecology, w: WorldData) {
+  const N = e.width * e.height;
+  const q = new Float32Array(N);
+  let total = 0;
+  for (let i = 0; i < N; i++) { const r = e.runoff[i]; q[i] = r; total += r; }
+  const order = w.drainOrder;
+  for (let j = order.length - 1; j >= 0; j--) {
+    const i = order[j], d = w.flow[i];
+    if (d >= 0) q[d] += q[i];
+  }
+  // the yardstick: a running mean (a plain average for the first year, then slow)
+  const today = total / Math.max(1e-6, e.rainWeight);
+  e.runoffMean += (today - e.runoffMean) * Math.max(1 / (e.days + 1), 1 / (DAYS_PER_YEAR * 2));
+  const unit = Math.max(1e-6, e.runoffMean);
+  for (let i = 0; i < N; i++) {
+    if (!w.river[i]) continue;
+    const ratio = q[i] / (w.discharge[i] * unit);
+    e.level[i] += (ratio - e.level[i]) * 0.45; // the river takes a day or two to rise and fall
+  }
+  for (let k = 0; k < e.plain.length; k++) {
+    const i = e.plain[k], src = w.floodSrc[i];
+    const f = w.floodplain[i] / 255;
+    // the most prone ground floods at 2.2× the usual flow, the edges of the plain only in big floods
+    // (no floods until the rivers' yardstick has settled, a few days in)
+    const thr = 2.2 + (1 - f) * 3;
+    const target = e.days < 6 ? 0 : Math.min(1, Math.max(0, (e.level[src] - thr) / 1.5));
+    const marshy = w.biome[i] === Biome.Marsh || w.biome[i] === Biome.Bog;
+    const cur = e.flood[i];
+    e.flood[i] = target > cur ? target : Math.max(target, cur - 0.3 * (1 - f * 0.5) * (marshy ? 0.6 : 1));
   }
 }
 
@@ -171,13 +234,22 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
 
   // Snow: precipitation falls as snow below freezing; melts above
   let soil = e.soil[i], snow = e.snow[i];
+  let inflow = 0;
   if (t < 0.12) snow = Math.min(1, snow + rain * 0.5);
-  else soil += rain * 0.55;
+  else { soil += rain * 0.55; inflow += rain * 0.55; }
   if (snow > 0 && t > 0.14) {
     const melt = Math.min(snow, (t - 0.14) * 0.6);
     snow -= melt;
     soil += melt * 0.6;
+    inflow += melt * 0.6; // snowmelt on still-frozen or soaked ground runs off: the spring flood
   }
+  // what the ground can't take runs off to the rivers: overflow of a soaked soil, a share of
+  // fresh water that grows as the soil fills, and a little seepage that keeps rivers running
+  e.runoff[i] = Math.max(0, soil - 0.95) + inflow * Math.min(1, soil) * Math.min(1, soil) * 0.6 + soil * 0.02;
+  // standing flood water soaks the ground, drowns low growth and leaves silt behind
+  const fl = e.flood[i];
+  if (fl > 0.15) { soil = 1; e.silt[i] = Math.min(1, e.silt[i] + fl * 0.12); }
+  e.silt[i] *= 0.985;
   // Evaporation (warmer and less shaded = faster) and plant uptake
   const cover = e.grass[i] * 0.5 + e.shrub[i] * 0.6 + e.trees[i] * 0.9;
   const evap = Math.max(0, t) * 0.09 * (1 - e.trees[i] * 0.4);
@@ -197,8 +269,10 @@ function updateTile(e: Ecology, world: WorldData, wx: Weather, i: number, x: num
   const kG = e.capG[i] * (1 - T * 0.55), kS = e.capS[i] * (1 - T * 0.35), kT = e.capT[i];
   // grasses regrow from their crowns and shrubs resprout, so cropped ground recovers in days
   const g0 = kG > 0 ? G + 0.08 : 0, s0 = kS > 0 ? S + 0.04 : 0, t0 = Math.max(T, kT > 0 ? 0.004 : 0);
-  G += RATE.grass * g0 * (1 - G / Math.max(kG, 1e-3)) * vigor;
-  S += RATE.shrub * s0 * (1 - S / Math.max(kS, 1e-3)) * vigor;
+  const sb = 1 + e.silt[i] * 0.8; // silt: fast, lush growth on the flood plain
+  G += RATE.grass * g0 * (1 - G / Math.max(kG * (1 + e.silt[i] * 0.25), 1e-3)) * vigor * sb;
+  S += RATE.shrub * s0 * (1 - S / Math.max(kS, 1e-3)) * vigor * sb;
+  if (fl > 0.15) { G *= 1 - 0.12 * fl; S *= 1 - 0.06 * fl; e.berries[i] *= 0.5; }
   T += RATE.trees * t0 * (1 - T / Math.max(kT, 1e-3)) * vigor;
 
   // Spread: colonise from greener neighbours (helps grazed or burned patches recover)
