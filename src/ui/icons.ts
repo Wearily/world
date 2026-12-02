@@ -79,6 +79,16 @@ const DRAW: Record<string, (p: Painter) => void> = {
   leanTo: (p) => { for (let k = 0; k < 6; k++) p.line(1 + k * 2, 10, 3 + k * 2, 3, k % 2 ? moss : mossD); p.hline(2, 11, 3, wood); },
   hideTent: (p) => { for (let y = 3; y < 11; y++) { const h = Math.round((y - 3) * 0.6); p.hline(6 - h, 6 + h, y, y % 3 ? hide : hideD); } p.line(6, 3, 4, 0, woodD); p.line(6, 3, 8, 0, woodD); pts(p, [[6, 9], [6, 10], [5, 10], [7, 10]], ink); },
   drying: (p) => { p.vline(1, 2, 11, woodD); p.vline(10, 2, 11, woodD); p.hline(1, 10, 2, wood); for (const x of [3, 5, 7]) p.vline(x, 3, 7, meat); },
+  diggingStick: (p) => { p.line(3, 1, 8, 10, wood); pts(p, [[8, 10], [9, 11]], C('#3a2416')); p.ellipse(4, 9, 2, 1.5, C('#a07040')); },
+  baskets: (p) => { p.rect(2, 4, 8, 6, (x, y) => ((x + y) & 1 ? C('#c49a55') : C('#8e6a34'))); p.hline(3, 8, 2, C('#8e6a34')); p.set(2, 3, C('#8e6a34')); p.set(9, 3, C('#8e6a34')); pts(p, [[4, 3], [6, 3], [8, 3]], red); },
+  cordage: (p) => { for (let k = 0; k < 10; k++) { p.set(1 + k, 3 + (k % 2), hideD); p.set(1 + k, 5 + ((k + 1) % 2), C('#c8a060')); } p.ellipse(6, 9, 3, 1.5, hideD); },
+  snares: (p) => { p.ellipse(6, 6, 3.5, 3, C('#c8a060')); p.ellipse(6, 6, 2.5, 2, C('#00000000')); for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) if ((x - 6) ** 2 / 6 + (y - 6) ** 2 / 4 < 1) p.set(x, y, null); p.vline(6, 9, 11, woodD); },
+  fishWeir: (p) => { for (let x = 1; x < 11; x++) p.set(x, 7 + (x & 1), sky); for (const x of [2, 4, 6, 8, 10]) p.vline(x, 3, 9, woodD); },
+  nets: (p) => { for (let k = 1; k < 11; k += 3) { p.line(k, 1, k + 3, 10, C('#c8a060')); p.line(k + 3, 1, k, 10, C('#c8a060')); } p.ellipse(6, 7, 2, 1, sky); },
+  sewnClothing: (p) => { p.rect(3, 2, 6, 8, hide); p.rect(1, 3, 2, 4, hide); p.rect(9, 3, 2, 4, hide); p.vline(6, 3, 9, hideD); for (const y of [4, 6, 8]) p.set(5, y, bone); },
+  caching: (p) => { p.ellipse(6, 8, 5, 3, woodD); p.ellipse(6, 7, 3.5, 2, C('#3a2416')); pts(p, [[5, 6], [7, 6], [6, 5]], red); p.hline(1, 10, 4, stone); },
+  cookingRoots: (p) => { p.hline(2, 9, 9, woodD); flameAt(p, 6, 4); p.ellipse(3, 8, 1.6, 1, C('#a07040')); p.ellipse(9, 8, 1.6, 1, C('#a07040')); },
+  ochre: (p) => { p.ellipse(6, 7, 4, 3, C('#b8442c')); p.ellipse(5, 6, 1.6, 1, C('#d86a48')); p.line(9, 2, 6, 6, stoneD); },
 };
 
 /** Every icon kind there is (for the ?ui sheet). */
@@ -89,6 +99,8 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   knapping: 'knapping', carryFire: 'carryFire', windbreak: 'windbreak', fireMaking: 'fireMaking', spear: 'spear',
   fishing: 'fishing', fishHook: 'fishHook', iceFishing: 'iceFishing', swimming: 'swimming', climbing: 'climbing',
   snowshoes: 'snowshoes', leanTo: 'leanTo', hideTent: 'hideTent', drying: 'drying',
+  diggingStick: 'diggingStick', baskets: 'baskets', cordage: 'cordage', snares: 'snares', fishWeir: 'fishWeir',
+  nets: 'nets', sewnClothing: 'sewnClothing', caching: 'caching', cookingRoots: 'cookingRoots', ochre: 'ochre',
 };
 
 const cache = new Map<string, string>();

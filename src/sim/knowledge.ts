@@ -28,6 +28,16 @@ export const KNOWLEDGE: Discovery[] = [
   { key: 'leanTo', name: 'Lean-tos', how: 'leaning poles against a ridge pole and thatching them with boughs', start: true },
   { key: 'hideTent', name: 'Hide tents', how: 'stretching scraped hides over a cone of poles', start: false },
   { key: 'drying', name: 'Drying meat', how: 'hanging strips of meat on a rack in smoke and wind so it keeps for months', start: false },
+  { key: 'diggingStick', name: 'Digging stick', how: 'a fire-hardened stick to prise out roots and tubers', start: false },
+  { key: 'baskets', name: 'Baskets', how: 'weaving grass and bark into carriers', start: false },
+  { key: 'cordage', name: 'Cordage', how: 'twisting plant fibre and sinew into string', start: false },
+  { key: 'snares', name: 'Snares', how: 'string loops set on the runs of small game', start: false },
+  { key: 'fishWeir', name: 'Fish weirs', how: 'stakes and brush across a stream to trap fish', start: false },
+  { key: 'nets', name: 'Nets', how: 'knotted cord to sweep fish from the water', start: false },
+  { key: 'sewnClothing', name: 'Sewn clothing', how: 'hides cut and sewn with sinew into close-fitting clothes', start: false },
+  { key: 'caching', name: 'Food caches', how: 'pits lined with bark and stones to keep food for later', start: false },
+  { key: 'cookingRoots', name: 'Cooking roots', how: 'roasting roots and seeds in the embers', start: false },
+  { key: 'ochre', name: 'Ochre', how: 'grinding red earth for paint, gifts and the dead', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
