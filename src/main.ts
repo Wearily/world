@@ -87,7 +87,7 @@ async function start() {
       animals?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       const night = Math.max(0, Math.min(1, (-(-Math.cos(2 * Math.PI * dayProgress)) - 0.15) / 0.55));
-      camps?.frame(performance.now(), t.deltaMS, z, night);
+      camps?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -195,6 +195,7 @@ async function start() {
     if (e.key === '.') stepSpeed(1);
     if (e.key === ',') stepSpeed(-1);
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
+    if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if (e.key === 'p' || e.key === 'P') {
       // pan to the nearest person; press again to hop on to the next one out
       const c = camera.center();
