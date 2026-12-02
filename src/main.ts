@@ -232,7 +232,7 @@ async function start() {
     userSelect: 'none', letterSpacing: '1px',
   });
   document.body.appendChild(speedEl);
-  const showSpeed = () => { speedEl.textContent = chosen === MAX ? `Day ${dayNum} • MAX (${paused || actual <= 0 ? '…' : `${Math.round(actual)}x`})`
+  const showSpeed = () => { speedEl.textContent = chosen === MAX ? (paused || actual <= 0 ? `Day ${dayNum} • MAX` : `Day ${dayNum} • MAX (${Math.round(actual)}x)`)
       : `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
