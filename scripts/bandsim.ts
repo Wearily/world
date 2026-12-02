@@ -46,4 +46,4 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
     }
   }
 }
-console.log(`births ${soc.births}, deaths ${soc.deaths.join('/')} (starved/thirst/cold/age/predator), camps ${soc.camps.length}, ${((performance.now() - t0) / ticks).toFixed(3)} ms/tick`);
+console.log(`births ${soc.births}, deaths ${soc.deaths.join('/')} (starved/thirst/cold/age/predator/illness), camps ${soc.camps.length}, ${((performance.now() - t0) / ticks).toFixed(3)} ms/tick`);

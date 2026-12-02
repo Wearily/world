@@ -44,8 +44,8 @@ export const Task = {
 } as const;
 export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gathering', 'hunting', 'scavenging', 'fetching firewood',
   'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing'];
-export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4 } as const;
-export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator'];
+export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5 } as const;
+export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness'];
 
 export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap';
 export interface Structure {
@@ -200,6 +200,8 @@ export function personWalkable(w: WorldData, x: number, y: number, mask = 0): bo
 }
 let ecoRef: Ecology | null = null;
 let dayNow = 0;
+/** people alive in the band this tick (crowded camps breed disease) */
+let crowd = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
 
 /** Is (bx, by) reachable from (ax, ay) along a straight walkable line? (No pathfinding yet.) */
@@ -257,7 +259,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [],
-    births: 0, deaths: [0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
+    births: 0, deaths: [0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
   };
@@ -362,6 +364,12 @@ const TENT_HIDES = 3;
  * hide tents once someone knows how and the camp has the hides. A cave or overhang needs none.
  * Planned round the leeward side of the hearth; built like any structure.
  */
+/** A mother still nursing a child under three rarely conceives: births come 3–4 years apart. */
+function nursing(s: Society, m: number): boolean {
+  for (let j = 0; j < s.n; j++) if (s.alive[j] && s.mother[j] === m && s.age[j] < 3 * YEAR) return true;
+  return false;
+}
+
 /**
  * Households. A couple and their children share a hearth-side shelter; a young adult without a
  * partner stays with their mother's family; a widowed elder joins a grown child's family; anyone
@@ -488,6 +496,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25)) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); computeFamilies(s); if (s.camps[s.camp]) planShelters(s, w, s.camps[s.camp]); if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
+  crowd = livingCount(s);
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
     physiology(s, w, fauna, i, season, night, day);
@@ -580,6 +589,16 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   if (s.thirst[i] >= 1) return die(DeathCause.Thirst);
   if (s.health[i] <= 0) return die(s.cold[i] > 0.05 ? DeathCause.Cold : DeathCause.Predator);
   if (s.age[i] > s.lifespan[i]) return die(DeathCause.Age);
+  // illness and accidents: the everyday deaths of forager life. Roughly 40% of children never
+  // reach adulthood; hunger, cold and a crowded camp (disease) make it worse (docs/EARLY-LIFE.md)
+  {
+    const yrs = s.age[i] / YEAR;
+    let rate = yrs < 1 ? 0.2 : yrs < 5 ? 0.05 : yrs < 50 ? 0.012 : 0.04; // per year
+    if (s.energy[i] < 0.3) rate *= 2.5;
+    rate *= 1 + 2 * stress;
+    if (crowd > 25) rate *= 1 + (crowd - 25) / 20;
+    if (s.rng() < rate / (YEAR * TICKS_PER_DAY)) return die(DeathCause.Illness);
+  }
   // predators: a hungry big hunter may go for someone alone, away from the fire
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
     let threat = -1;
@@ -899,8 +918,8 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
       const p = s.partner[i];
-      if (s.sex[i] === 0 && p >= 0 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
-          s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && s.rng() < 0.00026) {
+      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.00026 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
+          s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && !nursing(s, i)) {
         s.pregnant[i] = 30;
         log(s, i, day, 'Expecting a child.');
       }
@@ -1126,7 +1145,7 @@ function socialize(s: Society, i: number, day: number) {
   // conception
   const p = s.partner[i];
   const f = s.sex[i] === 0 ? i : p;
-  if (p >= 0 && f >= 0 && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && r() < 0.003) {
+  if (p >= 0 && f >= 0 && r() < 0.003 && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && !nursing(s, f)) {
     s.pregnant[f] = 30;
     log(s, f, day, 'Expecting a child.');
   }
