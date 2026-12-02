@@ -306,7 +306,8 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.task[i] = Task.Idle; s.taskT[i] = 0; s.target[i] = -1; s.why[i] = '';
   s.carryFood[i] = 0; s.carryWood[i] = 0; s.carryMeat[i] = 0; s.dir[i] = 0; s.moving[i] = 0; s.knows[i] = 0;
   s.look[i] = Math.floor(r() * 4) | (Math.floor(r() * 5) << 2) | ((r() < 0.5 ? 1 : 0) << 5);
-  s.hunterPref[i] = r();
+  // a tendency, not a rule: in most forager groups men did more of the big-game hunting
+  s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
   return i;
@@ -767,6 +768,8 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   } else if (!adult) {
     options.push([Task.Gather, 0.45, 'Helping gather near camp']);
   }
+  // keen hunters go after game most days whatever the store holds: meat is prized and shared
+  if (adult && !night && dp > 0.25 && dp < 0.6 && s.hunterPref[i] > 0.45 && busy(s, Task.Hunt) < 4) options.push([Task.Hunt, 0.3 + s.hunterPref[i] * 0.35, 'Out after game']);
   // summer and autumn: hunters go out for hides as well as meat (tents, winter clothes)
   if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.25 && dp < 0.65 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
   if (adult && !night && dp < 0.7) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
@@ -778,24 +781,47 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (task === Task.Build) s.target[i] = c.structures.findIndex((st) => st.progress < 1 && st.kind !== 'knap');
   if (task === Task.Scavenge) s.target[i] = nearestCarcass(fauna, c.x, c.y, 16);
   if (task === Task.Hunt) {
-    const prey = findPrey(s, w, fauna, i);
-    if (prey < 0) { set(s, i, Task.Gather, 'No game about; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
-    else { s.target[i] = prey; log(s, i, day, `Went hunting ${SPECIES[fauna.species[prey]].name.toLowerCase()}.`); }
+    // big game is a group effort: ask the free hunters in camp to come along (EARLY-LIFE §1, §3)
+    const free: number[] = [];
+    for (let k = 0; k < s.n; k++) {
+      if (k === i || !s.alive[k] || s.age[k] < ADULT || s.age[k] > 55 * YEAR || s.pregnant[k] > 0) continue;
+      const tk = s.task[k];
+      if (tk !== Task.Idle && tk !== Task.Knap && tk !== Task.Socialize) continue;
+      if (Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) > 6 || s.energy[k] < 0.4) continue;
+      free.push(k);
+    }
+    free.sort((a, b) => s.hunterPref[b] - s.hunterPref[a]);
+    const party = [i, ...free.filter((k) => s.hunterPref[k] > 0.3).slice(0, 3)];
+    let prey = party.length > 1 ? findPrey(s, w, fauna, i, party.length) : -1;
+    if (prey >= 0 && SPECIES[fauna.species[prey]].mass * (fauna.age[prey] < SPECIES[fauna.species[prey]].maturity ? 0.3 : 1) < 40) prey = -1; // not worth a party
+    if (prey >= 0) {
+      const name = SPECIES[fauna.species[prey]].name.toLowerCase();
+      for (const k of party) { set(s, k, Task.Hunt, `Hunting ${name} with others`); s.target[k] = prey; }
+      const names = party.map((k) => s.name[k]);
+      event(s, day, `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} set off after a ${name}.`);
+      for (const k of party) log(s, k, day, `Went after a ${name} with ${names.filter((n) => n !== s.name[k]).join(', ')}.`);
+    } else {
+      prey = findPrey(s, w, fauna, i);
+      if (prey < 0) { set(s, i, Task.Gather, 'No game about; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
+      else { s.target[i] = prey; log(s, i, day, `Went hunting ${SPECIES[fauna.species[prey]].name.toLowerCase()}.`); }
+    }
   }
   if (task === Task.Gather || task === Task.Wood) pickSpot(s, w, eco, i, task);
   if (task === Task.Fish && !pickFishSpot(s, w, eco, i)) { set(s, i, Task.Gather, 'No fishing water near; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
 }
 
 /** Game a person can take: animals that fear people, small enough (or young). */
-function findPrey(s: Society, w: WorldData, fauna: Fauna, i: number): number {
+function findPrey(s: Society, w: WorldData, fauna: Fauna, i: number, party = 1): number {
   let best = -1, bestScore = 0;
-  near(fauna, s.x[i], s.y[i], 12, (j, d2) => {
+  // a party ranges further and can take bigger game (a lone hunter sticks to what one spear can kill)
+  const maxMass = 90 * Math.pow(party, 0.8), range = party > 1 ? 20 : 12;
+  near(fauna, s.x[i], s.y[i], range, (j, d2) => {
     const sp = SPECIES[fauna.species[j]];
     if (sp.prey.length > 0 && sp.mass >= 25) return;
     const young = fauna.age[j] < sp.maturity;
     const mass = sp.mass * (young ? 0.3 : 1);
-    if (mass > 90 || !personWalkable(w, fauna.x[j], fauna.y[j])) return;
-    const score = Math.min(mass, 60) / (4 + Math.sqrt(d2)) * (1 - sp.defense * 0.6);
+    if (mass > maxMass || !personWalkable(w, fauna.x[j], fauna.y[j])) return;
+    const score = Math.min(mass, 60 * party) / (4 + Math.sqrt(d2)) * (1 - sp.defense * 0.6);
     if (score > bestScore) { bestScore = score; best = j; }
   });
   return best;
@@ -969,7 +995,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
       const p = s.partner[i];
-      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.0009 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
+      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.0013 && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
           s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && !nursing(s, i)) {
         s.pregnant[i] = 30;
         log(s, i, day, 'Expecting a child.');
@@ -1116,8 +1142,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const d = Math.hypot(fauna.x[j] - s.x[i], fauna.y[j] - s.y[i]);
       if (d > 30) { s.task[i] = Task.Return; s.stalking[i] = 0; log(s, i, day, 'Lost the trail.'); break; }
       const fleeing = fauna.state[j] === AnimalState.Flee;
-      s.stalking[i] = d > 3 && !fleeing ? 1 : 0;
-      if (d < 2.6) { // throw
+      // stalk in close, then throw: a hafted spear carries further than a thrust
+      const reach = knows(s.knows[i], K.spear) ? 4.2 : 3.2;
+      s.stalking[i] = d > reach && !fleeing ? 1 : 0;
+      if (d < reach) { // throw
         const sp = SPECIES[fauna.species[j]];
         let helpers = 0;
         for (let k = 0; k < s.n; k++) if (k !== i && s.alive[k] && s.task[k] === Task.Hunt && Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) < 5) helpers++;
@@ -1125,20 +1153,27 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         const chance = (0.22 + (knows(s.knows[i], K.spear) ? 0.12 : 0) + helpers * 0.1 + (fauna.state[j] === AnimalState.Sleep ? 0.25 : 0)) * (1 - sp.defense * (young ? 0.3 : 0.7));
         if (s.rng() < chance * DT * 4) {
           const cIdx = kill(fauna, j, Cause.Eaten);
-          const meat = cIdx >= 0 ? Math.min(fauna.meat[cIdx], 25) : 0;
-          if (cIdx >= 0) fauna.meat[cIdx] -= meat;
-          s.carryMeat[i] += meat * MEAT;
+          // everyone in on the hunt carries a share home (a big animal is more than one load)
+          const party = [i];
+          for (let k = 0; k < s.n; k++) if (k !== i && s.alive[k] && s.task[k] === Task.Hunt && s.target[k] === j && Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) < 10) party.push(k);
+          for (const k of party) {
+            const meat = cIdx >= 0 ? Math.min(fauna.meat[cIdx], 25) : 0;
+            if (cIdx >= 0) fauna.meat[cIdx] -= meat;
+            s.carryMeat[k] += meat * MEAT;
+            if (k !== i) { s.task[k] = Task.Return; s.stalking[k] = 0; log(s, k, day, `Helped bring down a ${sp.name.toLowerCase()}; carrying meat home.`); }
+          }
           // the skin comes home too: a big animal gives a hide (or two), small ones a pelt
           const kg = sp.mass * (young ? 0.3 : 1);
           if (c) c.hides += kg >= 150 ? 2 : kg >= 15 ? 1 : kg >= 2 ? 0.35 : 0;
           log(s, i, day, `Killed a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
-          event(s, day, `${s.name[i]} brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
+          if (party.length > 1) event(s, day, `The hunters brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}; ${s.name[i]}'s spear struck first.`);
+          else event(s, day, `${s.name[i]} brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
           s.stalking[i] = 0;
           s.task[i] = Task.Return;
           break;
         }
       }
-      step(s, w, i, fauna.x[j], fauna.y[j], s.stalking[i] ? WALK * 0.9 : fleeing || d < 3 ? RUN : WALK * 1.3);
+      step(s, w, i, fauna.x[j], fauna.y[j], s.stalking[i] ? WALK * 0.9 : fleeing || d < reach ? RUN : WALK * 1.3);
       break;
     }
     case Task.Scavenge: {
