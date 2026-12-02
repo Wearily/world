@@ -103,6 +103,8 @@ export interface SocietyDetail {
   bands: { id: number; name: string; color: number; size: number; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
+  /** graves and middens on the land */
+  marks: { kind: 'grave' | 'midden'; x: number; y: number; day: number; style: number; name: string }[];
 }
 
 /** Everything the person card shows about one person (sent a few times a second while selected). */

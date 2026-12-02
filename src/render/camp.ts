@@ -266,6 +266,34 @@ function spit(): Painter {
   return p;
 }
 
+/** Graves by custom: 0 a cairn of stones, 1 an earth mound, 2 a mound marked with ochre. */
+function grave(style: number): Painter {
+  const p = new Painter(12, 9);
+  if (style === 0) {
+    for (const [x, y, rx, ry] of [[6, 6.5, 4.5, 2], [6, 4.5, 3, 1.6], [6, 3, 1.6, 1]] as const) p.ellipse(x, y, rx, ry, (xx, yy) => (hash2(xx, yy, 61) < 0.5 ? stoneA : stoneB));
+  } else {
+    p.ellipse(6, 6, 5, 2.5, (_x, y) => (y < 6 ? hex('#8a6a48') : hex('#6a4a2e')));
+    if (style === 2) { p.set(5, 4, hex('#c0442c')); p.set(6, 4, hex('#c0442c')); p.set(7, 5, hex('#a8342a')); }
+    p.vline(6, 0, 4, hex('#5e4228')); p.hline(5, 7, 1, hex('#5e4228')); // a marker stick
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A midden: the heap an old camp leaves — dark earth and ash, with bones and shells showing. */
+function midden(): Painter {
+  const p = new Painter(22, 11);
+  p.ellipse(11, 6, 10, 4.5, (_x, y) => (y < 5 ? hex('#6e5a44') : hex('#54402e')));
+  p.ellipse(10, 5, 6, 2.5, (x, y) => (hash2(x, y, 71) < 0.4 ? ashLight : ash));
+  for (let k = 0; k < 16; k++) {
+    const x = 3 + Math.floor(hash2(k, 1, 72) * 16), y = 3 + Math.floor(hash2(k, 2, 72) * 6);
+    p.set(x, y, k % 3 === 0 ? hex('#f0e8d4') : k % 3 === 1 ? hex('#d8d0bc') : hex('#e8dcc0'));
+    if (k % 4 === 0) p.set(x + 1, y, hex('#f0e8d4')); // a longer bone
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
 /** Radius (tiles) of trodden ground: a fresh camp is a small scuffed patch that spreads with use. */
 const groundR = (c: CampSnapshot) => (c.active ? Math.min(2.6, 0.9 + c.age * 0.22) : Math.min(1.2, 0.6 + c.age * 0.1));
 
@@ -366,6 +394,25 @@ export class CampLayer {
       }
     }
     return ground;
+  }
+
+  /** Graves and middens: ground marks that stay as long as the world does. */
+  private markSprites: Sprite[] = [];
+  private markCount = -1;
+  setMarks(marks: { kind: 'grave' | 'midden'; x: number; y: number; style: number }[]) {
+    if (marks.length === this.markCount) return;
+    this.markCount = marks.length;
+    for (const m of this.markSprites) m.destroy();
+    this.markSprites = [];
+    for (const m of marks) {
+      const t = m.kind === 'grave' ? art(`grave:${m.style}`, () => grave(m.style)) : art('midden', midden);
+      const sp = new Sprite(t);
+      sp.anchor.set(0.5, 1);
+      sp.position.set(Math.round(m.x * TILE), Math.round((m.y + 0.5) * TILE));
+      sp.zIndex = m.kind === 'grave' ? (m.y + 0.5) * TILE : -1e6 + m.y * TILE;
+      this.view.addChild(sp);
+      this.markSprites.push(sp);
+    }
   }
 
   setWind(angle: number) { this.windX = Math.cos(angle) * 0.6; }
