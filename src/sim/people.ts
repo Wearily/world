@@ -54,6 +54,8 @@ export interface Structure {
   kind: StructureKind; x: number; y: number; progress: number; angle: number;
   /** the family a shelter belongs to (its root person), -1 = shared */
   owner?: number;
+  /** how a shelter is built, from what grows round the camp: 0 bough lean-to, 1 bark dome (forest), 2 reed hut (marsh, shore), 3 grass dome (open country) */
+  style?: number;
 }
 export interface Camp {
   id: number;
@@ -906,6 +908,23 @@ export function computeFamilies(s: Society) {
   for (let i = 0; i < s.n; i++) if (alive(i) && f[i] < 0) f[i] = i;
 }
 
+/** What the land round a camp offers to build with decides the shelter (docs/SETTLEMENTS.md §2a). */
+function shelterStyle(w: WorldData, x: number, y: number): number {
+  const n = [0, 0, 0, 0];
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const i = tileOf(w, x + dx, y + dy);
+    if (i < 0) continue;
+    const b = w.biome[i];
+    if (b === Biome.Forest || b === Biome.Rainforest || b === Biome.Taiga || b === Biome.TemperateRainforest) n[1]++;
+    else if (b === Biome.Marsh || b === Biome.Bog || b === Biome.Mangrove || b === Biome.Beach || b === Biome.Lake) n[2]++;
+    else if (b === Biome.Grassland || b === Biome.Savanna || b === Biome.Steppe || b === Biome.Shrubland || b === Biome.Heath || b === Biome.Dunes || b === Biome.Desert || b === Biome.Badlands) n[3]++;
+    else n[0]++;
+  }
+  let best = 0;
+  for (let k = 1; k < 4; k++) if (n[k] > n[best] * 1.2) best = k;
+  return best;
+}
+
 /** Families with ≥2 members (they get their own shelter); people on their own share one. */
 function familySizes(s: Society): Map<number, number> {
   const m = new Map<number, number>();
@@ -950,7 +969,7 @@ function planShelters(s: Society, w: WorldData, c: Camp) {
     if (c.structures.some((t) => Math.hypot(t.x - x, t.y - y) < 1.6)) continue;
     const kind = wantTent && owner >= 0 ? 'tent' : 'leanto';
     if (kind === 'tent') c.hides -= TENT_HIDES;
-    c.structures.push({ kind, x, y, progress: 0, angle: wa + Math.PI, owner });
+    c.structures.push({ kind, x, y, progress: 0, angle: wa + Math.PI, owner, style: kind === 'leanto' ? shelterStyle(w, c.x, c.y) : 0 });
     return;
   }
 }
@@ -1661,8 +1680,8 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (!st || st.progress >= 1) { set(s, i, Task.Idle, ''); break; }
       if (step(s, w, i, st.x + 0.5, st.y + 0.6, WALK) > 0.4) break;
       if ((st.kind === 'windbreak' || st.kind === 'leanto' || st.kind === 'tent' || st.kind === 'rack') && st.progress === 0) {
-        const need = st.kind === 'leanto' ? 2 : 1;
-        if (c.wood < need) { set(s, i, Task.Wood, st.kind === 'windbreak' ? 'Need branches for a windbreak' : 'Need poles for a shelter'); pickSpot(s, w, eco, i, Task.Wood); break; }
+        const need = st.kind === 'leanto' ? [2, 2, 0, 1][st.style ?? 0] : 1;
+        if (need > 0 && c.wood < need) { set(s, i, Task.Wood, st.kind === 'windbreak' ? 'Need branches for a windbreak' : 'Need poles for a shelter'); pickSpot(s, w, eco, i, Task.Wood); break; }
         c.wood -= need;
       }
       // working hides and poles together, someone sees how hides could make a roof
@@ -1672,7 +1691,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const secs = st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'rack' ? 12 : 6;
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
-        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? 'lean-to' : st.kind === 'tent' ? 'hide tent' : st.kind}.`);
+        log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind}.`);
         if (st.kind === 'tent' && !s.events.some((e) => e.text.startsWith('The first hide tent'))) event(s, day, 'The first hide tent stands in the camp.');
         if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
         set(s, i, Task.Idle, '');
