@@ -306,6 +306,36 @@ export function pithouse(lived: boolean): Painter {
   return p;
 }
 
+/** A small field: worked rows of earth; the crop comes up green, ripens gold, then stubble.
+ *  `sown` 0..1 = how much of it is worked; `grow` 0..1 = the crop. */
+export function field(sown: number, grow: number, stubble: boolean): Painter {
+  const W = 44, H = 30;
+  const p = new Painter(W, H);
+  const soil = hex('#7a5a3c'), soilD = hex('#5e4430'), soilL = hex('#8e6c48');
+  const green = hex('#6a9a34'), greenL = hex('#8ab848'), gold = hex('#d8b450'), goldD = hex('#b08a34'), straw = hex('#c8b07a');
+  const rows = Math.max(1, Math.round(sown * 7));
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    // a slightly rounded plot with a ragged edge
+    const ex = Math.min(x, W - 1 - x), ey = Math.min(y, H - 1 - y);
+    if (ex + ey < 3 || hash2(x, y, 101) < (ex < 2 || ey < 2 ? 0.25 : 0)) continue;
+    const row = Math.floor((y - 1) / 4);
+    if (row >= rows) { p.set(x, y, hash2(x, y, 102) < 0.5 ? hex('#6f8a3a') : hex('#7a9644')); continue; } // not yet cleared
+    const furrow = (y - 1) % 4;
+    p.set(x, y, furrow === 0 ? soilD : furrow === 3 ? soilL : soil);
+    if (furrow === 1 || furrow === 2) {
+      if (stubble) { if ((x + row) % 3 === 0) p.set(x, y, straw); }
+      else if (grow > 0.05) {
+        const tall = grow > 0.5 ? 2 : 1;
+        if ((x + row * 2) % 2 === 0 && furrow === 2) {
+          const c = grow > 0.8 ? (hash2(x, y, 103) < 0.5 ? gold : goldD) : hash2(x, y, 104) < 0.5 ? green : greenL;
+          for (let k = 0; k < tall + (grow > 0.8 ? 1 : 0); k++) if (y - k >= 1) p.set(x, y - k, c);
+        }
+      }
+    }
+  }
+  return p;
+}
+
 /** A midden: the heap an old camp leaves — dark earth and ash, with bones and shells showing. */
 function midden(): Painter {
   const p = new Painter(22, 11);
@@ -347,7 +377,7 @@ export class CampLayer {
 
   /** Rebuild when the camps change (cheap: a handful of sprites). Returns the trodden-ground tiles. */
   setCamps(camps: CampSnapshot[], width: number, height: number): Uint8Array | null {
-    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.cooking ? 1 : 0}:${Math.min(4, Math.ceil(c.dried / 2))}:${c.meat > 0.5 ? 1 : 0}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4)).join('')}`).join('|');
+    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.cooking ? 1 : 0}:${Math.min(4, Math.ceil(c.dried / 2))}:${c.meat > 0.5 ? 1 : 0}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4) + (t.grow !== undefined ? Math.round(t.grow * 5) : '')).join('')}`).join('|');
     this.fires = camps.filter((c) => c.active && c.fire > 0).map((c) => ({ x: c.x * TILE, y: (c.y + 0.3) * TILE, strength: c.fire }));
     if (key === this.key) return null;
     this.key = key;
@@ -404,6 +434,10 @@ export class CampLayer {
             if (st.progress < 1) f.scale.set(0.6);
             this.flames.push({ s: f, seed: c.id });
           }
+        } else if (st.kind === 'field') {
+          const g = Math.round((st.grow ?? 0) * 5) / 5, sown = Math.round(st.progress * 7) / 7;
+          const stubble = st.progress === 0 && g === 0 && c.age > 20;
+          add(art(`field:${sown}:${g}:${stubble}`, () => field(st.progress === 0 && stubble ? 1 : sown, g, stubble)), px, py + 16, -1e6 + py - 1);
         } else if (st.kind === 'pithouse') {
           add(art(`pit:${c.active}`, () => pithouse(c.active)), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
         } else if (!c.active) {
