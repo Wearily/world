@@ -99,7 +99,7 @@ export interface Society {
   free: number[]; nextUid: number; rng: () => number;
   camps: Camp[]; camp: number;
   /** while the band is on the move: where to */
-  move: { x: number; y: number; shelter: number; ember: boolean; since: number } | null;
+  move: Move | null;
   events: LogEntry[];
   births: number; deaths: number[]; discoveries: number;
   /** food brought into the store / eaten from it / eaten straight while foraging (running totals) */
@@ -132,6 +132,12 @@ export interface Society {
   bands: Band[]; band: Int32Array; cur: number;
 }
 
+/**
+ * A camp move. Decided at the council, then the band breaks camp at first light the next day
+ * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
+ */
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[] }
+
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
   id: number; name: string; parent: number; founded: number;
@@ -157,7 +163,7 @@ const HOME_R = 40, HOME_W = HOME_R * 2 + 1;
 /** Breadth-first distances from the camp tile, so people can find their way back round obstacles. */
 function buildHomeField(s: Society, w: WorldData) {
   // while the band is on the move, the field leads to the new site
-  const c = s.move ?? s.camps[s.camp];
+  const c = s.move?.started ? s.move : s.camps[s.camp];
   const f = s.home.field;
   f.fill(-1);
   if (!c) return;
@@ -244,6 +250,7 @@ export function personWalkable(w: WorldData, x: number, y: number, mask = 0): bo
 }
 let ecoRef: Ecology | null = null;
 let dayNow = 0;
+let tickNow = 0;
 /** people alive in the band this tick (crowded camps breed disease) */
 let crowd = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
@@ -602,6 +609,27 @@ function dailySocial(s: Society, day: number) {
 }
 
 /**
+ * Breaking camp: everyone falls in behind the most respected adult, the rest by standing, small
+ * children beside their mothers; the embers go in a horn. The file walks at a steady pace.
+ */
+function startMove(s: Society, w: WorldData, day: number) {
+  const m = s.move!;
+  m.started = true; m.since = day;
+  const adults = [...Array(s.n).keys()].filter((i) => member(s, i) && s.age[i] >= ADULT).sort((a, b) => s.standing[b] - s.standing[a]);
+  const order: number[] = [];
+  for (const a of adults) {
+    order.push(a);
+    for (let k = 0; k < s.n; k++) if (member(s, k) && s.age[k] < ADULT && s.mother[k] === a) order.push(k);
+  }
+  for (let k = 0; k < s.n; k++) if (member(s, k) && !order.includes(k)) order.push(k);
+  m.order = order;
+  buildHomeField(s, w);
+  const lead = order[0];
+  event(s, day, `At first light they broke camp and set off, ${lead !== undefined ? `${s.name[lead]} leading` : 'together'}.${m.ember ? ' They carry embers.' : ''}`);
+  for (const i of order) { set(s, i, Task.Travel, 'The band is moving camp'); log(s, i, day, 'Broke camp and set off with the band.'); }
+}
+
+/**
  * No one free at home: look to a neighbouring band (camped within ~60 tiles). The couple lives
  * with the husband's band, the wife's, or the smaller one's partner moves, as custom says; young
  * children go with their mother. Returns the partner, already moved, or -1.
@@ -677,7 +705,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const id = s.bands.length;
   const nb: Band = {
     id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp,
-    move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day },
+    move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
     // customs carry over, with a little drift (a new band does some things its own way)
     tradition: { ...b.tradition, ...(r() < 0.3 ? { talkItOut: !b.tradition.talkItOut } : r() < 0.3 ? { kinFirst: !b.tradition.kinFirst } : {}) },
@@ -685,6 +713,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   };
   if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
   s.bands.push(nb);
+  nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]);
   for (const i of leaving) { s.band[i] = id; set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (let j = 0; j < s.n; j++) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
@@ -832,6 +861,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   const day = dayOf(tick);
   seasonNow = season;
   dayNow = day;
+  tickNow = tick;
   ecoRef = eco;
   const daily = tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25);
   if (daily) { computeFamilies(s); dailySocial(s, day); }
@@ -863,6 +893,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
   }
   if (daily) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
+  if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
   crowd = bandSize(s, s.cur);
   for (let i = 0; i < s.n; i++) {
     if (!member(s, i)) continue;
@@ -1018,7 +1049,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   const atCamp = c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 3;
   s.stalking[i] = 0;
 
-  if (s.move) {
+  if (s.move && s.move.started) {
     // on the march they eat from what they carry
     if (s.energy[i] < 0.4 && c && c.food > 0.05) { const take = Math.min(c.food, 0.3); c.food -= take; s.energy[i] += take; s.foodEaten += take; }
     if (s.thirst[i] > 0.6 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty on the way'); return; }
@@ -1531,8 +1562,16 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     case Task.Travel: {
       const m = s.move;
       if (!m) { set(s, i, Task.Idle, ''); break; }
-      const a = (i * 2.399) % (Math.PI * 2);
-      walkHome(s, w, i, m.x + Math.cos(a) * 1.5, m.y + Math.sin(a) * 1.5, WALK);
+      // in a file: the leader makes for the new place, everyone else keeps a step behind the one ahead
+      let k = m.order.indexOf(i) - 1;
+      while (k >= 0 && !s.alive[m.order[k]]) k--;
+      const ahead = k >= 0 ? m.order[k] : -1;
+      if (ahead < 0 || s.task[ahead] !== Task.Travel || Math.hypot(s.x[ahead] - m.x, s.y[ahead] - m.y) < 2) {
+        const a = (i * 2.399) % (Math.PI * 2);
+        walkHome(s, w, i, m.x + Math.cos(a) * 1.5, m.y + Math.sin(a) * 1.5, WALK * 0.85);
+      } else if (Math.hypot(s.x[ahead] - s.x[i], s.y[ahead] - s.y[i]) > 1.1) {
+        step(s, w, i, s.x[ahead], s.y[ahead], WALK);
+      }
       break;
     }
     case Task.Flee: {
@@ -1668,10 +1707,11 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
-  s.move = { x: bx, y: by, shelter: bsh, ember, since: day };
-  buildHomeField(s, w);
-  event(s, day, `The band decided to move camp: ${reason}.${ember ? ' They carry embers.' : c.fire === 0 ? ' They have no fire to carry.' : ''}`);
-  for (let i = 0; i < s.n; i++) if (member(s, i)) { set(s, i, Task.Travel, `Moving camp: ${reason}`); log(s, i, day, `Set off for a new camp (${reason}).`); }
+  // decided at the fire; they break camp at first light tomorrow
+  s.move = { x: bx, y: by, shelter: bsh, ember, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [] };
+  event(s, day, `The band agreed to move camp tomorrow: ${reason}.`);
+  for (let i = 0; i < s.n; i++) if (member(s, i)) log(s, i, day, `We move camp tomorrow (${reason}).`);
+  for (let i = 0; i < s.n; i++) if (member(s, i) && s.age[i] >= ADULT && s.rng() < 0.4) feel(s, i, EMOTE.Talk);
 }
 
 /** The band arrives when most of it is at the new place: found the camp there. */
@@ -1682,8 +1722,9 @@ function arrive(s: Society, w: WorldData, day: number) {
   for (let i = 0; i < s.n; i++) {
     if (!member(s, i)) continue;
     alive++;
-    if (Math.hypot(s.x[i] - m.x, s.y[i] - m.y) < 3.5) there++;
+    if (Math.hypot(s.x[i] - m.x, s.y[i] - m.y) < 8) there++;
   }
+  if (!m.started) return;
   if (there < alive * 0.7) {
     if (day - m.since < 3) return;
     // the move dragged on: make camp where most of the band is
@@ -1699,7 +1740,7 @@ function arrive(s: Society, w: WorldData, day: number) {
   buildHomeField(s, w);
   event(s, day, `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
   s.move = null;
-  for (let i = 0; i < s.n; i++) if (member(s, i)) set(s, i, Task.Idle, 'Arrived');
+  for (let i = 0; i < s.n; i++) if (member(s, i)) set(s, i, Task.Return, 'Arrived; settling in');
 }
 
 /** Called once after creation (beds need the people). */

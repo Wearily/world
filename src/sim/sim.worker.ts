@@ -90,6 +90,8 @@ function faunaSnapshot(): FaunaSnapshot | undefined {
 }
 
 const YEAR_DAYS = 40;
+/** The band has broken camp and is on the march: its stores are on their backs. */
+const packed = (c: { band: number }) => !!society?.bands[c.band]?.move?.started;
 function societySnapshot(): SocietySnapshot | undefined {
   const s = society;
   if (!s) return undefined;
@@ -106,14 +108,16 @@ function societySnapshot(): SocietySnapshot | undefined {
     out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i];
     const years = s.age[i] / YEAR_DAYS;
     out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
-      (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0) | (s.carryMeat[i] > 0.3 ? 64 : 0);
+      (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0) | (s.carryMeat[i] > 0.3 ? 64 : 0) |
+      // on the march adults carry the camp: poles and rolled hides, or baskets
+      (s.task[i] === Task.Travel && years >= 15 ? (s.uid[i] % 2 ? 32 : 16) : 0);
     k++;
   }
   // the camp in use plus the last few abandoned ones (their traces)
   // every band's camp in use, plus the last few abandoned ones (their traces)
   const shown = new Set([...s.camps.filter((c) => c.left < 0), ...s.camps.slice(-6)]);
   for (const c of shown) {
-    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 ? c.food : 0, wood: c.left < 0 ? c.wood : 0, hides: c.left < 0 ? c.hides : 0, meat: c.left < 0 ? c.meat : 0, dried: c.left < 0 ? c.dried : 0,
+    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 && !packed(c) ? c.food : 0, wood: c.left < 0 && !packed(c) ? c.wood : 0, hides: c.left < 0 && !packed(c) ? c.hides : 0, meat: c.left < 0 ? c.meat : 0, dried: c.left < 0 ? c.dried : 0,
       cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })) });
   }
   return out;
