@@ -1377,8 +1377,22 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const m = s.mother[i];
       if (s.age[i] < 2 * YEAR && m >= 0 && s.alive[m]) { s.x[i] = s.x[m] + 0.3; s.y[i] = s.y[m] + 0.1; break; }
       if (!c) break;
+      // older children go out with their mother when she gathers, and pick a little themselves
+      if (s.age[i] >= 6 * YEAR && m >= 0 && s.alive[m] && (s.task[m] === Task.Gather || s.task[m] === Task.Fish)) {
+        const d = Math.hypot(s.x[m] - s.x[i], s.y[m] - s.y[i]);
+        if (d > 1.2) { step(s, w, i, s.x[m] + 0.8, s.y[m] + 0.4, WALK * 1.1); break; }
+        const ti = tileOf(w, s.x[i], s.y[i]);
+        if (ti >= 0 && s.task[m] === Task.Gather) {
+          const got = eco.berries[ti] > 0.03 ? graze(eco, ti, 'berries', 0.006) * 3 : graze(eco, ti, 'shrub', 0.002) * 2.8;
+          if (s.energy[i] < 0.7) s.energy[i] += got; else s.carryFood[m] += got;
+        }
+        break;
+      }
+      // little ones play round the camp, keeping near an elder if there is one about
+      let ax = c.x, ay = c.y;
+      for (let k = 0; k < s.n; k++) if (s.alive[k] && s.age[k] > 50 * YEAR && Math.hypot(s.x[k] - c.x, s.y[k] - c.y) < 4) { ax = s.x[k]; ay = s.y[k]; break; }
       if (s.taskT[i] > 6 || Math.hypot(s.tx[i] - s.x[i], s.ty[i] - s.y[i]) < 0.3) {
-        s.tx[i] = c.x + (s.rng() - 0.5) * 6; s.ty[i] = c.y + (s.rng() - 0.5) * 6; s.taskT[i] = 0;
+        s.tx[i] = ax + (s.rng() - 0.5) * 5; s.ty[i] = ay + (s.rng() - 0.5) * 5; s.taskT[i] = 0;
       }
       if (personWalkable(w, s.tx[i], s.ty[i])) step(s, w, i, s.tx[i], s.ty[i], WALK * 1.2);
       break;
