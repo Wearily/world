@@ -44,6 +44,8 @@ export const Task = {
 } as const;
 export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gathering', 'hunting', 'scavenging', 'fetching firewood',
   'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat'];
+/** Emotes shown over people's heads: 1 love, 2 anger, 3 talking, 4 grief, 5 sharing, 6 hurt feelings */
+export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6 } as const;
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness'];
 
@@ -112,6 +114,8 @@ export interface Society {
   opinion: Float32Array; standing: Float32Array; generosity: Float32Array;
   /** days of grief left after losing someone close */
   grief: Float32Array;
+  /** a feeling shown over the head for a moment (EMOTE), and how much longer (days) */
+  emote: Uint8Array; emoteT: Float32Array;
   /** the band's customs (rolled per seed, will drift per band): see docs/EARLY-LIFE.md §6 */
   tradition: { burial: 0 | 1 | 2; kinFirst: boolean; talkItOut: boolean };
 }
@@ -271,6 +275,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), grief: new Float32Array(N),
+    emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true },
   };
 
@@ -317,7 +322,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   // a tendency, not a rule: in most forager groups men did more of the big-game hunting
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
-  s.standing[i] = 0; s.grief[i] = 0;
+  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -406,11 +411,15 @@ function pairUp(s: Society, day: number) {
     s.partner[i] = best; s.partner[best] = i;
     s.opinion[i * MAX_PEOPLE + best] = Math.max(0.6, s.opinion[i * MAX_PEOPLE + best]); s.opinion[best * MAX_PEOPLE + i] = Math.max(0.6, s.opinion[best * MAX_PEOPLE + i]);
     log(s, i, day, `Paired with ${s.name[best]}.`); log(s, best, day, `Paired with ${s.name[i]}.`);
+    feel(s, i, EMOTE.Love, 0.6); feel(s, best, EMOTE.Love, 0.6);
     event(s, day, `${s.name[i]} and ${s.name[best]} became a pair.`);
   }
 }
 
 // ── the social life of the band (docs/EARLY-LIFE.md §3) ───────────────────────
+
+/** Show a feeling over someone's head for a while (a third of a day). */
+const feel = (s: Society, i: number, e: number, days = 0.35) => { s.emote[i] = e; s.emoteT[i] = days; };
 
 const op = (s: Society, i: number, j: number) => s.opinion[i * MAX_PEOPLE + j];
 const bump = (s: Society, i: number, j: number, d: number) => { const k = i * MAX_PEOPLE + j; s.opinion[k] = Math.max(-1, Math.min(1, s.opinion[k] + d)); };
@@ -439,6 +448,7 @@ function shareMeat(s: Society, i: number, day: number) {
     for (let j = 0; j < s.n; j++) if (s.alive[j] && j !== i) bump(s, j, i, 0.015 * Math.min(2, meat));
   }
   log(s, i, day, keep ? 'Brought meat home; kept some for my family.' : 'Brought meat home and shared it.');
+  if (!keep) feel(s, i, EMOTE.Share);
 }
 
 /**
@@ -459,6 +469,7 @@ function demandShare(s: Society, i: number, day: number) {
     } else {
       bump(s, i, j, -0.15);
       log(s, i, day, `Asked ${s.name[j]} for food and was refused.`);
+      feel(s, i, EMOTE.Hurt);
       log(s, j, day, `Refused ${s.name[i]} food.`);
       if (op(s, i, j) < -0.3) quarrel(s, i, j, day, 'food refused');
     }
@@ -479,14 +490,17 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
   const roll = r();
   if (roll < talk) {
     bump(s, a, b, 0.3); bump(s, b, a, 0.3);
-    if (mediator >= 0) s.standing[mediator] += 0.05;
+    if (mediator >= 0) { s.standing[mediator] += 0.05; feel(s, mediator, EMOTE.Talk); }
+    feel(s, a, EMOTE.Talk); feel(s, b, EMOTE.Talk);
     event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`);
   } else if (roll < talk + 0.35) {
     bump(s, a, b, -0.05); bump(s, b, a, -0.05);
+    feel(s, a, EMOTE.Hurt); feel(s, b, EMOTE.Hurt);
     event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
   } else {
     s.health[a] -= 0.15 + r() * 0.25; s.health[b] -= 0.15 + r() * 0.25;
     bump(s, a, b, -0.2); bump(s, b, a, -0.2);
+    feel(s, a, EMOTE.Anger, 0.5); feel(s, b, EMOTE.Anger, 0.5);
     for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
     event(s, day, `${s.name[a]} and ${s.name[b]} came to blows over ${why}.`);
   }
@@ -735,6 +749,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 2.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
   s.health[i] = clamp01(s.health[i] - stress * 0.5 * DAY + (s.energy[i] > 0.3 && stress < 0.05 ? 0.15 * DAY : 0));
   s.age[i] += DAY;
+  if (s.emoteT[i] > 0) { s.emoteT[i] -= DAY; if (s.emoteT[i] <= 0) s.emote[i] = 0; }
+  if (s.grief[i] > 0.5 && s.emote[i] === 0 && s.rng() < DT / 20) feel(s, i, EMOTE.Grief, 0.2);
   if (s.age[i] > ADULT && s.age[i] - DAY <= ADULT) log(s, i, day, 'Came of age.');
   // babies: mothers feed them
   const m = s.mother[i];
