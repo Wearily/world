@@ -160,7 +160,7 @@ function sendDetail() {
     const c = s.camps[b.camp];
     return { id: b.id, name: b.name, color: b.color, size, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
-  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })) } });
+  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })) } });
 }
 
 function sendTime() {

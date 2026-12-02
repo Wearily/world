@@ -184,6 +184,7 @@ async function start() {
     } else if (msg.type === 'detail') {
       hud.setDetail(msg.detail);
       tabIcon.setCamps(msg.detail.bands);
+      camps?.setMarks(msg.detail.marks);
     } else if (msg.type === 'time') {
       speed = msg.speed;
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
