@@ -155,6 +155,16 @@ export class PeopleLayer {
     const on = zoom >= SHOW_ZOOM;
     this.view.visible = on;
     if (!on) return;
+    if (!this.marker) {
+      const m = new Painter(7, 5);
+      for (let y = 0; y < 4; y++) m.hline(y, 6 - y, y, hex('#e8c050'));
+      m.outline(COL.outline);
+      this.marker = new Sprite(m.toTexture());
+      this.marker.anchor.set(0.5, 1);
+      this.view.addChild(this.marker);
+    }
+    const sel = this.selected ? this.live.get(this.selected) : undefined;
+    this.marker.visible = !!sel && sel.s.visible !== false;
     const t = Math.min(1, (now - this.snapAt) / SNAP_MS);
     const m = 2 * TILE;
     for (const [uid, p] of this.live) {
@@ -185,6 +195,7 @@ export class PeopleLayer {
       else if (SIT.has(p.task)) tex = p.set.sit[dir];
       else tex = p.set[dir][0];
       if (p.s.texture !== tex) p.s.texture = tex;
+      if (uid === this.selected && this.marker) { this.marker.position.set(Math.round(x), Math.round(y) - (sleeping ? 9 : 19) - (Math.floor(now / 300) % 2)); this.marker.zIndex = 1e9; this.marker.visible = true; }
       // what they carry: firewood, a full basket, or meat home from a kill
       const kind = p.flags & 64 ? 'meat' : p.flags & 32 ? 'wood' : p.flags & 16 ? 'basket' : null;
       if (kind && !sleeping) {
@@ -198,6 +209,24 @@ export class PeopleLayer {
       }
     }
   }
+
+  /** The person under a world point (px), within `r` px of their body: their uid, or 0. */
+  pick(wx: number, wy: number, r = 12): number {
+    let best = 0, bd = r;
+    for (const [uid, p] of this.live) {
+      const d = Math.hypot(p.tx * TILE - wx, p.ty * TILE - 7 - wy); // aim at the middle of the body
+      if (d < bd) { bd = d; best = uid; }
+    }
+    return best;
+  }
+  /** Where a person is drawn right now (px), for following them. */
+  where(uid: number): { x: number; y: number } | null {
+    const p = this.live.get(uid);
+    return p ? { x: p.s.x, y: p.s.y } : null;
+  }
+  /** The selected person gets a small gold marker over their head. */
+  selected = 0;
+  private marker: Sprite | null = null;
 
   /** The person nearest a world point (px), skipping anyone already within `skip` px of it. */
   nearest(wx: number, wy: number, skip = 0): { x: number; y: number } | null {

@@ -86,11 +86,14 @@ export interface CampSnapshot {
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
   | { type: 'generate'; seed: string; size: number; startDay?: number }
-  | { type: 'setSpeed'; speed: number }; // 0 = paused
+  | { type: 'setSpeed'; speed: number } // 0 = paused
+  /** the person the player is looking at (uid), or 0 for none: the worker sends their PersonDetail */
+  | { type: 'select'; uid: number };
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
   | { type: 'detail'; detail: SocietyDetail }
+  | { type: 'person'; person: PersonDetail | null }
   | { type: 'time'; time: GameTime; speed: number; /** speed actually reached (can fall short at high speeds) */ actual?: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
   | { type: 'nature'; nature: NatureSnapshot };
 
@@ -100,4 +103,16 @@ export interface SocietyDetail {
   bands: { id: number; name: string; color: number; size: number; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
+}
+
+/** Everything the person card shows about one person (sent a few times a second while selected). */
+export interface PersonDetail {
+  uid: number; name: string; age: number; male: boolean; alive: boolean;
+  band: string; bandColor: number; look: number; flags: number;
+  task: number; why: string;
+  energy: number; thirst: number; fatigue: number; cold: number; health: number;
+  partner: string | null; mother: string | null; children: string[];
+  knows: string[]; standing: number;
+  x: number; y: number;
+  log: { day: number; text: string }[];
 }
