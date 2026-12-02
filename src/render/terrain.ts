@@ -83,6 +83,8 @@ export class TerrainRenderer {
   /** 1 where every tile within 2 tiles has the same biome: the border warp can be skipped */
   private readonly uniform: Uint8Array;
   private cleared: Uint8Array;
+  /** foot wear per tile from the sim: 0 none, 1 faint track, 2 trail, 3 path */
+  private worn: Uint8Array;
   private overview!: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData; tex: Texture; sprite: Sprite };
   /** progressive overview repaint: next overview row, or -1 when idle */
   private ovCursor = -1;
@@ -112,6 +114,7 @@ export class TerrainRenderer {
     this.chunksX = Math.ceil(width / CHUNK);
     this.chunksY = Math.ceil(height / CHUNK);
     this.cleared = new Uint8Array(width * height);
+    this.worn = new Uint8Array(width * height);
     this.water = new Uint8Array(width * height);
     for (let i = 0; i < this.water.length; i++) this.water[i] = isWater(world.biome[i]) ? 1 : 0;
     this.shade = this.computeHillshade();
@@ -236,6 +239,85 @@ export class TerrainRenderer {
     }
     this.cleared = mask;
     this.invalidate(dirty);
+  }
+
+  /** Trails and paths worn by feet (list of tile * 4 + level). Repaints only chunks that changed. */
+  setPaths(list: number[]) {
+    const { width, height } = this.world;
+    const next = new Uint8Array(width * height);
+    for (const v of list) next[v >> 2] = v & 3;
+    const dirty = new Set<number>();
+    const mark = (i: number) => {
+      const tx = i % width, ty = (i / width) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = tx + dx, y = ty + dy;
+        if (x >= 0 && y >= 0 && x < width && y < height) dirty.add(Math.floor(y / CHUNK) * this.chunksX + Math.floor(x / CHUNK));
+      }
+    };
+    for (const v of list) if (this.worn[v >> 2] !== (v & 3)) mark(v >> 2);
+    for (let i = 0; i < this.worn.length; i++) if (this.worn[i] && !next[i]) mark(i);
+    this.worn = next;
+    if (dirty.size) this.invalidate(dirty);
+  }
+
+  /** Worn neighbours a tile's trail runs to: the (up to) two most worn, so trails branch, not mesh. */
+  private trailPicks(tx: number, ty: number): number[] {
+    const { width, height } = this.world;
+    const c: [number, number][] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = tx + dx, y = ty + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const j = y * width + x;
+      if (this.worn[j]) c.push([j, this.worn[j] + hash2(x, y, 93) * 0.9 - (dx && dy ? 0.2 : 0)]);
+    }
+    c.sort((a, b) => b[1] - a[1]);
+    return c.slice(0, 2).map((e) => e[0]);
+  }
+
+  /** Per-pixel trail strength in a chunk (0..1): jittered lines between worn tiles' centres. */
+  private trailMask(gx0: number, gy0: number, size: number, tx0: number, ty0: number, tx1: number, ty1: number): Float32Array | null {
+    const w = this.world;
+    let any = false;
+    for (let ty = ty0; ty <= ty1 && !any; ty++) for (let tx = tx0; tx <= tx1; tx++) if (this.worn[ty * w.width + tx]) { any = true; break; }
+    if (!any) return null;
+    const mask = new Float32Array(size * size);
+    const ctr = (j: number): [number, number] => {
+      const x = j % w.width, y = (j / w.width) | 0;
+      return [x * TILE + 8 + (hash2(x, y, 91) - 0.5) * 7, y * TILE + 8 + (hash2(x, y, 92) - 0.5) * 7];
+    };
+    const HW = [0, 0.9, 1.5, 2.3], STR = [0, 0.4, 0.7, 0.95];
+    const seg = (a: [number, number], b: [number, number], lvl: number) => {
+      const hw = HW[lvl], r = hw + 1.5;
+      const lx0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - r - gx0)), lx1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0]) + r - gx0));
+      const ly0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - r - gy0)), ly1 = Math.min(size - 1, Math.ceil(Math.max(a[1], b[1]) + r - gy0));
+      const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
+      for (let ly = ly0; ly <= ly1; ly++) for (let lx = lx0; lx <= lx1; lx++) {
+        const px = lx + gx0 + 0.5, py = ly + gy0 + 0.5;
+        const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / L2));
+        const d = Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t) + (hash2(lx + gx0, ly + gy0, 94) - 0.5) * 1.2;
+        const v = d < hw ? STR[lvl] : d < hw + 1 ? STR[lvl] * 0.35 : 0;
+        const o = ly * size + lx;
+        if (v > mask[o]) mask[o] = v;
+      }
+    };
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const j = ty * w.width + tx, lv = this.worn[j];
+      if (!lv) continue;
+      const picks = this.trailPicks(tx, ty);
+      let linked = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = tx + dx, y = ty + dy;
+        if ((!dx && !dy) || x < 0 || y < 0 || x >= w.width || y >= w.height) continue;
+        const n = y * w.width + x;
+        if (!this.worn[n]) continue;
+        if (!picks.includes(n) && !this.trailPicks(x, y).includes(j)) continue;
+        linked = true;
+        if (n > j) seg(ctr(j), ctr(n), Math.min(lv, this.worn[n]));
+      }
+      if (!linked && lv >= 2) seg(ctr(j), ctr(j), lv);
+    }
+    return mask;
   }
 
   /** Repaint these chunks (ids = cy * chunksX + cx): dropped now, repainted when in view. */
@@ -772,6 +854,7 @@ export class TerrainRenderer {
     const tx0 = Math.max(0, cx * CHUNK - 2), ty0 = Math.max(0, cy * CHUNK - 2);
     const tx1 = Math.min(w.width - 1, (cx + 1) * CHUNK + 1), ty1 = Math.min(w.height - 1, (cy + 1) * CHUNK + 1);
 
+    const trails = this.trailMask(gx0, gy0, size, tx0, ty0, tx1, ty1);
     // 1. River mask: 1 = water, 2 = bank
     const river = new Uint8Array(size * size);
     const disc = (x: number, y: number, r: number, v: number) => {
@@ -814,6 +897,8 @@ export class TerrainRenderer {
           col = this.cleared[ti] || this.clearedAt(gx, gy) > 0.5
             ? (this.clearedAt(gx, gy) > 0.5 ? this.snowOver(COLORS.dirt[hash2(gx, gy, 46) < 0.3 ? 0 : 1], gx, gy, 0.75) : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy))
             : this.natureGround(this.groundColor(b, gx, gy, l), b, gx, gy);
+          const tv = trails ? trails[ly * size + lx] : 0;
+          if (tv > 0 && rv === 0) col = mix(col, this.snowOver(COLORS.dirt[hash2(gx, gy, 95) < 0.35 ? 0 : 1], gx, gy, 0.6), tv);
           // steep ground and cliffs: rock shows through (cliff faces hold only a little snow)
           const rock = this.rockAt(gx, gy, l, col);
           if (rock) col = this.steepAt(gx, gy) >= 0.72 ? this.snowOver(rock, gx, gy, 0.35) : rock;
@@ -896,7 +981,7 @@ export class TerrainRenderer {
           const lx = ax - gx0, ly = ay - gy0;
           // plant only on solid land (checked inside this chunk; outside, trust the tile)
           if (lx >= 0 && ly >= 0 && lx < size && ly < size) {
-            if (!land[ly * size + lx] || river[ly * size + lx] !== 0) continue;
+            if (!land[ly * size + lx] || river[ly * size + lx] !== 0 || (trails && trails[ly * size + lx] > 0.5)) continue;
           } else if (this.landness(ax, ay) < 0.6) continue;
           stamps.push({ plant, look, ax: lx, ay: ly, seed: i * 8 + k });
         }
