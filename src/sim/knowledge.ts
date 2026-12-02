@@ -55,6 +55,8 @@ export const KNOWLEDGE2: Discovery[] = [
   { key: 'herding', name: 'Herding', how: 'raising the young of wild beasts by the fire, penning them, and keeping their young in turn', start: false },
   { key: 'granary', name: 'Raised granary', how: 'a store on posts, out of reach of damp and mice', start: false },
   { key: 'milking', name: 'Milking', how: 'drawing milk from penned ewes and cows, and keeping it in pots', start: false },
+  { key: 'palisade', name: 'Palisades', how: 'a ring of sharpened stakes round the houses and the pen, with one way in', start: false },
+  { key: 'monuments', name: 'Standing stones', how: 'a great stone raised over the graves of the ancestors: a place the bands come back to', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
