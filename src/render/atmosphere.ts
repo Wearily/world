@@ -45,6 +45,8 @@ export class Atmosphere {
   private drops: Drop[] = [];
   private weather: WeatherSnapshot | null = null;
   private dayProgress = 0.4;
+  /** draw the day/night light (N toggles; purely visual, the sim still has nights) */
+  daylight = true;
   private seasonTemp = 0;
   private viewCloud = 0;
 
@@ -167,8 +169,8 @@ export class Atmosphere {
 
     // daylight: 0 at midnight, 0.5 at noon
     const sun = -Math.cos(2 * Math.PI * this.dayProgress); // -1 midnight … 1 noon
-    const night = Math.max(0, Math.min(1, (-sun - 0.15) / 0.55));
-    const twilight = Math.max(0, 1 - Math.abs(sun + 0.05) / 0.3);
+    const night = this.daylight ? Math.max(0, Math.min(1, (-sun - 0.15) / 0.55)) : 0;
+    const twilight = this.daylight ? Math.max(0, 1 - Math.abs(sun + 0.05) / 0.3) : 0;
     const storm = Math.max(0, this.viewCloud - 0.45) * 0.25;
     this.light.clear();
     if (night > 0 || storm > 0) this.light.rect(0, 0, sw, sh).fill({ color: 0x0b1838, alpha: Math.min(0.45, night * 0.28 + storm) });
