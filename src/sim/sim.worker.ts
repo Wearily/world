@@ -110,7 +110,9 @@ function societySnapshot(): SocietySnapshot | undefined {
     k++;
   }
   // the camp in use plus the last few abandoned ones (their traces)
-  for (const c of s.camps.slice(-6)) {
+  // every band's camp in use, plus the last few abandoned ones (their traces)
+  const shown = new Set([...s.camps.filter((c) => c.left < 0), ...s.camps.slice(-6)]);
+  for (const c of shown) {
     out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 ? c.food : 0, wood: c.left < 0 ? c.wood : 0, hides: c.left < 0 ? c.hides : 0, meat: c.left < 0 ? c.meat : 0, dried: c.left < 0 ? c.dried : 0,
       cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })) });
   }
