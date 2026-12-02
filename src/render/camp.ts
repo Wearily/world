@@ -148,6 +148,63 @@ function tent(): Painter {
   return p;
 }
 
+/** Firewood stacked by the hearth: more armfuls, a bigger pile. */
+function woodpile(n: number): Painter {
+  const p = new Painter(16, 10);
+  const bark = [hex('#7a5638'), hex('#5e4228'), hex('#8e6a48')];
+  const end = hex('#c8a878');
+  const rows = [Math.min(4, n), Math.min(3, Math.max(0, n - 4)), Math.min(2, Math.max(0, n - 7))];
+  rows.forEach((k, r) => {
+    for (let j = 0; j < k; j++) {
+      const y = 7 - r * 2, x0 = 1 + r * 1.5 + j * 0.5;
+      p.hline(Math.round(x0), Math.round(x0) + 12 - r * 2, y - (j & 1), bark[(j + r) % 3]);
+      p.set(Math.round(x0) + 12 - r * 2, y - (j & 1), end);
+    }
+  });
+  p.outline(COL.outline);
+  return p;
+}
+
+/** The food store: baskets of roots and berries, and meat when there is plenty. */
+function foodStore(level: number): Painter {
+  const p = new Painter(16, 10);
+  const weave = (x: number, y: number) => ((x + y) & 1 ? hex('#c49a55') : hex('#8e6a34'));
+  const fill = [hex('#a0343c'), hex('#6f8a44'), hex('#c8a060'), hex('#7a4a8c')];
+  for (let b = 0; b < Math.min(3, level); b++) {
+    const x = 1 + b * 5;
+    p.rect(x, 4, 4, 5, weave);
+    for (let k = 0; k < 4; k++) p.set(x + k, 3, fill[(k + b) % 4]);
+  }
+  if (level >= 4) { p.ellipse(12, 2, 3, 1.5, hex('#9c3c30')); p.hline(10, 14, 1, hex('#c05a48')); }
+  p.outline(COL.outline);
+  return p;
+}
+
+/** Hides pegged out on a pole frame to dry. */
+function hideFrame(n: number): Painter {
+  const p = new Painter(14, 15);
+  const pole = hex('#5e4228');
+  p.line(1, 2, 2, 14, pole); p.line(12, 2, 11, 14, pole); p.hline(1, 12, 2, pole);
+  const hide = [hex('#c8a878'), hex('#a8885c')];
+  for (let k = 0; k < Math.min(2, n); k++) {
+    const x0 = 3 + k * 4;
+    for (let y = 3; y < 12; y++) for (let x = x0; x < x0 + 4 - (y > 9 ? 1 : 0); x++) p.set(x, y, hide[(x + y + k) % 5 === 0 ? 1 : 0]);
+    p.vline(x0 + 1, 4, 10, hex('#86683f'));
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
+/** The knapping floor: a sitting stone and a spread of sharp flakes that grows with use. */
+function knapFloor(level: number): Painter {
+  const p = new Painter(16, 9);
+  const flake = [hex('#c8c4bc'), hex('#9a948c'), hex('#7a756f'), hex('#5a5652')];
+  p.ellipse(8, 5, 3, 2, (_x, y) => (y < 5 ? hex('#a29c94') : hex('#7a756f')));
+  const n = 4 + Math.round(level * 26);
+  for (let k = 0; k < n; k++) p.set(Math.floor(hash2(k, 1, 31) * 16), 2 + Math.floor(hash2(k, 2, 31) * 7), flake[k % 4]);
+  return p;
+}
+
 /** Radius (tiles) of trodden ground: a fresh camp is a small scuffed patch that spreads with use. */
 const groundR = (c: CampSnapshot) => (c.active ? Math.min(2.6, 0.9 + c.age * 0.22) : Math.min(1.2, 0.6 + c.age * 0.1));
 
@@ -175,7 +232,7 @@ export class CampLayer {
 
   /** Rebuild when the camps change (cheap: a handful of sprites). Returns the trodden-ground tiles. */
   setCamps(camps: CampSnapshot[], width: number, height: number): Uint8Array | null {
-    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${c.structures.map((t) => Math.round(t.progress * 4)).join('')}`).join('|');
+    const key = camps.map((c) => `${c.id}:${c.active ? 1 : 0}:${c.fire > 0 ? 1 : 0}:${Math.round(groundR(c) * 4)}:${Math.min(9, Math.round(c.wood))}:${Math.min(4, Math.ceil(c.food / 4))}:${Math.min(2, Math.floor(c.hides))}:${c.structures.map((t) => t.kind[0] + Math.round(t.progress * 4)).join('')}`).join('|');
     this.fires = camps.filter((c) => c.active && c.fire > 0).map((c) => ({ x: c.x * TILE, y: (c.y + 0.3) * TILE, strength: c.fire }));
     if (key === this.key) return null;
     this.key = key;
@@ -200,8 +257,23 @@ export class CampLayer {
         if (tx < 0 || ty < 0 || tx >= width || ty >= height || Math.hypot(dx, dy) > r) continue;
         ground[ty * width + tx] = 1;
       }
+      if (c.active) {
+        // the camp's stores, round the hearth: firewood, food, hides drying
+        const hx = c.x * TILE, hy = (c.y + 0.5) * TILE;
+        const wood = Math.min(9, Math.round(c.wood));
+        if (wood > 0) add(art(`wood:${wood}`, () => woodpile(wood)), hx - 26, hy + 12, hy + 12);
+        const food = Math.min(4, Math.ceil(c.food / 4));
+        if (food > 0) add(art(`food:${food}`, () => foodStore(food)), hx + 24, hy - 8, hy - 8);
+        const hides = Math.min(2, Math.floor(c.hides));
+        if (hides > 0) add(art(`hides:${hides}`, () => hideFrame(hides)), hx + 30, hy + 16, hy + 16);
+      }
       for (const st of c.structures) {
         const px = st.x * TILE, py = (st.y + 0.5) * TILE;
+        if (st.kind === 'knap') {
+          const lv = Math.round(st.progress * 4) / 4;
+          add(art(`knap:${lv}`, () => knapFloor(lv)), px, py + 4, -1e6 + py);
+          continue;
+        }
         if (st.kind === 'hearth') {
           const lit = c.active && c.fire > 0;
           add(art(`hearth:${lit}`, () => hearth(lit)), px, py, -1e6 + py, st.progress >= 1 ? 1 : 0.4 + st.progress * 0.6);

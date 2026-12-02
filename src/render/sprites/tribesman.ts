@@ -165,12 +165,54 @@ function compose(look: Look, dir: 'down' | 'up' | 'right', frame: number): Grid 
   return layer(base, prop(look.role, dir));
 }
 
-export type SpriteSet = Record<Dir, Texture[]>;
+/**
+ * Poses for work and rest (no walking): 'sit' = cross-legged at the fire or the knapping floor;
+ * 'work' = crouched forward, hands at the ground (gathering, building, butchering, tending fire),
+ * two frames so the work visibly goes on. Props are put aside while sitting or working.
+ */
+export type Pose = 'sit' | 'work';
+const SIT_LEGS: Record<'down' | 'up' | 'right', Grid> = {
+  down: ['OSFsSFSO', '.OOOOOO.'],
+  up: ['OCFccFCO', '.OOOOOO.'],
+  right: ['.OCCSSFO', '..OOOOO.'],
+};
+function composePose(look: Look, dir: 'down' | 'up' | 'right', pose: Pose, frame: number): Grid {
+  const head = HEAD[dir][look.hairStyle].map(pad);
+  const body = BODY[dir].map(pad);
+  if (pose === 'sit') {
+    return [
+      '..........', '..........', '..........', '..........',
+      ...head,
+      body[0], body[1], body[2],
+      ...SIT_LEGS[dir].map(pad),
+      '.xxxxxxxx.',
+    ];
+  }
+  // work: crouched, leaning toward the ground; the head bobs between the two frames
+  const bob = frame === 1 ? 1 : 0;
+  const top = Array.from({ length: 4 + bob }, () => '..........');
+  const hands = dir === 'down' ? (frame === 1 ? '..S....S..' : '...S..S...') : dir === 'right' ? (frame === 1 ? '.......SS.' : '......SS..') : '..........';
+  const legs = dir === 'right' ? ['..OsFFO...', '..OFF.....'] : ['.OsO..OsO.', '.OF....FO.'];
+  const rows = [...top, ...head, body[0], body[1], body[2], hands, ...legs, '.xxxxxxxx.'];
+  return rows.slice(rows.length - 15);
+}
+
+export type SpriteSet = Record<Dir, Texture[]> & { sit: Record<Dir, Texture>; work: Record<Dir, Texture[]> };
 
 /** Bake all 16 frames (4 directions × 4 walk frames) for one look. */
 export function bakeTribesman(look: Look): SpriteSet {
   const pal = palette(look);
-  const set = { down: [], up: [], right: [], left: [] } as SpriteSet;
+  const set = { down: [], up: [], right: [], left: [], sit: {}, work: { down: [], up: [], right: [], left: [] } } as unknown as SpriteSet;
+  for (const d of ['down', 'up', 'right'] as const) {
+    const sit = composePose(look, d, 'sit', 0);
+    set.sit[d] = gridToTexture(sit, pal);
+    if (d === 'right') set.sit.left = gridToTexture(mirror(sit), pal);
+    for (let f = 0; f < 2; f++) {
+      const g = composePose(look, d, 'work', f);
+      set.work[d].push(gridToTexture(g, pal));
+      if (d === 'right') set.work.left.push(gridToTexture(mirror(g), pal));
+    }
+  }
   for (let f = 0; f < 4; f++) {
     set.down.push(gridToTexture(compose(look, 'down', f), pal));
     set.up.push(gridToTexture(compose(look, 'up', f), pal));

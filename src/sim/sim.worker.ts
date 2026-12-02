@@ -106,12 +106,12 @@ function societySnapshot(): SocietySnapshot | undefined {
     out.task[k] = s.task[i]; out.look[k] = s.look[i];
     const years = s.age[i] / YEAR_DAYS;
     out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
-      (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] + s.carryWood[i] > 0.3 ? 16 : 0);
+      (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0);
     k++;
   }
   // the camp in use plus the last few abandoned ones (their traces)
   for (const c of s.camps.slice(-6)) {
-    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, structures: c.structures.map((t) => ({ ...t })) });
+    out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 ? c.food : 0, wood: c.left < 0 ? c.wood : 0, hides: c.left < 0 ? c.hides : 0, structures: c.structures.map((t) => ({ ...t })) });
   }
   return out;
 }

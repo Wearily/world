@@ -72,7 +72,9 @@ export interface CampSnapshot {
   /** days since the camp was made (trodden ground spreads as it ages) */
   age: number;
   fire: number;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent'; x: number; y: number; progress: number; angle: number }[];
+  /** stores, drawn as piles: food (energy units), firewood (armfuls), hides */
+  food: number; wood: number; hides: number;
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap'; owner?: number; x: number; y: number; progress: number; angle: number }[];
 }
 
 export type ToSim =
