@@ -169,7 +169,7 @@ export class Atmosphere {
 
     // daylight: 0 at midnight, 0.5 at noon
     const sun = -Math.cos(2 * Math.PI * this.dayProgress); // -1 midnight … 1 noon
-    const night = this.daylight ? Math.max(0, Math.min(1, (-sun - 0.15) / 0.55)) : 0;
+    const night = this.daylight ? Math.max(0, Math.min(1, (-sun - 0.4) / 0.45)) : 0; // dark ≈ the sim's short night
     const twilight = this.daylight ? Math.max(0, 1 - Math.abs(sun + 0.05) / 0.3) : 0;
     const storm = Math.max(0, this.viewCloud - 0.45) * 0.25;
     this.light.clear();

@@ -23,7 +23,7 @@ import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './cl
 import { graze, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
 import { K, KNOWLEDGE, START_KNOWLEDGE, knows } from './knowledge';
-import { hashSeed, mulberry32 } from './rng';
+import { hash2, hashSeed, mulberry32 } from './rng';
 import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
 
@@ -465,7 +465,12 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   if (prev) {
     prev.left = day; prev.fire = 0;
     // a camp lived in for a while leaves a midden of bones, shells and ash
-    if (day - prev.founded >= 6) { s.marks.push({ kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' }); if (s.marks.length > 400) s.marks.shift(); }
+    if (day - prev.founded >= 6) {
+      // one heap per place: coming back to a spot adds to the old midden (and freshens it)
+      const old = s.marks.find((m) => m.kind === 'midden' && Math.hypot(m.x - prev.x - 1.6, m.y - prev.y - 1.2) < 5);
+      if (old) old.day = day;
+      else { s.marks.push({ kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' }); if (s.marks.length > 400) s.marks.shift(); }
+    }
     // remember how the place served them, for this season (the seasonal round is built from these)
     const stayed = Math.max(1, day - prev.founded);
     const yieldPerDay = (s.foodIn - prev.foodIn0) / stayed / Math.max(1, livingCount(s));
@@ -1187,7 +1192,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
   const season = seasonTemp(phase);
   const dp = (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
-  const night = dp < 0.2 || dp > 0.83;
+  const night = dp < 0.13 || dp > 0.88; // about a quarter of the day: a short game day is mostly for work
   const day = dayOf(tick);
   seasonNow = season;
   dayNow = day;
@@ -1284,7 +1289,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   burn *= 1 + stress;
   s.energy[i] -= burn;
   s.thirst[i] += 0.22 * DAY;
-  s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 2.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
+  s.fatigue[i] = s.task[i] === Task.Sleep ? Math.max(0, s.fatigue[i] - 3.4 * DAY) : s.fatigue[i] + 0.9 * DAY;
   s.health[i] = clamp01(s.health[i] - stress * 0.5 * DAY + (s.energy[i] > 0.3 && stress < 0.05 ? 0.15 * DAY : 0));
   s.age[i] += DAY;
   if (s.emoteT[i] > 0) { s.emoteT[i] -= DAY; if (s.emoteT[i] <= 0) s.emote[i] = 0; }
@@ -1335,8 +1340,15 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       const how = s.tradition.burial === 1 ? 'buried at the edge of the camp' : s.tradition.burial === 2 ? 'laid in the ground with ochre and their tools' : 'laid out under stones away from the camp';
       event(s, day, `${s.name[i]} was ${how}. ${mourners > 2 ? 'Many mourned.' : 'Their family mourned.'}`);
       // the grave stays on the land: at the camp's edge (or away from it, by custom)
-      const a = s.rng() * Math.PI * 2, rr = s.tradition.burial === 0 ? 7 : 4.5;
-      s.marks.push({ kind: 'grave', x: c.x + Math.cos(a) * rr, y: c.y + Math.sin(a) * rr, day, style: s.tradition.burial, name: s.name[i] });
+      // one burial ground per camp, on one side, clear of houses and fields
+      const side = hash2(c.id, 3, 977) * Math.PI * 2;
+      let gx = c.x, gy = c.y;
+      for (let k = 0; k < 10; k++) {
+        const a = side + (s.rng() - 0.5) * 0.9, rr = (s.tradition.burial === 0 ? 7 : 5) + s.rng() * 1.5;
+        gx = c.x + Math.cos(a) * rr; gy = c.y + Math.sin(a) * rr;
+        if (!c.structures.some((t) => Math.hypot(t.x - gx, t.y - gy) < (t.kind === 'field' ? 2.6 : 1.6))) break;
+      }
+      s.marks.push({ kind: 'grave', x: gx, y: gy, day, style: s.tradition.burial, name: s.name[i] });
       if (s.marks.length > 400) s.marks.shift();
     }
     // knowledge dies with its last holder
@@ -1498,11 +1510,11 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     options.push([Task.Gather, 0.45, 'Helping gather near camp']);
   }
   // keen hunters go after game most days whatever the store holds: meat is prized and shared
-  if (adult && !night && dp > 0.25 && dp < 0.6 && s.hunterPref[i] > 0.45 && busy(s, Task.Hunt) < 4) options.push([Task.Hunt, 0.3 + s.hunterPref[i] * 0.35, 'Out after game']);
+  if (adult && !night && dp > 0.16 && dp < 0.68 && s.hunterPref[i] > 0.45 && busy(s, Task.Hunt) < 4) options.push([Task.Hunt, 0.3 + s.hunterPref[i] * 0.35, 'Out after game']);
   // summer and autumn: hunters go out for hides as well as meat (tents, winter clothes)
-  if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.25 && dp < 0.65 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
-  if (adult && !night && dp < 0.7) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
-  if (dp > 0.7 || dp < 0.25) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
+  if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.16 && dp < 0.7 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
+  if (adult && !night && dp < 0.78) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
+  if (dp > 0.8 || dp < 0.16) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
   options.push([Task.Idle, 0.2, 'Resting']);
   options.sort((a, b) => b[1] + r() * 0.08 - a[1]);
   const [task, , why] = options[0];
@@ -1674,6 +1686,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
       const t = tileOf(w, x, y);
       if (t < 0 || !dryGround(w, x, y, 0) || !dryGround(w, x + 1.4, y + 1, 0) || !dryGround(w, x - 1.4, y - 1, 0) || w.terrain[t] >= 2 || eco.trees[t] > 0.5) continue;
       if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.4 : 2.4))) continue;
+      if (s.marks.some((m) => m.kind === 'grave' && Math.abs(m.x - x) < 2.2 && Math.abs(m.y - y) < 1.8)) continue;
       if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
       c.structures.push({ kind: 'field', x, y, progress: 0, angle: 0, grow: 0 });
       break;
