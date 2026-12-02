@@ -103,7 +103,32 @@ function emoteTex(e: number): Texture {
 const SIT = new Set<number>([Task.Socialize, Task.Eat, Task.Knap, Task.Idle]);
 const WORK = new Set<number>([Task.Gather, Task.Build, Task.Tend, Task.Scavenge, Task.Fish, Task.MakeFire, Task.Wood, Task.Cook, Task.Dry]);
 
+/** A dog at heel: a small grey-brown cur, two walking frames, facing right (flipped for left). */
+const DOG_COLS = ['#8a6a48', '#6e5a48', '#b09068', '#4a4038'];
+const dogTex = new Map<string, Texture>();
+export function dog(coat: number, frame: number, lying: boolean): Texture {
+  const key = `${coat}:${frame}:${lying}`;
+  let t = dogTex.get(key);
+  if (t) return t;
+  const p = new Painter(10, 7);
+  const c = hex(DOG_COLS[coat % DOG_COLS.length]), d = hex('#2e241c'), belly = hex('#c8b090');
+  if (lying) {
+    p.rect(1, 4, 7, 2, c); p.rect(7, 3, 2, 2, c); p.set(8, 2, c); p.set(0, 5, c); p.set(8, 4, d);
+  } else {
+    p.rect(2, 2, 6, 2, c); p.hline(3, 6, 4, belly); // body
+    p.rect(7, 0, 2, 2, c); p.set(9, 1, c); p.set(7, 0, d); p.set(9, 1, d); // head, ear, nose
+    p.set(1, 1, c); p.set(0, 0, c); // tail up
+    const legs = frame ? [2, 7] : [3, 6];
+    for (const lx of legs) { p.set(lx, 4, c); p.set(lx, 5, d); }
+  }
+  p.outline(COL.outline);
+  t = p.toTexture();
+  dogTex.set(key, t);
+  return t;
+}
+
 interface Person {
+  dog?: Sprite;
   s: Sprite; set: SpriteSet; key: string; carry: Sprite; bubble: Sprite; emote: number;
   px: number; py: number; tx: number; ty: number;
   dir: number; moving: number; task: number; flags: number; seen: number;
@@ -148,7 +173,7 @@ export class PeopleLayer {
       p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k]; p.emote = f.emote[k];
       p.seen = this.gen;
     }
-    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); this.live.delete(uid); }
+    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); p.dog?.destroy(); this.live.delete(uid); }
   }
 
   frame(now: number, x0: number, y0: number, x1: number, y1: number, zoom: number) {
@@ -173,6 +198,7 @@ export class PeopleLayer {
       p.s.visible = vis;
       p.carry.visible = false;
       p.bubble.visible = false;
+      if (p.dog) p.dog.visible = false;
       if (!vis) continue;
       if (p.emote && this.bubbles) {
         p.bubble.texture = emoteTex(p.emote);
@@ -196,6 +222,19 @@ export class PeopleLayer {
       else tex = p.set[dir][0];
       if (p.s.texture !== tex) p.s.texture = tex;
       if (uid === this.selected && this.marker) { this.marker.position.set(Math.round(x), Math.round(y) - (sleeping ? 9 : 19) - (Math.floor(now / 300) % 2)); this.marker.zIndex = 1e9; this.marker.visible = true; }
+      // a dog at heel: trots behind when they walk, lies beside them otherwise
+      if (p.flags & 128) {
+        if (!p.dog) { p.dog = new Sprite(); p.dog.anchor.set(0.5, 1); this.view.addChild(p.dog); }
+        const dx = p.dir === 2 ? -1 : p.dir === 3 ? 1 : 0, dy = p.dir === 0 ? -1 : p.dir === 1 ? 1 : 0;
+        const back = p.moving ? 9 : 7;
+        const lying = !p.moving && (sleeping || SIT.has(p.task));
+        p.dog.texture = dog(uid, Math.floor((now + uid * 31) / (p.moving === 2 ? 90 : 170)) % 2 * (p.moving ? 1 : 0), lying);
+        const facingLeft = p.dir === 3 || (p.dir !== 2 && uid % 2 === 0);
+        p.dog.scale.set(facingLeft ? -1 : 1, 1);
+        p.dog.position.set(Math.round(x + dx * back + (dy ? (uid % 2 ? 6 : -6) : 0)), Math.round(y + 1 + dy * 4));
+        p.dog.zIndex = y + 1 + dy * 4;
+        p.dog.visible = true;
+      }
       // what they carry: firewood, a full basket, or meat home from a kill
       const kind = p.flags & 64 ? 'meat' : p.flags & 32 ? 'wood' : p.flags & 16 ? 'basket' : null;
       if (kind && !sleeping) {

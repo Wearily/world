@@ -112,6 +112,7 @@ Every adult has an **opinion** of everyone they know (−1..1) and **memory** of
 4. **Seasonal round** (step 4): known places, returning to them.
 5. **Bands and the people** (step 5): fission, visits, gatherings, affinity, markers; residence rules move families between bands.
 6. **Variation** (step 6): founding tradition per seed, materials by region.
+7. **Settling down** (step 7, Mesolithic): bow (needs spear and snares), dogs (wolves round a camp with a midden), grinding stones (seed meal in grassland), pit houses (needs digging stick, hide tents and caches; learned over a long winter stay). A band that knows pit houses makes its autumn camp a base, digs pit houses there, stays all winter and comes back each year (the houses stand while they are away and slump if left long). Pottery (river clay at a base) and tending wild plants follow at the base; a tended base with pots holds the band longer, and some stop moving. Each step needs the earlier ones, so it takes years and differs by island. Next: sowing seed and small fields at a year-round base, herding (the domestication plan), hamlets.
 
 Raids, feuds with killing and inherited status wait for the settled eras; the early game keeps violence rare, as the evidence suggests.
 

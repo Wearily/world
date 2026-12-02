@@ -21,6 +21,12 @@ const flameAt = (p: Painter, x: number, y: number) => {
 const person = (p: Painter, x: number, y: number, body: RGBA) => { p.ellipse(x, y, 1.6, 1.6, skin); p.rect(x - 1, y + 2, 3, 4, body); };
 
 const DRAW: Record<string, (p: Painter) => void> = {
+  bow: (p) => { for (let y = 1; y <= 10; y++) p.set(Math.round(3 + Math.sin(((y - 1) / 9) * Math.PI) * 4), y, wood); p.line(3, 1, 3, 10, bone); p.line(2, 6, 10, 6, woodL); p.set(10, 6, flint); p.set(11, 6, flint); p.set(2, 5, red); p.set(2, 7, red); },
+  dogs: (p) => { p.rect(2, 5, 7, 3, C('#8a6a48')); p.rect(8, 3, 3, 3, C('#8a6a48')); p.set(8, 2, C('#6e5a48')); p.set(11, 5, ink); p.set(1, 4, C('#8a6a48')); p.set(0, 3, C('#8a6a48')); for (const x of [3, 7]) { p.set(x, 8, C('#6e5a48')); p.set(x, 9, C('#6e5a48')); } p.hline(3, 7, 7, C('#c8b090')); },
+  pitHouse: (p) => { p.ellipse(6, 9, 5.5, 2, C('#7a5c3e')); for (let y = 3; y <= 9; y++) { const h = Math.sqrt(Math.max(0, 1 - ((9 - y) / 6.5) ** 2)) * 5; p.hline(Math.round(6 - h), Math.round(6 + h), y, y < 6 ? C('#8a9450') : C('#6f7a3a')); } p.rect(5, 7, 2, 2, ink); p.line(5, 3, 4, 1, woodD); p.line(7, 3, 8, 1, woodD); },
+  grinding: (p) => { p.ellipse(6, 8, 5, 2.5, stone); p.ellipse(6, 7, 4, 1.4, C('#c2bcb2')); p.ellipse(7, 5, 2.2, 1.3, stoneD); pts(p, [[3, 8], [9, 8], [5, 9]], C('#e8dcb0')); },
+  pottery: (p) => { for (let y = 2; y <= 10; y++) { const h = y < 4 ? 2 : y < 6 ? 3 + (y - 4) : y < 9 ? 4 : 3; p.hline(6 - h, 5 + h, y, y % 3 === 0 ? C('#8a4a2a') : C('#b06a3c')); } p.hline(4, 7, 2, C('#8a4a2a')); },
+  tending: (p) => { p.hline(1, 10, 10, C('#7a5c3e')); p.hline(2, 9, 9, C('#5a4430')); for (const x of [3, 6, 9]) { p.line(x, 9, x, 5, moss); p.set(x - 1, 5, mossD); p.set(x + 1, 4, moss); p.set(x, 4, mossD); } },
   // needs
   food: (p) => { p.ellipse(6, 7, 4, 3, red); p.set(5, 5, redL); p.vline(6, 1, 3, moss); p.set(7, 2, moss); },
   water: (p) => { for (let y = 2; y < 11; y++) { const w = Math.max(0, Math.round((y - 2) * 0.6)); p.hline(6 - w, 6 + w, y, sky); } p.set(5, 7, skyL); },
@@ -101,6 +107,7 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   snowshoes: 'snowshoes', leanTo: 'leanTo', hideTent: 'hideTent', drying: 'drying',
   diggingStick: 'diggingStick', baskets: 'baskets', cordage: 'cordage', snares: 'snares', fishWeir: 'fishWeir',
   nets: 'nets', sewnClothing: 'sewnClothing', caching: 'caching', cookingRoots: 'cookingRoots', ochre: 'ochre',
+  bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending',
 };
 
 const cache = new Map<string, string>();

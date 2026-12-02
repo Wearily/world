@@ -38,6 +38,13 @@ export const KNOWLEDGE: Discovery[] = [
   { key: 'caching', name: 'Food caches', how: 'pits lined with bark and stones to keep food for later', start: false },
   { key: 'cookingRoots', name: 'Cooking roots', how: 'roasting roots and seeds in the embers', start: false },
   { key: 'ochre', name: 'Ochre', how: 'grinding red earth for paint, gifts and the dead', start: false },
+  // the settling-down era (Mesolithic): richer tools, dogs, a winter home to come back to
+  { key: 'bow', name: 'Bow and arrow', how: 'a bent stave and a cord to throw a small spear far and fast', start: false },
+  { key: 'dogs', name: 'Dogs', how: 'wolf pups raised at the camp, who hunt and keep watch with the people', start: false },
+  { key: 'pitHouse', name: 'Pit houses', how: 'a hollow dug into the ground, roofed with poles and turf: warm all winter', start: false },
+  { key: 'grinding', name: 'Grinding stones', how: 'crushing seeds and nuts on a flat stone into meal', start: false },
+  { key: 'pottery', name: 'Pottery', how: 'shaping river clay into pots and firing them hard', start: false },
+  { key: 'tending', name: 'Tending wild plants', how: 'clearing round good stands, replanting roots, scattering seed near home', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
