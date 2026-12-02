@@ -408,6 +408,38 @@ export function field(sown: number, grow: number, stubble: boolean): Painter {
   return p;
 }
 
+/** A run of palisade stakes: three sharpened logs side by side, lashed. */
+export function stakes(): Painter {
+  const p = new Painter(7, 13);
+  const wood = hex('#6e5034'), woodL = hex('#8e6c48'), woodD = hex('#4e3624');
+  for (let k = 0; k < 3; k++) {
+    const x = 1 + k * 2, top = 1 + (k === 1 ? 0 : 1);
+    p.set(x, top, woodL);
+    for (let y = top + 1; y < 12; y++) p.set(x, y, y < top + 2 ? woodL : hash2(x, y, 141) < 0.2 ? woodD : wood);
+  }
+  p.hline(1, 5, 6, woodD);
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A standing stone over the ancestors: a tall weathered slab, lichen on it, worn ground at its foot. */
+export function standingStone(style: number): Painter {
+  const W = 14, H = 24;
+  const p = new Painter(W, H);
+  p.ellipse(7, 21, 6, 2, (x, y) => (hash2(x, y, 151) < 0.4 ? hex('#6e6a50') : hex('#7e7858')));
+  const lean = style === 1 ? 1 : style === 2 ? -1 : 0, wide = style === 2 ? 3 : 2;
+  for (let y = 2; y < 21; y++) {
+    const t = (y - 2) / 19, half = wide + (y < 5 ? -1 : 0) + (t > 0.7 ? 1 : 0);
+    const cx = 7 + Math.round(lean * (1 - t) * 1.5);
+    for (let x = cx - half; x <= cx + half; x++) {
+      const lit = x < cx ? stoneA : x === cx ? stoneB : stoneC;
+      p.set(x, y, hash2(x, y, 152) < 0.12 ? hex('#8a9a6a') : lit);
+    }
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
 /** A midden: a low dark patch of earth and ash where an old camp threw its rubbish, a few bones showing. */
 function midden(): Painter {
   const p = new Painter(14, 7);
@@ -522,6 +554,17 @@ export class CampLayer {
               if (hash2(c.id, k, 136) < 0.5) sp.scale.x = -1;
             }
           }
+        } else if (st.kind === 'palisade') {
+          // a ring of stakes round the houses, one gap for the gate (toward the wind-sheltered side)
+          const R = (st.radius ?? 6) * TILE, built = st.progress, n = Math.max(12, Math.round((Math.PI * 2 * R) / 6));
+          for (let k = 0; k < n; k++) {
+            const a = (k / n) * Math.PI * 2;
+            if (k / n > built) break;
+            const da = Math.atan2(Math.sin(a - st.angle), Math.cos(a - st.angle));
+            if (Math.abs(da) < 9 / R) continue; // the gate
+            const sx = px + Math.cos(a) * R, sy = py + Math.sin(a) * R * 0.8;
+            add(art('stakes', stakes), sx, sy, sy);
+          }
         } else if (st.kind === 'pithouse') {
           add(art(`pit:${c.active}`, () => pithouse(c.active)), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
         } else if (!c.active) {
@@ -545,8 +588,8 @@ export class CampLayer {
   /** Graves and middens: ground marks that stay as long as the world does. */
   private markSprites: Sprite[] = [];
   private markCount = -1;
-  /** Middens grass over in about two years; graves sink over about fifteen (then are gone from the map). */
-  setMarks(marks: { kind: 'grave' | 'midden'; x: number; y: number; style: number; day: number }[], today: number) {
+  /** Middens grass over in about two years; graves sink over about fifteen (then are gone from the map); standing stones stay. */
+  setMarks(marks: { kind: 'grave' | 'midden' | 'stone'; x: number; y: number; style: number; day: number }[], today: number) {
     const key = marks.length * 1000 + Math.floor(today / 10);
     if (key === this.markCount) return;
     this.markCount = key;
@@ -554,13 +597,13 @@ export class CampLayer {
     this.markSprites = [];
     for (const m of marks) {
       const age = (today - m.day) / 40;
-      const life = m.kind === 'grave' ? 15 : 2;
+      const life = m.kind === 'stone' ? 1e9 : m.kind === 'grave' ? 15 : 2;
       if (age > life) continue;
-      const t = m.kind === 'grave' ? art(`grave:${m.style}`, () => grave(m.style)) : art('midden', midden);
+      const t = m.kind === 'stone' ? art(`stone:${m.style}`, () => standingStone(m.style)) : m.kind === 'grave' ? art(`grave:${m.style}`, () => grave(m.style)) : art('midden', midden);
       const sp = new Sprite(t);
       sp.anchor.set(0.5, 1);
       sp.position.set(Math.round(m.x * TILE), Math.round((m.y + 0.5) * TILE));
-      sp.zIndex = -1e6 + m.y * TILE;
+      sp.zIndex = (m.kind === 'stone' ? 0 : -1e6) + (m.y + 0.5) * TILE;
       sp.alpha = Math.min(1, 1.15 - age / life);
       this.view.addChild(sp);
       this.markSprites.push(sp);

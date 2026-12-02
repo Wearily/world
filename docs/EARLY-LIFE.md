@@ -137,6 +137,10 @@ Raids, feuds with killing and inherited status wait for the settled eras; the ea
   - The herd moves with the band, and a splitting band takes about a third.
 - **Growth:** at a farming home children are weaned at 2.2 years (1.8 with houses or a herd) instead of 3, so births come closer together. Hamlets grow past 30 and split; the daughter band knows everything its parents knew and soon founds its own base, fields and houses.
 - **Era label:** 0 Band, 1 Camp (a base it returns to), 2 Hamlet (houses or a pen at home), shown in the Bands modal.
+- **Upkeep:** hides rot (~1%/day) and, once clothing is sewn, get used up (~0.01 per person per day), so they no longer pile up. Where the wild food round a long-lived home is stripped (forage < 0.5), a band clears up to 10 plots (one per two adults) instead of 6.
+- **Stock raids:** hostile bands (affinity < −0.25) within 45 tiles of a herd raid it about once a month. Dogs (×0.6) and a finished palisade (×0.25) make raiders fail more often. A successful raid drives off 1–3 head: the raiders keep them if they herd the same kind at a base, otherwise they eat them. Raids cost affinity (−0.12, or −0.05 for a failed one) and sometimes come to blows.
+- **Palisade:** a hamlet with houses that was raided in the last two years, or that lost 4 beasts to predators, may learn to build one: a ring of stakes round the houses and pen with one gate (12 wood, a long build). It cuts predator raids by ×0.3, makes the band 1.5× stronger, and a band with a palisade won't give way to a hostile neighbour.
+- **Standing stones:** a hamlet with houses and ≥5 graves within 14 tiles may learn to raise a stone over the ancestors (1/150 a day), then raises it at the burial ground. It eases grief and stays on the map for good (old graves and middens fade, stones don't). A summer gathering called near a stone (within 40 tiles) meets there: bands are keener to come (+0.15), and the feast adds a little more affinity (+0.06) and rites at the stone.
 
 ## Sources this leans on (for whoever extends it)
 

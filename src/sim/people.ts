@@ -55,11 +55,11 @@ export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, 
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness', 'wounds from a fight'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
 export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse' || k === 'house';
 /** what stays standing at a home when the band is away (and is taken up again when it returns) */
-const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen';
+const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade';
 export interface Structure {
   kind: StructureKind; x: number; y: number; progress: number; angle: number;
   /** the family a shelter belongs to (its root person), -1 = shared */
@@ -68,6 +68,8 @@ export interface Structure {
   style?: number;
   /** a field: how far the crop has grown (0 bare … 1 ripe); its progress is the sowing */
   grow?: number;
+  /** a palisade: the radius of its ring round the camp centre (tiles) */
+  radius?: number;
 }
 export interface Camp {
   id: number;
@@ -160,11 +162,11 @@ export interface Society {
    */
   bands: Band[]; band: Int32Array; cur: number;
   /** the summer gathering of the bands, while it lasts: where, until when, who came */
-  gathering: { x: number; y: number; host: number; until: number; bands: number[]; year: number; feasted: boolean } | null;
+  gathering: { x: number; y: number; host: number; until: number; bands: number[]; year: number; feasted: boolean; stone?: boolean } | null;
   /** the year of the last gathering (one a summer) */
   lastGathering: number;
   /** marks left on the land: graves (style = burial custom) and middens of old camps */
-  marks: { kind: 'grave' | 'midden'; x: number; y: number; day: number; style: number; name: string }[];
+  marks: { kind: 'grave' | 'midden' | 'stone'; x: number; y: number; day: number; style: number; name: string }[];
   /** a visitor's host band (-1 = not visiting) and how long they have stayed (days) */
   visiting: Int32Array; visitT: Float32Array; visitDay: Int32Array;
   /** the day a person was last wounded in a fight between bands (-1 never) */
@@ -190,6 +192,8 @@ export interface Band {
   known: number[];
   camp: number; move: Society['move']; home: Society['home']; forage: number; embers: number;
   tradition: Society['tradition']; places: Place[];
+  /** the day the band's herd was last raided (stock theft), and beasts lost to predators since */
+  raided?: number; losses?: number;
 }
 
 /** Make band b the current context (its camp, move, memory…) for the code that follows. */
@@ -506,7 +510,7 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
       // one heap per place: coming back to a spot adds to the old midden (and freshens it)
       const old = s.marks.find((m) => m.kind === 'midden' && Math.hypot(m.x - prev.x - 1.6, m.y - prev.y - 1.2) < 5);
       if (old) old.day = day;
-      else { s.marks.push({ kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' }); if (s.marks.length > 400) s.marks.shift(); }
+      else addMark(s, { kind: 'midden', x: prev.x + 1.6, y: prev.y + 1.2, day, style: 0, name: '' });
     }
     // remember how the place served them, for this season (the seasonal round is built from these)
     const stayed = Math.max(1, day - prev.founded);
@@ -743,20 +747,22 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
   const cc = campOf(s, caller)!;
   // where: a summer place the caller remembers as rich, within reach; else its own camp
   const spot = caller.places.filter((p) => p.season === 1 && Math.hypot(p.x - cc.x, p.y - cc.y) < 40).sort((a, b) => b.yield - a.yield)[0];
-  const gx = spot ? spot.x : cc.x, gy = spot ? spot.y : cc.y;
+  // a standing stone near the caller is where the bands meet (the ancestors' place)
+  const stone = stoneNear(s, cc.x, cc.y, 40);
+  const gx = stone ? stone.x + 3 : spot ? spot.x : cc.x, gy = stone ? stone.y + 2 : spot ? spot.y : cc.y;
   const grieving = (b: Band) => { for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.grief[i] > 1) return true; return false; };
   const comers = live.filter((b) => {
     if (b.id === caller.id) return false;
     const c = campOf(s, b)!;
     const d = Math.hypot(c.x - gx, c.y - gy);
     if (d > 90) return false;
-    const want = 0.25 + (b.affinity[caller.id] ?? 0) * 0.6 - d / 300 + Math.min(0.2, plenty(b) * 0.1) - (grieving(b) ? 0.3 : 0);
+    const want = 0.25 + (stone ? 0.15 : 0) + (b.affinity[caller.id] ?? 0) * 0.6 - d / 300 + Math.min(0.2, plenty(b) * 0.1) - (grieving(b) ? 0.3 : 0);
     return r() < want;
   });
   if (!comers.length) return; // nobody came this time; maybe later in the summer
   s.lastGathering = year;
-  s.gathering = { x: gx, y: gy, host: caller.id, until: day + 6 + Math.floor(r() * 7), bands: [caller.id, ...comers.map((b) => b.id)], year, feasted: false };
-  const placeName = spot ? 'the rich summer ground they know' : `the camp of ${caller.name}`;
+  s.gathering = { x: gx, y: gy, host: caller.id, until: day + 6 + Math.floor(r() * 7), bands: [caller.id, ...comers.map((b) => b.id)], year, feasted: false, stone: !!stone };
+  const placeName = stone ? `the standing stone of ${stone.name}` : spot ? 'the rich summer ground they know' : `the camp of ${caller.name}`;
   // everyone (the caller too, if the place is elsewhere) breaks camp tomorrow and camps near the spot
   [caller, ...comers].forEach((b, k) => {
     useBand(s, b);
@@ -783,14 +789,14 @@ function feast(s: Society, day: number) {
   const food = hc ? hc.food + hc.dried + hc.meat : 0;
   const people = g.bands.reduce((n, id) => n + bandSize(s, id), 0);
   const rich = food > people * 0.5;
-  for (const a of g.bands) for (const b of g.bands) if (a < b) shiftAffinity(s, a, b, rich ? 0.15 : 0.06);
+  for (const a of g.bands) for (const b of g.bands) if (a < b) shiftAffinity(s, a, b, (rich ? 0.15 : 0.06) + (g.stone ? 0.06 : 0));
   if (rich && hc) {
     const share = Math.min(food * 0.5, people * 0.2);
     hc.food = Math.max(0, hc.food - share);
     for (let i = 0; i < s.n; i++) if (s.alive[i] && g.bands.includes(s.band[i])) { s.energy[i] = Math.min(1, s.energy[i] + share / people); if (s.rng() < 0.3) feel(s, i, EMOTE.Share); }
   }
   useBand(s, host);
-  event(s, day, rich ? 'The bands feasted together: meat, roots and stories late into the night.' : 'The bands met, though there was little to share; they talked late at the fires.');
+  event(s, day, (rich ? 'The bands feasted together: meat, roots and stories late into the night.' : 'The bands met, though there was little to share; they talked late at the fires.') + (g.stone ? ' At the stone they honoured the ancestors together.' : ''));
   keepBand(s, host);
 }
 
@@ -1078,7 +1084,7 @@ function strength(s: Society, b: Band): number {
     mask |= s.knows[i];
   }
   const c = campOf(s, b);
-  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1);
+  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
 
 /** An able man of the band if there is one (else any adult), for a fight. */
@@ -1120,7 +1126,7 @@ function clash(s: Society, a: Band, b: Band, day: number) {
 function giveWay(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, weak: Band, strong: Band, ratio: number, day: number): boolean {
   const c = campOf(s, weak), sc = campOf(s, strong);
   if (!c || !sc || weak.move) return false;
-  if (c.base && ratio > 0.5) return false; // they will not be driven from their houses lightly
+  if (c.base && (ratio > 0.5 || c.structures.some((t) => t.kind === 'palisade'))) return false; // they will not be driven from their houses lightly
   const prev = s.bands[s.cur];
   if (prev) keepBand(s, prev);
   useBand(s, weak);
@@ -1170,6 +1176,11 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
     const aff = ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2;
     const together = !!s.gathering && s.gathering.bands.includes(a.id) && s.gathering.bands.includes(b.id);
     if (together) continue;
+    // cattle raiding: hostile bands within a night's walk of a herd
+    if (d < 45 && aff < -0.25 && (ca.herd || cb.herd) && r() < 0.03) {
+      const [thief, victim] = cb.herd && (!ca.herd || r() < 0.5) ? [a, b] : [b, a];
+      stockRaid(s, thief, victim, day);
+    }
     // hostile neighbours
     if (d < 24 && aff < -0.15 && !a.move && !b.move) {
       if (aff < -0.35 && r() < 0.05 + (-aff - 0.35) * 0.25) clash(s, a, b, day);
@@ -1508,6 +1519,8 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
     c.dried = Math.max(0, c.dried - c.dried * 0.005 * DAY);
+    // hides go hard and rot unless worked; clothing, bags and covers use them up
+    c.hides = Math.max(0, c.hides - (c.hides * 0.01 + (bandKnows(s, K.sewnClothing) ? crowd * 0.01 : 0)) * DAY);
   }
   if (daily) snareRound(s, fauna, day);
   if (daily) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
@@ -1624,8 +1637,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         gx = c.x + Math.cos(a) * rr; gy = c.y + Math.sin(a) * rr;
         if (!c.structures.some((t) => Math.hypot(t.x - gx, t.y - gy) < (t.kind === 'field' ? 2.6 : 1.6))) break;
       }
-      s.marks.push({ kind: 'grave', x: gx, y: gy, day, style: s.tradition.burial, name: s.name[i] });
-      if (s.marks.length > 400) s.marks.shift();
+      addMark(s, { kind: 'grave', x: gx, y: gy, day, style: s.tradition.burial, name: s.name[i] });
     }
     // knowledge dies with its last holder
     for (let k = 0; k < ALL_KNOWLEDGE.length; k++) {
@@ -1963,6 +1975,7 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
     }
     herdDaily(s, w, ecoRef, fauna, c, adults.length, day, phase, mask, mask2);
   }
+  villageLife(s, w, c, s.bands[s.cur], mask2, who, day);
   if (!(mask2 & K2.milking) && c.herd && c.herd.n >= 4 && knows(mask, K.pottery) && r() < 1 / 120) {
     learn2(s, who, K2.milking, day, `drew milk from the penned ${HERD_NAMES[SPECIES[c.herd.species].key] ?? 'beasts'} and kept it in a pot`);
   }
@@ -1983,7 +1996,8 @@ function needsWork(st: Structure): boolean {
 function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number, day: number, phase: number) {
   const mine = c.structures.filter((t) => t.kind === 'field');
   // in spring, clear one more plot if there are hands for it (about one per three adults)
-  if (sowingTime(phase) && mine.length < Math.min(6, Math.ceil(adults / 3)) && !mine.some((t) => t.progress < 1)) {
+  // more plots when the wild food round a long-lived home has been stripped
+  if (sowingTime(phase) && mine.length < Math.min(s.forage < 0.5 ? 10 : 6, Math.ceil(adults / (s.forage < 0.5 ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
     const r = s.rng;
     let bx = 0, by = 0, bestF = -1;
     for (let k = 0; k < 30; k++) {
@@ -2125,9 +2139,12 @@ function herdDaily(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, c: Camp
   near(fauna, c.x, c.y, 18, (k) => { const pk = SPECIES[fauna.species[k]]; if (pk.diet === 'carnivore' && pk.mass >= 20) { raider = k; return true; } });
   if (raider >= 0) {
     const pen = c.structures.some((t) => t.kind === 'pen' && t.progress >= 1);
-    if (r() < 0.07 * (knows(mask, K.dogs) ? 0.35 : 1) * (pen ? 0.4 : 1)) {
+    if (r() < 0.07 * (knows(mask, K.dogs) ? 0.35 : 1) * (pen ? 0.4 : 1) * (c.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 0.3 : 1)) {
       h.n--;
       event(s, day, `${SPECIES[fauna.species[raider]].name}s took one of the ${name} in the night.`);
+      // heavy losses to wolves teach the same lesson as raiders
+      const b = s.bands[s.cur];
+      if (b) { b.losses = (b.losses ?? 0) + 1; if (b.losses >= 4) { b.raided = day; b.losses = 0; } }
     }
   }
   if (h.n <= 0) { c.herd = undefined; event(s, day, `The last of the ${name} is gone.`); }
@@ -2139,6 +2156,90 @@ export function bandEra(s: Society, b: Band): number {
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
   if ((c && c.base) || s.camps.some((o) => o.band === b.id && o.base)) return 1;
   return 0;
+}
+
+// ── village life: standing stones, stock raids, palisades ───────────────────
+
+/** Leave a mark on the land; when the list is full the oldest grave or midden goes (stones stay). */
+function addMark(s: Society, m: Society['marks'][number]) {
+  s.marks.push(m);
+  if (s.marks.length > 400) { const k = s.marks.findIndex((x) => x.kind !== 'stone'); s.marks.splice(k < 0 ? 0 : k, 1); }
+}
+
+/** The standing stone nearest (x, y) within r, if any. */
+function stoneNear(s: Society, x: number, y: number, r: number) {
+  let best: Society['marks'][number] | undefined, bd = r;
+  for (const m of s.marks) if (m.kind === 'stone') { const d = Math.hypot(m.x - x, m.y - y); if (d < bd) { bd = d; best = m; } }
+  return best;
+}
+
+/**
+ * Once a day at a home: a hamlet with many of its dead buried round it raises a standing stone over
+ * them (the ancestors' place; gatherings come to meet there); a hamlet that has been raided, or
+ * keeps losing its herd to wolves, learns to ring its houses with a palisade of stakes.
+ */
+function villageLife(s: Society, w: WorldData, c: Camp, b: Band, mask2: number, who: number, day: number) {
+  const r = s.rng;
+  const houses = c.structures.some((t) => t.kind === 'house' && t.progress >= 1);
+  if (!houses) return;
+  // the ancestors: graves within a short walk of the home
+  let graves = 0, gx = 0, gy = 0;
+  for (const m of s.marks) if (m.kind === 'grave' && Math.hypot(m.x - c.x, m.y - c.y) < 14) { graves++; gx += m.x; gy += m.y; }
+  if (graves >= 5 && !stoneNear(s, c.x, c.y, 18)) {
+    if (!(mask2 & K2.monuments) && r() < 1 / 150) {
+      learn2(s, who, K2.monuments, day, 'led the raising of a great stone over the graves of the ancestors, dragged on rollers and set upright');
+      mask2 |= K2.monuments;
+    }
+    if (mask2 & K2.monuments && r() < 1 / 20) {
+      const x = gx / graves + (r() - 0.5) * 2, y = gy / graves - 1;
+      if (dryGround(w, x, y, 0)) {
+        addMark(s, { kind: 'stone', x, y, day, style: Math.floor(r() * 3), name: b.name });
+        event(s, day, `${b.name} raised a standing stone over the graves of their ancestors.`);
+        for (let i = 0; i < s.n; i++) if (member(s, i) && s.age[i] >= ADULT) { s.grief[i] = Math.max(0, s.grief[i] - 0.5); if (r() < 0.3) feel(s, i, EMOTE.Talk); }
+      }
+    }
+  }
+  // the palisade: learned in the years after a raid on the herd (or heavy losses to wolves)
+  const threatened = (b.raided ?? -999) > day - 2 * DAYS_PER_YEAR;
+  if (!(mask2 & K2.palisade) && threatened && r() < 1 / 40) {
+    learn2(s, who, K2.palisade, day, 'set a ring of sharpened stakes round the houses and the pen, with one way in');
+    mask2 |= K2.palisade;
+  }
+  if (mask2 & K2.palisade && threatened && c.base && !c.structures.some((t) => t.kind === 'palisade')) {
+    let rad = 4;
+    for (const t of c.structures) if (t.kind !== 'field') rad = Math.max(rad, Math.hypot(t.x - c.x, t.y - c.y) + 2.5);
+    c.structures.push({ kind: 'palisade', x: c.x, y: c.y, progress: 0, angle: w.windAngle, radius: Math.min(11, rad) });
+  }
+}
+
+/** Cattle raiding: a hostile band drives off beasts from a herd within reach, by night. */
+function stockRaid(s: Society, thief: Band, victim: Band, day: number) {
+  const vc = campOf(s, victim), tc = campOf(s, thief);
+  if (!vc || !tc || !vc.herd || vc.herd.n < 2) return;
+  const r = s.rng;
+  const walled = vc.structures.some((t) => t.kind === 'palisade' && t.progress >= 1);
+  let dogs = false;
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === victim.id && s.knows[i] & K.dogs) { dogs = true; break; }
+  if (r() > (walled ? 0.25 : 1) * (dogs ? 0.6 : 1)) {
+    // seen off at the fence: still an insult
+    shiftAffinity(s, thief.id, victim.id, -0.05);
+    event(s, day, `Men of ${thief.name} came for the ${HERD_NAMES[SPECIES[vc.herd.species].key] ?? 'herd'} of ${victim.name} in the night, and were driven off${walled ? ' at the palisade' : ''}.`);
+    victim.raided = day;
+    return;
+  }
+  const sp = SPECIES[vc.herd.species];
+  const k = Math.min(vc.herd.n - 1, 1 + Math.floor(r() * 3));
+  vc.herd.n -= k;
+  // they keep them if they know how (and have room for that kind), else they eat them
+  const knowsHerding = [...Array(s.n).keys()].some((i) => s.alive[i] && s.band[i] === thief.id && s.knows2[i] & K2.herding);
+  if (knowsHerding && tc.base && (!tc.herd || tc.herd.species === vc.herd.species)) { tc.herd = tc.herd ?? { species: vc.herd.species, n: 0 }; tc.herd.n += k; }
+  else tc.meat += k * Math.min(sp.mass * 0.4, 60) * MEAT;
+  victim.raided = day;
+  shiftAffinity(s, thief.id, victim.id, -0.12);
+  event(s, day, `Men of ${thief.name} drove off ${k} of the ${HERD_NAMES[sp.key] ?? sp.name.toLowerCase()} of ${victim.name} in the night.`);
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === victim.id && s.age[i] >= ADULT && r() < 0.5) feel(s, i, EMOTE.Anger);
+  // a chase that comes to blows now and then
+  if (r() < 0.3) clash(s, victim, thief, day);
 }
 
 /** True the first time a milestone happens (then never again). */
@@ -2493,9 +2594,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (!c) break;
       const st = c.structures[s.target[i]];
       if (!st || st.progress >= 1) { set(s, i, Task.Idle, ''); break; }
-      if (step(s, w, i, st.x + 0.5, st.y + 0.6, WALK) > 0.4) break;
-      if ((st.kind === 'windbreak' || st.kind === 'leanto' || st.kind === 'tent' || st.kind === 'rack' || st.kind === 'pithouse' || st.kind === 'house' || st.kind === 'granary' || st.kind === 'pen') && st.progress === 0) {
-        const need = st.kind === 'leanto' ? [2, 2, 0, 1][st.style ?? 0] : st.kind === 'pithouse' ? 3 : st.kind === 'house' ? 5 : st.kind === 'granary' ? 4 : st.kind === 'pen' ? 3 : 1;
+      const bx = st.kind === 'palisade' ? st.x + Math.cos(st.angle) * (st.radius ?? 6) : st.x + 0.5, by = st.kind === 'palisade' ? st.y + Math.sin(st.angle) * (st.radius ?? 6) : st.y + 0.6;
+      if (step(s, w, i, bx, by, WALK) > 0.4) break;
+      if ((st.kind === 'windbreak' || st.kind === 'leanto' || st.kind === 'tent' || st.kind === 'rack' || st.kind === 'pithouse' || st.kind === 'house' || st.kind === 'granary' || st.kind === 'pen' || st.kind === 'palisade') && st.progress === 0) {
+        const need = st.kind === 'leanto' ? [2, 2, 0, 1][st.style ?? 0] : st.kind === 'pithouse' ? 3 : st.kind === 'house' ? 5 : st.kind === 'granary' ? 4 : st.kind === 'pen' ? 3 : st.kind === 'palisade' ? 12 : 1;
         if (need > 0 && c.wood < need) { set(s, i, Task.Wood, st.kind === 'windbreak' ? 'Need branches for a windbreak' : 'Need poles for a shelter'); pickSpot(s, w, eco, i, Task.Wood); break; }
         c.wood -= need;
       }
@@ -2503,7 +2605,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DL / 25) {
         learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
       }
-      const secs = st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'rack' ? 12 : 6;
+      const secs = st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6;
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
         log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind === 'pen' ? 'pen for the herd' : st.kind}.`);
@@ -2512,6 +2614,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (st.kind === 'house' && first(s, 'house')) event(s, day, 'The first house stands: daubed walls under a thatched roof, built to last a lifetime.');
         if (st.kind === 'granary' && first(s, 'granary')) event(s, day, 'A granary on posts is raised beside the houses: the harvest will keep dry.');
         if (st.kind === 'pen' && first(s, 'pen')) event(s, day, 'A pen of woven fencing is put up for the herd.');
+        if (st.kind === 'palisade') event(s, day, 'The palisade is finished: a ring of stakes round the houses, with one gate.');
         if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
         set(s, i, Task.Idle, '');
       }
@@ -2842,3 +2945,6 @@ function arriveOnFoot(s: Society, w: WorldData) {
 }
 
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
+
+/** Internals exposed for tests only. */
+export const _test = { maybeSplit, stockRaid, campOf, useBand };
