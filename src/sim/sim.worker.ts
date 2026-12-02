@@ -6,6 +6,7 @@ import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
+import { KNOWLEDGE } from './knowledge';
 import { Task, createSociety, settleIn, stepSociety, type Society } from './people';
 import type { FaunaSnapshot, FromSim, NatureSnapshot, SocietySnapshot, ToSim, WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
@@ -123,6 +124,32 @@ function societySnapshot(): SocietySnapshot | undefined {
   return out;
 }
 
+let selected = 0;
+let lastPerson = 0;
+/** The selected person's card: who they are, what they're doing and why, needs, family, knowledge. */
+function sendPerson() {
+  const s = society;
+  if (!s || !selected) { send({ type: 'person', person: null }); return; }
+  let i = -1;
+  for (let k = 0; k < s.n; k++) if (s.uid[k] === selected) { i = k; break; }
+  if (i < 0) { send({ type: 'person', person: null }); return; }
+  const nameOf = (k: number) => (k >= 0 && s.uid[k] ? s.name[k] : null);
+  const children: string[] = [];
+  for (let k = 0; k < s.n; k++) if (s.alive[k] && s.mother[k] === i) children.push(s.name[k]);
+  const b = s.bands[s.band[i]];
+  const years = s.age[i] / YEAR_DAYS;
+  send({ type: 'person', person: {
+    uid: selected, name: s.name[i], age: Math.floor(years), male: s.sex[i] === 1, alive: s.alive[i] === 1,
+    band: b?.name ?? '', bandColor: b?.color ?? 0, look: s.look[i],
+    flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
+    task: s.task[i], why: s.why[i],
+    energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
+    partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
+    knows: KNOWLEDGE.filter((_, k) => s.knows[i] & (1 << k)).map((d) => d.key), standing: s.standing[i],
+    x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
+  } });
+}
+
 function sendDetail() {
   const s = society;
   if (!s) return;
@@ -165,6 +192,7 @@ setInterval(() => {
   // plants change slowly; at high speed the main thread repaints them at most every 1.5 s
   if (natureDue && now - lastNature > 1500) { sendNature(); natureDue = false; lastNature = now; }
   if (now - lastDetail > 1000) { sendDetail(); lastDetail = now; }
+  if (selected && now - lastPerson > 300) { sendPerson(); lastPerson = now; }
   sendTime();
 }, SLOT_MS);
 
@@ -189,6 +217,10 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
     case 'setSpeed':
       speed = msg.speed;
       sendTime();
+      break;
+    case 'select':
+      selected = msg.uid;
+      sendPerson();
       break;
   }
 };

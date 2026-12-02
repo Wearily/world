@@ -20,6 +20,7 @@ import { showSpriteSheet } from './render/spriteSheet';
 import { showUiKit } from './ui/kit';
 import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
+import { PersonCard } from './ui/personCard';
 import { showBuildingSheet } from './render/buildingSheet';
 import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
@@ -75,6 +76,28 @@ async function start() {
   let town: SettlementDemo | null = null;
   let people: PeopleLayer | null = null;
   const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
+  // click a person to open their card; the card can follow them
+  let selected = 0, following = false;
+  const select = (uid: number) => { selected = uid; following = false; if (people) people.selected = uid; send({ type: 'select', uid }); };
+  const card = new PersonCard({
+    close: () => select(0),
+    follow: (on) => { following = on; },
+    following: () => following,
+    tip: (a, l, f) => hud.showTip(a, l, f),
+    untip: () => hud.hideTip(),
+  });
+  let downAt: { x: number; y: number } | null = null;
+  app.canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+  app.canvas.addEventListener('pointerup', (e) => {
+    if (!downAt) return;
+    const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+    downAt = null;
+    if (moved > 5) { following = false; return; } // a drag pans (and stops following)
+    if (!people || camera.zoom < 0.5) return;
+    const r = app.canvas.getBoundingClientRect();
+    const w = camera.screenToWorld(e.clientX - r.left, e.clientY - r.top);
+    select(people.pick(w.x, w.y, 12 / Math.min(1, camera.zoom)));
+  });
   // the menu top-left and its modals (Knowledge, Chronicle, Bands, Settings)
   const hud = new Hud({
     viewTile: () => { const c = camera.center(); return { x: c.x / TILE, y: c.y / TILE }; },
@@ -93,6 +116,7 @@ async function start() {
   app.ticker.add((t) => {
     camera.update(t.deltaMS);
     tabIcon.tick(performance.now());
+    if (following && selected && people) { const p = people.where(selected); if (p) camera.panTo(p.x, p.y - 8, 1); }
     tribe?.update(t.deltaMS * speed); // demo walkers follow the sim speed / pause
     if (terrain) {
       const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
@@ -155,6 +179,8 @@ async function start() {
       }
       camera.setWorldSize(world.width * TILE, world.height * TILE);
       camera.fit();
+    } else if (msg.type === 'person') {
+      card.set(msg.person);
     } else if (msg.type === 'detail') {
       hud.setDetail(msg.detail);
       tabIcon.setCamps(msg.detail.bands);

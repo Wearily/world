@@ -226,7 +226,7 @@ export class Hud {
   }
 
   // ── tooltip ───────────────────────────────────────────────────────────────
-  private showTip(anchor: HTMLElement, lines: string[], foot?: string) {
+  showTip(anchor: HTMLElement, lines: string[], foot?: string) {
     this.tip.replaceChildren(el('div', { font: `600 ${T.body} ${font}` }, lines[0]), ...lines.slice(1).map((l) => el('div', {}, l)));
     if (foot) this.tip.appendChild(el('div', { display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', color: UI.textSoft }, undefined, img(icon('day'), 7), el('span', {}, foot)));
     this.tip.style.display = 'block';
@@ -235,7 +235,7 @@ export class Hud {
     this.tip.style.left = `${Math.min(window.innerWidth - tw - 8, Math.max(8, r.left))}px`;
     this.tip.style.top = `${r.bottom + 6 + th > window.innerHeight ? r.top - th - 6 : r.bottom + 6}px`;
   }
-  private hideTip() { this.tip.style.display = 'none'; }
+  hideTip() { this.tip.style.display = 'none'; }
 }
 
 export { dusk };

@@ -135,7 +135,7 @@ export function bar(label: string, value: number, color: string, ic: string): HT
 }
 export function card(...kids: HTMLElement[]): HTMLElement { const c = el('div', { color: UI.text, font: `${T.body} ${font}` }, undefined, ...kids); frame(c, paperCard(), 4); return c; }
 export function portrait(look: number, band: number, role: 'gatherer' | 'hunter' | 'elder' = 'gatherer'): HTMLElement {
-  const set = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 3, hairStyle: look & 32 ? 'long' : 'short', role, hide: look % 4, band });
+  const set = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: look & 32 ? 'long' : 'short', role, hide: look % 4, band });
   const src = (set.down[0].source.resource as HTMLCanvasElement).toDataURL();
   const slot = el('div', { width: `${16 * S}px`, height: `${18 * S}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' });
   frame(slot, inset());
