@@ -134,9 +134,17 @@ export function bar(label: string, value: number, color: string, ic: string): HT
   return el('div', { display: 'flex', alignItems: 'center', gap: '8px' }, undefined, img(icon(ic), 12), el('div', { width: '78px', font: `${T.small} ${font}`, color: UI.textSoft }, label), track);
 }
 export function card(...kids: HTMLElement[]): HTMLElement { const c = el('div', { color: UI.text, font: `${T.body} ${font}` }, undefined, ...kids); frame(c, paperCard(), 4); return c; }
+const portraits = new Map<string, string>();
 export function portrait(look: number, band: number, role: 'gatherer' | 'hunter' | 'elder' = 'gatherer'): HTMLElement {
-  const set = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: look & 32 ? 'long' : 'short', role, hide: look % 4, band });
-  const src = (set.down[0].source.resource as HTMLCanvasElement).toDataURL();
+  // baked once per look and cached as a data URL (the card redraws every second)
+  const key = `${look}:${band}:${role}`;
+  let src = portraits.get(key);
+  if (!src) {
+    const set = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: look & 32 ? 'long' : 'short', role, hide: look % 4, band });
+    src = (set.down[0].source.resource as HTMLCanvasElement).toDataURL();
+    for (const t of new Set(Object.values(set).flatMap((v) => (Array.isArray(v) ? v : Object.values(v).flat())))) (t as { destroy?: (b: boolean) => void }).destroy?.(true);
+    portraits.set(key, src);
+  }
   const slot = el('div', { width: `${16 * S}px`, height: `${18 * S}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' });
   frame(slot, inset());
   const i = el('img', { width: `${10 * S}px`, height: `${15 * S}px`, imageRendering: 'pixelated' }) as HTMLImageElement;

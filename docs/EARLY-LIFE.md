@@ -90,6 +90,13 @@ Every adult has an **opinion** of everyone they know (−1..1) and **memory** of
   - **competition:** two bands using the same land in a hard season lowers it
 - Affinity decides what happens when bands meet: intermarry and share, keep politely apart, or quarrel.
 - **Markers:** as traditions drift, bands look different (hide colours, ochre, ornaments, shelter style), so the player can *see* the groups diverge.
+- **What the sim does with it now** (`bandDynamics`, `defections` in people.ts):
+  - **Territory:** hostile bands (affinity < −0.15) camped within ~24 tiles don't share ground for long. The weaker one (able adults, more with bows and dogs, ×1.3 at a built home), or the later comer when evenly matched, gives way and moves off, away from the rival. A band at its pit houses stands its ground unless badly outmatched.
+  - **Clashes:** deeply hostile neighbours (< −0.35) sometimes fight over hunting ground. Someone is wounded, now and then killed ("wounds from a fight"). The wounded man's people remember who did it, and the grudge deepens.
+  - **Help:** a band with plenty carries food to a friendly band (> 0.2, within ~55 tiles) that is going hungry. This builds trust, more in winter.
+  - **Fusion:** two small bands on warm terms (> 0.45) camped close can become one band (the one with a home, or the bigger one, takes the other in).
+  - **Defection:** an outcast (most of the band thinks badly of them) leaves for a band where they have kin or friends. Young children go with their mother, and a partner who still cares goes too, else the couple parts. A family in a starving band goes to kin in a band that is eating well.
+  - Marriage across bands needs affinity ≥ 0.25 and binds the bands closer. Affinity fades by itself as shared kin die, so rivalries emerge between bands that split generations ago.
 - **Early eras:** rivalry mostly means avoidance and fewer marriages. **Later eras** (settled, with stores and territory): it can become feuds and raids (`SETTLEMENTS.md` §7, defences).
 
 ## 5. Daily and seasonal rhythm

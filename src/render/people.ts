@@ -3,7 +3,7 @@
 // do (spear for hunters, basket for gatherers, staff for elders). Children are smaller;
 // sleepers lie down. Shown at zoom ≥ 0.5, like the animals.
 
-import { Container, Sprite, type Texture } from 'pixi.js';
+import { Container, Sprite, Texture } from 'pixi.js';
 import { COL, Painter, hex } from './sprites/painter';
 import type { SocietySnapshot } from '../sim/protocol';
 import { Task } from '../sim/people';
@@ -24,6 +24,19 @@ function setFor(look: number, flags: number, uid: number, band: number): SpriteS
     sets.set(key, s);
   }
   return s;
+}
+/** Debug: how many person sprite sets are baked. */
+export const spriteSetCount = () => sets.size;
+/** Every texture in a sprite set (frames, sitting and working poses). */
+function setTextures(o: unknown, out: Texture[] = []): Texture[] {
+  if (o instanceof Texture) out.push(o);
+  else if (o && typeof o === 'object') for (const v of Object.values(o)) setTextures(v, out);
+  return out;
+}
+/** Free the sprite sets no one on the map wears any more (births, deaths, growing up and new bands
+ * keep adding looks; kept forever they fill GPU memory until the WebGL context is lost). */
+function sweepSets(inUse: Set<SpriteSet>) {
+  for (const [k, set] of sets) if (!inUse.has(set)) { for (const t of setTextures(set)) t.destroy(true); sets.delete(k); }
 }
 
 // ── carried loads (drawn over the person) ───────────────────────────────────
@@ -174,6 +187,10 @@ export class PeopleLayer {
       p.seen = this.gen;
     }
     for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); p.dog?.destroy(); this.live.delete(uid); }
+    if (this.gen % 300 === 0 && sets.size > this.live.size + 16) {
+      for (const p of this.live.values()) if (!p.s.destroyed) p.s.texture = p.set.down[0]; // nothing points at a freed frame
+      sweepSets(new Set([...this.live.values()].map((p) => p.set)));
+    }
   }
 
   frame(now: number, x0: number, y0: number, x1: number, y1: number, zoom: number) {
