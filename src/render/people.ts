@@ -4,6 +4,7 @@
 // sleepers lie down. Shown at zoom ≥ 0.5, like the animals.
 
 import { Container, Sprite, type Texture } from 'pixi.js';
+import { COL, Painter, hex } from './sprites/painter';
 import type { SocietySnapshot } from '../sim/protocol';
 import { Task } from '../sim/people';
 import { TILE } from './constants';
@@ -25,8 +26,39 @@ function setFor(look: number, flags: number, uid: number): SpriteSet {
   return s;
 }
 
+// ── carried loads (drawn over the person) ───────────────────────────────────
+const loads = new Map<string, Texture>();
+function load(kind: 'wood' | 'basket' | 'meat'): Texture {
+  let t = loads.get(kind);
+  if (t) return t;
+  const p = new Painter(10, 7);
+  if (kind === 'wood') {
+    // a bundle of branches across the shoulders
+    const w = [hex('#8a6a48'), hex('#6a4a2e'), hex('#a08058')];
+    for (let k = 0; k < 4; k++) p.line(0, 2 + (k & 1), 9, 1 + k, w[k % 3]);
+    p.set(4, 0, hex('#5e4228')); p.set(5, 5, hex('#5e4228'));
+  } else if (kind === 'basket') {
+    // a full basket on the back: roots and berries showing over the rim
+    p.rect(2, 2, 6, 5, (x, y) => ((x + y) & 1 ? hex('#c49a55') : hex('#8e6a34')));
+    for (const [x, c] of [[3, '#a0343c'], [4, '#6f8a44'], [5, '#a0343c'], [6, '#c8a060']] as const) p.set(x, 1, hex(c));
+  } else {
+    // a haunch of meat over the shoulder
+    p.ellipse(5, 3, 4, 2.2, hex('#9c3c30'));
+    p.hline(2, 7, 2, hex('#c05a48'));
+    p.set(1, 3, hex('#ece4d2')); p.set(0, 3, hex('#ece4d2'));
+  }
+  p.outline(COL.outline);
+  t = p.toTexture();
+  loads.set(kind, t);
+  return t;
+}
+
+// tasks shown sitting, or crouched at work (when not walking)
+const SIT = new Set<number>([Task.Socialize, Task.Eat, Task.Knap, Task.Idle]);
+const WORK = new Set<number>([Task.Gather, Task.Build, Task.Tend, Task.Scavenge, Task.Fish, Task.MakeFire, Task.Wood]);
+
 interface Person {
-  s: Sprite; set: SpriteSet; key: string;
+  s: Sprite; set: SpriteSet; key: string; carry: Sprite;
   px: number; py: number; tx: number; ty: number;
   dir: number; moving: number; task: number; flags: number; seen: number;
 }
@@ -49,8 +81,11 @@ export class PeopleLayer {
         const set = setFor(f.look[k], f.flags[k], uid);
         const s = new Sprite(set.down[0]);
         s.anchor.set(0.5, 14 / 15);
-        this.view.addChild(s);
-        p = { s, set, key, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
+        const carry = new Sprite();
+        carry.anchor.set(0.5, 1);
+        carry.visible = false;
+        this.view.addChild(s, carry);
+        p = { s, set, key, carry, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
         this.live.set(uid, p);
       } else {
         p.px = p.px + (p.tx - p.px) * t;
@@ -62,7 +97,7 @@ export class PeopleLayer {
       p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k];
       p.seen = this.gen;
     }
-    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); this.live.delete(uid); }
+    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); this.live.delete(uid); }
   }
 
   frame(now: number, x0: number, y0: number, x1: number, y1: number, zoom: number) {
@@ -75,6 +110,7 @@ export class PeopleLayer {
       const x = (p.px + (p.tx - p.px) * t) * TILE, y = (p.py + (p.ty - p.py) * t) * TILE;
       const vis = x > x0 - m && x < x1 + m && y > y0 - m && y < y1 + m;
       p.s.visible = vis;
+      p.carry.visible = false;
       if (!vis) continue;
       const sleeping = p.task === Task.Sleep;
       const child = (p.flags & 2) !== 0;
@@ -83,10 +119,25 @@ export class PeopleLayer {
       p.s.scale.set(child ? 0.75 : 1);
       p.s.rotation = sleeping ? -Math.PI / 2 : 0; // lying down
       const dir = DIRS[p.dir] ?? 'down';
-      let frame = 0;
-      if (p.moving && !sleeping) frame = Math.floor((now + uid * 53) / (p.moving === 2 ? 80 : 160)) % 4;
-      const tex: Texture = sleeping ? p.set.right[0] : p.set[dir][frame];
+      let tex: Texture;
+      if (sleeping) tex = p.set.right[0];
+      else if (p.moving) tex = p.set[dir][Math.floor((now + uid * 53) / (p.moving === 2 ? 80 : 160)) % 4];
+      else if (p.task === Task.Knap) tex = p.set.work[dir][Math.floor((now + uid * 37) / 260) % 2]; // striking stone, sitting
+      else if (WORK.has(p.task)) tex = p.set.work[dir][Math.floor((now + uid * 37) / 420) % 2];
+      else if (SIT.has(p.task)) tex = p.set.sit[dir];
+      else tex = p.set[dir][0];
       if (p.s.texture !== tex) p.s.texture = tex;
+      // what they carry: firewood, a full basket, or meat home from a kill
+      const kind = p.flags & 32 ? 'wood' : p.flags & 16 ? (p.flags & 8 ? 'meat' : 'basket') : null;
+      if (kind && !sleeping) {
+        p.carry.texture = load(kind);
+        p.carry.visible = true;
+        // a basket rides at the hip, wood and meat across the shoulders
+        const side = kind === 'wood' ? 0 : (p.dir === 3 ? -4 : 4) * (kind === 'meat' ? 0.75 : 1);
+        p.carry.position.set(Math.round(x + side), Math.round(y) - (kind === 'basket' ? 2 : kind === 'meat' ? 7 : child ? 7 : 9));
+        p.carry.zIndex = y + 0.1;
+        p.carry.scale.set((child ? 0.75 : 1) * (kind === 'wood' ? 1 : 0.75));
+      }
     }
   }
 

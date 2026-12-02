@@ -106,7 +106,7 @@ export class TribeDemo {
   destroy() {
     for (const w of this.walkers) {
       w.sprite.destroy();
-      Object.values(w.set).flat().forEach((t) => t.destroy(true));
+      (['down', 'up', 'right', 'left'] as const).flatMap((d) => w.set[d]).forEach((t) => t.destroy(true));
     }
   }
 
