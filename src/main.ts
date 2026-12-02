@@ -12,7 +12,7 @@ import { TerrainRenderer } from './render/terrain';
 import { Atmosphere } from './render/atmosphere';
 import { Heatmap } from './render/heatmap';
 import { AnimalLayer } from './render/animals';
-import { PeopleLayer } from './render/people';
+import { PeopleLayer, spriteSetCount } from './render/people';
 import { CampLayer } from './render/camp';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
@@ -214,7 +214,7 @@ async function start() {
   };
 
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
-  (window as unknown as { __game: unknown }).__game = { camera, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
+  (window as unknown as { __game: unknown }).__game = { app, camera, spriteSetCount, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
 
   // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
   // Space = pause (the label turns red while paused).
