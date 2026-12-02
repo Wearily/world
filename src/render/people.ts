@@ -55,7 +55,7 @@ function load(kind: 'wood' | 'basket' | 'meat'): Texture {
 
 // tasks shown sitting, or crouched at work (when not walking)
 const SIT = new Set<number>([Task.Socialize, Task.Eat, Task.Knap, Task.Idle]);
-const WORK = new Set<number>([Task.Gather, Task.Build, Task.Tend, Task.Scavenge, Task.Fish, Task.MakeFire, Task.Wood]);
+const WORK = new Set<number>([Task.Gather, Task.Build, Task.Tend, Task.Scavenge, Task.Fish, Task.MakeFire, Task.Wood, Task.Cook, Task.Dry]);
 
 interface Person {
   s: Sprite; set: SpriteSet; key: string; carry: Sprite;
@@ -128,7 +128,7 @@ export class PeopleLayer {
       else tex = p.set[dir][0];
       if (p.s.texture !== tex) p.s.texture = tex;
       // what they carry: firewood, a full basket, or meat home from a kill
-      const kind = p.flags & 32 ? 'wood' : p.flags & 16 ? (p.flags & 8 ? 'meat' : 'basket') : null;
+      const kind = p.flags & 64 ? 'meat' : p.flags & 32 ? 'wood' : p.flags & 16 ? 'basket' : null;
       if (kind && !sleeping) {
         p.carry.texture = load(kind);
         p.carry.visible = true;
@@ -141,5 +141,15 @@ export class PeopleLayer {
     }
   }
 
-  destroy() { this.view.destroy({ children: true }); }
+  /** The person nearest a world point (px), skipping anyone already within `skip` px of it. */
+  nearest(wx: number, wy: number, skip = 0): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null, bd = Infinity;
+    for (const p of this.live.values()) {
+      const x = p.tx * TILE, y = p.ty * TILE, d = Math.hypot(x - wx, y - wy);
+      if (d > skip && d < bd) { bd = d; best = { x, y }; }
+    }
+    return best;
+  }
+
+    destroy() { this.view.destroy({ children: true }); }
 }
