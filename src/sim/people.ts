@@ -714,7 +714,7 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   const mine = s.band[i];
   const aff = s.bands[host].affinity[mine] ?? 0;
   if (aff > -0.1) {
-    shiftAffinity(s, mine, host, 0.05);
+    shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
     event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
   } else {
@@ -880,6 +880,22 @@ function planRack(s: Society, w: WorldData, c: Camp) {
   }
 }
 
+/** Snares set round camp catch small game now and then (if there is any about). */
+function snareRound(s: Society, fauna: Fauna, day: number) {
+  const c = s.camps[s.camp];
+  if (!c || s.move) return;
+  let setters = 0;
+  for (let j = 0; j < s.n; j++) if (member(s, j) && s.age[j] >= ADULT && s.knows[j] & K.snares) setters++;
+  if (!setters) return;
+  let small = 0;
+  near(fauna, c.x, c.y, 20, (k) => { if (SPECIES[fauna.species[k]].mass < 10 && SPECIES[fauna.species[k]].prey.length === 0) small++; });
+  const catches = Math.min(setters, small) * 0.3;
+  if (catches > 0 && s.rng() < Math.min(0.9, catches)) { c.meat += 0.2; if (s.rng() < 0.1) event(s, day, 'There were hares in the snares this morning.'); }
+}
+
+/** Does anyone in the current band know this? */
+const bandKnows = (s: Society, bit: number) => { for (let j = 0; j < s.n; j++) if (member(s, j) && s.knows[j] & bit) return true; return false; };
+
 /** Everything in the camp's stores that can be eaten. */
 const edible = (c: Camp) => c.food + c.dried + c.meat * 0.8;
 
@@ -1043,11 +1059,13 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
-    c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * DAY);
+    const cache = bandKnows(s, K.caching) ? 0.6 : 1; // pits keep food longer
+    c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * cache * DAY);
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
     c.dried = Math.max(0, c.dried - c.dried * 0.005 * DAY);
   }
+  if (daily) snareRound(s, fauna, day);
   if (daily) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
@@ -1084,7 +1102,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   // cold: how cold it is here vs. what protects you
   const t = (ti >= 0 ? w.temperature[ti] : 0.5) + season - (night ? 0.06 : 0);
   const need = clamp01((0.42 - t) * 2.5);
-  let protect = 0.25; // hides worn
+  let protect = knows(s.knows[i], K.sewnClothing) ? 0.55 : 0.25; // hides worn (sewn to fit: far warmer)
+  if (c && c.hides >= 1 && !knows(s.knows[i], K.sewnClothing) && s.rng() < DT / 400 * (s.cold[i] > 0.1 ? 1 : 0)) learn(s, i, K.sewnClothing, day, 'cut a hide to fit and sewed it with sinew');
   if (c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 4) {
     if (c.fire > 0) protect += 0.7;
     if (c.shelter === 2) protect += 0.5; else if (c.shelter === 1) protect += 0.35;
@@ -1477,7 +1496,10 @@ function campSpot(s: Society, i: number): [number, number] {
 
 function deposit(s: Society, i: number, day: number) {
   const c = s.camps[s.camp];
-  if (s.carryFood[i] > 0) { s.foodIn += s.carryFood[i]; c.food += s.carryFood[i]; log(s, i, day, `Brought food back to camp.`); s.carryFood[i] = 0; }
+  if (s.carryFood[i] > 0) {
+    s.foodIn += s.carryFood[i]; c.food += s.carryFood[i]; log(s, i, day, `Brought food back to camp.`); s.carryFood[i] = 0;
+    if (c.food > 18 && s.rng() < 0.02) learn(s, i, K.caching, day, 'dug a pit lined with bark to keep the surplus');
+  }
   if (s.carryMeat[i] > 0) { shareMeat(s, i, day); }
   if (s.carryWood[i] > 0) { c.wood += s.carryWood[i]; s.carryWood[i] = 0; }
 }
@@ -1548,7 +1570,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (!c || edible(c) <= 0) { set(s, i, Task.Idle, ''); break; }
       // fresh food first, then the dried stores, raw meat last (it gives less than roasted)
       let take = Math.min(0.02, 1 - s.energy[i]);
-      if (c.food > 0) { take = Math.min(take, c.food); c.food -= take; }
+      if (c.food > 0) { take = Math.min(take, c.food); c.food -= take; if (c.fire > 0 && knows(s.knows[i], K.cookingRoots)) take *= 1.15; }
       else if (c.dried > 0) { take = Math.min(take, c.dried); c.dried -= take; }
       else { take = Math.min(take, c.meat); c.meat -= take; take *= 0.8; }
       s.energy[i] += take; s.foodEaten += take;
@@ -1596,6 +1618,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const a = (i * 1.7) % (Math.PI * 2);
       if (step(s, w, i, c.x + Math.cos(a) * 0.9, c.y + 0.3 + Math.sin(a) * 0.7, WALK) > 0.3) break;
       const m = Math.min(c.meat, 0.012);
+      if (s.rng() < DT / 500) learn(s, i, K.cookingRoots, day, 'roasted roots in the embers beside the meat');
       c.meat -= m; c.food += m * 1.3;
       // with more meat than can be eaten before it spoils, someone thinks of drying it
       if (c.meat > 1.2 && !knows(s.knows[i], K.drying) && s.rng() < DT / 40) learn(s, i, K.drying, day, 'hung strips of meat over the smoke to keep them');
@@ -1621,13 +1644,19 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       break;
     }
     case Task.Gather: {
-      if (s.carryFood[i] >= 1.6 || s.taskT[i] > 60) { s.task[i] = Task.Return; break; }
+      if (s.carryFood[i] >= (knows(s.knows[i], K.baskets) ? 2.6 : 1.6) || s.taskT[i] > 60) { s.task[i] = Task.Return; break; }
       if (step(s, w, i, s.tx[i], s.ty[i], walk) > 0.3 || ti < 0) break;
       // berries if there are any, otherwise dig roots and tubers (from the shrub layer)
       let got = 0;
       // a forager's working day should feed more than themselves (children, elders, lean days)
-      if (eco.berries[ti] > 0.03) got = graze(eco, ti, 'berries', 0.015) * 3;
-      else got = graze(eco, ti, 'shrub', 0.005) * 2.8 + graze(eco, ti, 'grass', 0.009) * 1.8; // roots, tubers, seeds
+      if (eco.berries[ti] > 0.03) {
+        got = graze(eco, ti, 'berries', 0.015) * 3;
+        if (s.rng() < DT / 700) learn(s, i, K.baskets, day, 'wove grass into a basket to carry more berries');
+      } else {
+        got = graze(eco, ti, 'shrub', 0.005) * 2.8 + graze(eco, ti, 'grass', 0.009) * 1.8; // roots, tubers, seeds
+        if (knows(s.knows[i], K.diggingStick)) got *= 1.35;
+        else if (s.rng() < DT / 700) learn(s, i, K.diggingStick, day, 'hardened a stick in the fire to dig out roots');
+      }
       if (s.energy[i] < 0.5) { s.energy[i] += got; s.foodField += got; } else s.carryFood[i] += got;
       if (got < 0.0005) pickSpot(s, w, eco, i, Task.Gather, true);
       break;
@@ -1644,7 +1673,11 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       }
       const hook = knows(s.knows[i], K.fishHook);
       if (!hook && s.rng() < DT / (20 * 60)) learn(s, i, K.fishHook, day, 'made a hook from a sliver of bone');
-      if (s.rng() < eco.fish[ft] * 0.05 * (hook ? 1.7 : 1) * (frozen ? 0.7 : 1)) {
+      const river = w.river[ft] > 0;
+      if (river && !knows(s.knows[i], K.fishWeir) && s.rng() < DT / 800) learn(s, i, K.fishWeir, day, 'drove stakes across the stream to trap fish');
+      if (knows(s.knows[i], K.cordage) && !knows(s.knows[i], K.nets) && s.rng() < DT / 800) learn(s, i, K.nets, day, 'knotted cord into a net for fish');
+      const gear = (hook ? 1.7 : 1) * (river && knows(s.knows[i], K.fishWeir) ? 1.5 : 1) * (knows(s.knows[i], K.nets) ? 1.4 : 1);
+      if (s.rng() < eco.fish[ft] * 0.05 * gear * (frozen ? 0.7 : 1)) {
         const got = graze(eco, ft, 'fish', 0.04);
         if (got > 0) {
           const food = got * 3.5;
@@ -1662,6 +1695,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const there = eco.trees[ti] + eco.shrub[ti] * 0.5;
       if (there < 0.1) { pickSpot(s, w, eco, i, Task.Wood); break; }
       s.carryWood[i] += 0.05 * there;
+      if (s.rng() < DT / 900) learn(s, i, K.cordage, day, 'twisted bark fibre into a cord to bind a bundle');
       eco.trees[ti] = Math.max(0, eco.trees[ti] - 0.0002);
       break;
     }
@@ -1721,6 +1755,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const fleeing = fauna.state[j] === AnimalState.Flee;
       // stalk in close, then throw: a hafted spear carries further than a thrust
       const reach = knows(s.knows[i], K.spear) ? 4.2 : 3.2;
+      if (knows(s.knows[i], K.cordage) && !knows(s.knows[i], K.snares) && SPECIES[fauna.species[j]].mass < 10 && s.rng() < DT / 300) learn(s, i, K.snares, day, 'set a loop of cord on a hare run');
       s.stalking[i] = d > reach && !fleeing ? 1 : 0;
       if (d < reach) { // throw
         const sp = SPECIES[fauna.species[j]];
@@ -1834,6 +1869,7 @@ function socialize(s: Society, i: number, day: number) {
   for (let j = 0; j < s.n; j++) {
     if (j === i || !s.alive[j] || s.task[j] !== Task.Socialize) continue;
     if (Math.hypot(s.x[j] - c.x, s.y[j] - c.y) > 3) continue;
+    if (r() < DT / 3000) learn(s, i, K.ochre, day, 'ground red earth into paint for the skin');
     // evenings at the fire: people warm to each other (and grief eases in company)
     if (r() < 0.02) { s.opinion[i * MAX_PEOPLE + j] = Math.min(1, s.opinion[i * MAX_PEOPLE + j] + 0.01); s.grief[i] = Math.max(0, s.grief[i] - 0.02); }
     // teaching: j learns something i knows
