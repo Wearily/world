@@ -170,7 +170,9 @@ async function start() {
 
   // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
   // Space = pause (the label turns red while paused).
-  const SPEEDS = [1, 2, 4, 8, 16, 32, 64, 128];
+  // MAX: the worker runs as many ticks as fit (it reports how fast that is)
+  const MAX = 100000;
+  const SPEEDS = [1, 2, 4, 8, 16, 32, 64, 128, MAX];
   let actual = 0;
   let dayNum = 1;
   let chosen = 1; // the speed to run at when not paused
@@ -182,7 +184,8 @@ async function start() {
     userSelect: 'none', letterSpacing: '1px',
   });
   document.body.appendChild(speedEl);
-  const showSpeed = () => { speedEl.textContent = `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
+  const showSpeed = () => { speedEl.textContent = chosen === MAX ? `Day ${dayNum} • MAX (${paused || actual <= 0 ? '…' : `${Math.round(actual)}x`})`
+      : `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
   speedEl.onclick = () => { chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };
