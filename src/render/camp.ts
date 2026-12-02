@@ -280,6 +280,32 @@ function grave(style: number): Painter {
   return p;
 }
 
+/** A pit house: a low turf-covered mound over a dug floor, poles at the smoke hole, a ramp door. */
+export function pithouse(lived: boolean): Painter {
+  const p = new Painter(26, 16);
+  const turf = hex('#6f7a3a'), turfL = hex('#8a9450'), turfD = hex('#55602c'), earth = hex('#7a5c3e'), earthD = hex('#5a4430');
+  // the earth rim thrown up round the pit
+  p.ellipse(13, 12, 12.5, 3.6, (x, y) => (hash2(x, y, 81) < 0.3 ? earthD : earth));
+  // the turf roof: a low dome
+  for (let y = 3; y <= 12; y++) {
+    const half = Math.sqrt(Math.max(0, 1 - ((12 - y) / 9.5) ** 2)) * 11;
+    for (let x = Math.round(13 - half); x <= Math.round(13 + half); x++) {
+      const t = (x - (13 - half)) / Math.max(1, half * 2);
+      let c = t < 0.3 ? turfL : t < 0.75 ? turf : turfD;
+      if (hash2(x, y, 82) < 0.12) c = (y & 1) ? turfD : turfL;
+      p.set(x, y, c);
+    }
+  }
+  // poles at the smoke hole, and the doorway ramp on the near side
+  const pole = hex('#5a3e26');
+  p.line(12, 3, 10, 0, pole); p.line(14, 3, 16, 0, pole); p.set(13, 3, hex('#2c2018'));
+  p.rect(10, 9, 5, 4, hex('#2c2018'));
+  p.hline(10, 14, 13, earthD);
+  if (lived) p.set(12, 10, hex('#c8702a'));
+  p.outline(COL.outline);
+  return p;
+}
+
 /** A midden: the heap an old camp leaves — dark earth and ash, with bones and shells showing. */
 function midden(): Painter {
   const p = new Painter(22, 11);
@@ -378,6 +404,8 @@ export class CampLayer {
             if (st.progress < 1) f.scale.set(0.6);
             this.flames.push({ s: f, seed: c.id });
           }
+        } else if (st.kind === 'pithouse') {
+          add(art(`pit:${c.active}`, () => pithouse(c.active)), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
         } else if (!c.active) {
           continue; // beds and windbreaks rot away once the camp is left
         } else if (st.kind === 'windbreak') {
