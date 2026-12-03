@@ -95,6 +95,7 @@ export class PersonCard {
     };
     if (p.partner) fam.appendChild(kin('love', 'Partner', p.partner));
     if (p.mother) fam.appendChild(kin('people', p.mother.endsWith('†') ? 'Mother (dead)' : 'Mother', p.mother, 'mother'));
+    if (p.father) fam.appendChild(kin('people', p.father.endsWith('†') ? 'Father (dead)' : 'Father', p.father, 'father'));
     if (p.grandmother) fam.appendChild(kin('people', p.grandmother.endsWith('†') ? "Mother's mother (dead)" : "Mother's mother", p.grandmother, 'grandmother'));
     for (const c of p.siblings) { const [rel, ...nm] = c.split(' '); fam.appendChild(kin('people', rel === 'brother' ? 'Brother' : 'Sister', nm.join(' '), rel)); }
     for (const c of p.children) fam.appendChild(kin('birth', 'Child', c));
