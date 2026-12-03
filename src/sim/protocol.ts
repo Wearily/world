@@ -69,7 +69,7 @@ export interface SocietySnapshot {
   flags: Uint8Array;
   /** a feeling shown over the head (people.EMOTE), 0 = none */
   emote: Uint8Array;
-  /** the band's marker colour (0..7), so the player can tell bands apart */
+  /** the band's marker colour (bits 0–2, 0..7), so the player can tell bands apart; bit 4 shell necklace, bit 5 ochre paint */
   band: Uint8Array;
   camps: CampSnapshot[];
 }

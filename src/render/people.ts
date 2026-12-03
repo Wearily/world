@@ -20,7 +20,7 @@ function setFor(look: number, flags: number, uid: number, band: number): SpriteS
   const key = `${look}:${role}:${uid % 4}:${band}`;
   let s = sets.get(key);
   if (!s) {
-    s = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: (look >> 5) & 1 ? 'long' : 'short', role, hide: uid % 4, band });
+    s = bakeTribesman({ skin: look & 3, hair: (look >> 2) & 7, hairStyle: (look >> 5) & 1 ? 'long' : 'short', role, hide: uid % 4, band: band & 7, shells: !!(band & 16), ochre: !!(band & 32) });
     sets.set(key, s);
   }
   return s;

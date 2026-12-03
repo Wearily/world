@@ -166,7 +166,7 @@ How far people really moved: foragers shift camp often but short (a day's walk, 
 - Adults gather what the land offers each day; flint is used up by work (≈0.01/adult/day), shells and ochre slowly lost. Caps: 30/30/15.
 - Without flint, hunts succeed less often (×0.85). Lowland bands far from stone feel this.
 - Friendly bands (affinity > 0.1, within 60 tiles) exchange: the one with a surplus gives to the one without. Gatherings run several rounds of exchange. Goods travel with moves, splits (35%) and merges.
-- Shown in the Bands modal and `bandsim` status (`f/s/o`).
+- Shown in the Bands modal and `bandsim` status (`f/s/o`). Worn on the body: adults of a band with shells to spare (≥3) wear shell necklaces (about two in three), with ochre (≥2) red paint under the eyes.
 
 ## Sources this leans on (for whoever extends it)
 

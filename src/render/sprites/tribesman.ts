@@ -22,6 +22,9 @@ export interface Look {
   hide?: number;
   /** band marker: an ochre headband in this colour (index into BAND_COLORS) */
   band?: number;
+  /** goods worn: a shell necklace, ochre paint under the eyes */
+  shells?: boolean;
+  ochre?: boolean;
 }
 
 // ── Colours ─────────────────────────────────────────────────────────────
@@ -58,7 +61,7 @@ function palette(look: Look): Palette {
     T: rgb('#a29c94'), t: rgb('#6f6a64'), // stone
     W: rgb('#8a5c34'), w: rgb('#5c3a1e'), // wood
     G: rgb('#c49a55'), g: rgb('#8e6a34'), // basket weave
-    R: rgb('#d2452f'), Y: rgb('#e8b840'), K: rgb('#ece4d2'), // feathers, bone
+    R: rgb('#d2452f'), Y: rgb('#e8b840'), K: rgb('#ece4d2'), k: rgb('#c8b89a'), // feathers, bone, shell
     Z: rgb('#f0dc98'), z: rgb('#a07c30'), // straw hat
     A: rgb('#6e4a2e'), // leather apron
     M: look.band !== undefined ? BAND_COLORS[look.band % BAND_COLORS.length] : rgb('#6e4a2e'), // band marker
@@ -207,7 +210,17 @@ function headband(g: Grid, look: Look): Grid {
   if (look.band === undefined) return g;
   const top = g.findIndex((r) => r.includes('OOOO'));
   if (top < 0) return g;
-  return g.map((r, y) => (y === top + 2 ? r.replace(/[Hh]/g, 'M') : r));
+  const eyes = g.findIndex((r, y) => y > top && r.includes('E'));
+  return g.map((r, y) => {
+    if (y === top + 2) r = r.replace(/[Hh]/g, 'M');
+    if (look.ochre && eyes > 0 && y === eyes + 1) r = [...r].map((ch, x) => (g[eyes][x] === 'E' && (ch === 'S' || ch === 's') ? 'R' : ch)).join('');
+    if (look.shells && (y === top + 6 || y === top + 7)) { // a string of shells hanging in a U on the chest
+      const a = [...r];
+      for (const x of y === top + 6 ? [3, 6] : [4, 5]) if (a[x] === 'C' || a[x] === 'c') a[x] = x === 4 ? 'k' : 'K';
+      r = a.join('');
+    }
+    return r;
+  });
 }
 
 export type SpriteSet = Record<Dir, Texture[]> & { sit: Record<Dir, Texture>; work: Record<Dir, Texture[]> };
