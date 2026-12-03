@@ -171,3 +171,42 @@ describe('feuds and raids', () => {
     for (let i = 0; i < s.n; i++) if (s.alive[i]) { expect(Number.isFinite(s.health[i])).toBe(true); if (s.captive[i] >= 0) expect(s.band[i]).not.toBe(s.captive[i]); }
   });
 });
+
+describe('the village era', () => {
+  it('a big settled home learns village crafts over the years, builds them, and can become a chiefdom', async () => {
+    const { K, K2 } = await import('../src/sim/knowledge');
+    const { bandEra } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < 36; k++) addPerson(s, c.x + (k % 6) * 0.3, c.y + 0.5, k % 2, (16 + (k % 25)) * 40);
+    computeFamilies(s);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) { s.knows[i] |= K.pottery; s.knows2[i] |= K2.houses | K2.herding; s.band[i] = b.id; }
+    c.base = true; c.founded = 0;
+    for (let k = 0; k < 5; k++) c.structures.push({ kind: 'house', x: c.x + (k - 2) * 2.5, y: c.y - 3, progress: 1, angle: 0 });
+    for (let k = 0; k < 4; k++) c.structures.push({ kind: 'field', x: c.x + (k - 2) * 3.5, y: c.y + 6, progress: 1, angle: 0, grow: 0 });
+    const bison = SPECIES.findIndex((x) => x.key === 'bison');
+    if (bison >= 0) c.herd = { species: bison, n: 8 };
+    s.marks.push({ kind: 'stone', x: c.x + 3, y: c.y + 3, day: 0, style: 0, name: b.name });
+    b.leader = [...Array(s.n).keys()].find((i) => s.alive[i] && s.age[i] > 25 * 40)!;
+    s.standing[b.leader] = 1;
+    _test.useBand(s, b);
+    let mask = 0, mask2 = 0;
+    const who = b.leader;
+    for (let d = 0; d < 40 * 30; d++) {
+      mask = 0; mask2 = 0;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { mask |= s.knows[i]; mask2 |= s.knows2[i]; }
+      _test.villageEra(s, world, fauna, c, b, mask, mask2, 30, who, 100 + d, 0.4, 100 + d);
+      for (const t of c.structures) if (t.progress < 1) t.progress = 1; // builders are not simulated here
+    }
+    for (const k of ['kiln', 'longhouse', 'weaving']) expect(mask2 & K2[k], k).toBeTruthy();
+    expect(c.structures.some((t) => t.kind === 'kiln')).toBe(true);
+    if (bison >= 0) expect(mask2 & K2.ard).toBeTruthy();
+    expect(bandEra(s, b)).toBeGreaterThanOrEqual(3);
+    expect(b.chief).toBe(true);
+    expect(bandEra(s, b)).toBe(4);
+  });
+});

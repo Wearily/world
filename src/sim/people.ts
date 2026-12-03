@@ -55,11 +55,11 @@ export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, 
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness', 'wounds from a fight'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
-export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse' || k === 'house';
+export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse' || k === 'house' || k === 'longhouse';
 /** what stays standing at a home when the band is away (and is taken up again when it returns) */
-const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade';
+const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade' || k === 'longhouse' || k === 'kiln' || k === 'well' || k === 'shrine' || k === 'smithy';
 export interface Structure {
   kind: StructureKind; x: number; y: number; progress: number; angle: number;
   /** the family a shelter belongs to (its root person), -1 = shared */
@@ -221,6 +221,8 @@ export interface Band {
   war?: War | null;
   /** the day of its last raid (war parties are not sent every season) */
   lastRaid?: number;
+  /** a chiefdom: the leader's line holds the leadership, neighbours bring tribute, captives stay thralls */
+  chief?: boolean;
 }
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
@@ -832,7 +834,7 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
 }
 
 /** A real home: a base with a finished house or pit house standing. */
-const isHome = (c: Camp | undefined) => !!c && !!c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress >= 1);
+const isHome = (c: Camp | undefined) => !!c && !!c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse' || t.kind === 'longhouse') && t.progress >= 1);
 
 /** When everyone has arrived: a feast if there is food for one, and the bands warm to each other. */
 function feast(s: Society, day: number) {
@@ -1153,12 +1155,13 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
  * bows and dogs, and more at a home it has built (people hold their own ground hardest).
  */
 function strength(s: Society, b: Band): number {
-  let n = 0, mask = 0;
+  let n = 0, mask = 0, mask2 = 0;
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i] || s.band[i] !== b.id || s.age[i] < ADULT || s.age[i] > ELDER + 10 * YEAR || s.health[i] < 0.4) continue;
     n += s.sex[i] === 1 ? 1 : 0.5;
-    mask |= s.knows[i];
+    mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
+  n *= (mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1); // copper blades; a chief's men answer one call
   const c = campOf(s, b);
   return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
@@ -1402,15 +1405,16 @@ function snareRound(s: Society, fauna: Fauna, day: number) {
 
 /** Does anyone in the current band know this? */
 const bandKnows = (s: Society, bit: number) => { for (let j = 0; j < s.n; j++) if (member(s, j) && s.knows[j] & bit) return true; return false; };
+const bandKnows2 = (s: Society, bit: number) => { for (let j = 0; j < s.n; j++) if (member(s, j) && s.knows2[j] & bit) return true; return false; };
 
 /** Everything in the camp's stores that can be eaten. */
 const edible = (c: Camp) => c.food + c.dried + c.meat * 0.8;
 
-/** A mother still nursing a child under three rarely conceives: births come 3–4 years apart. */
+/** A mother still nursing a young child (under 2½ among foragers) does not conceive: births come about 4 years apart. */
 function nursing(s: Society, m: number): boolean {
   // farming homes wean earlier (porridge and milk in pots), so births come closer together
   const c = s.camps[s.bands[s.band[m]]?.camp ?? -1];
-  const wean = c && c.left < 0 && c.base && c.structures.some((t) => t.kind === 'field') ? (c.herd || c.structures.some((t) => t.kind === 'house') ? 1.8 : 2.2) * YEAR : 3 * YEAR;
+  const wean = c && c.left < 0 && c.base && c.structures.some((t) => t.kind === 'field') ? (c.herd || c.structures.some((t) => t.kind === 'house') ? 1.8 : 2.1) * YEAR : 2.5 * YEAR;
   for (let j = 0; j < s.n; j++) if (s.alive[j] && s.mother[j] === m && s.age[j] < wean) return true;
   return false;
 }
@@ -1488,8 +1492,14 @@ function planShelters(s: Society, w: WorldData, c: Camp) {
   // once they know how, they build proper houses in place of those
   let mask2 = 0;
   for (let i = 0; i < s.n; i++) if (member(s, i)) mask2 |= s.knows2[i];
+  if (c.base && mask2 & K2.longhouse) {
+    // the biggest families first: a long hall for a family line
+    const old = shelters.filter((t) => t.kind === 'house' && t.progress >= 1 && (t.owner ?? -1) >= 0)
+      .sort((a, b) => (sizes.get(b.owner!) ?? 0) - (sizes.get(a.owner!) ?? 0))[0];
+    if (old && (sizes.get(old.owner!) ?? 0) >= 4 && !shelters.some((t) => t.kind === 'longhouse' && t.progress < 1)) { old.kind = 'longhouse'; old.progress = 0; return; }
+  }
   if (c.base && mask2 & K2.houses) {
-    const old = shelters.filter((t) => t.kind !== 'house' && t.progress >= 1)
+    const old = shelters.filter((t) => t.kind !== 'house' && t.kind !== 'longhouse' && t.progress >= 1)
       .sort((a, b) => ((b.owner ?? -1) >= 0 ? 1 : 0) - ((a.owner ?? -1) >= 0 ? 1 : 0))[0];
     if (old && !shelters.some((t) => t.kind === 'house' && t.progress < 1)) {
       if (old.kind === 'tent') c.hides += TENT_HIDES;
@@ -1636,7 +1646,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
-    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1); // pits and pots keep food longer
+    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1); // pits, pots and kiln-fired jars keep food longer
     c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * cache * DAY);
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
@@ -1687,11 +1697,12 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     if (c.fire > 0) protect += 0.7;
     if (c.shelter === 2) protect += 0.5; else if (c.shelter === 1) protect += 0.35;
     if (c.structures.some((st) => st.kind === 'windbreak' && st.progress >= 1)) protect += 0.25;
+    if (bandMask2Now & K2.weaving) protect += 0.15; // woven cloth under the hides
     if (s.task[i] === Task.Sleep) {
       // under a roof for the night (your family's, or squeezed in with others): a hide tent is far warmer than boughs
       let mine: Structure | undefined, any = 0;
       for (const st of c.structures) if (isShelter(st.kind) && st.progress >= 1) { any++; if (st.owner === s.family[i] || (st.owner === -1 && s.family[i] === i)) mine = st; }
-      if (mine) protect += mine.kind === 'house' ? 0.9 : mine.kind === 'pithouse' ? 0.8 : mine.kind === 'tent' ? 0.55 : 0.35;
+      if (mine) protect += mine.kind === 'longhouse' ? 0.95 : mine.kind === 'house' ? 0.9 : mine.kind === 'pithouse' ? 0.8 : mine.kind === 'tent' ? 0.55 : 0.35;
       else if (any) protect += 0.2;
     }
   }
@@ -2133,6 +2144,7 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
     herdDaily(s, w, ecoRef, fauna, c, adults.length, day, phase, mask, mask2);
   }
   villageLife(s, w, c, s.bands[s.cur], mask2, who, day);
+  villageEra(s, w, fauna, c, s.bands[s.cur], mask, mask2, adults.length, who, day, phase, stayed);
   if (!(mask2 & K2.milking) && c.herd && c.herd.n >= 4 && knows(mask, K.pottery) && r() < 1 / 120) {
     learn2(s, who, K2.milking, day, `drew milk from the penned ${HERD_NAMES[SPECIES[c.herd.species].key] ?? 'beasts'} and kept it in a pot`);
   }
@@ -2154,7 +2166,8 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
   const mine = c.structures.filter((t) => t.kind === 'field');
   // in spring, clear one more plot if there are hands for it (about one per three adults)
   // more plots when the wild food round a long-lived home has been stripped
-  if (sowingTime(phase) && mine.length < Math.min(s.forage < 0.5 ? 10 : 6, Math.ceil(adults / (s.forage < 0.5 ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
+  const ard = bandKnows2(s, K2.ard) && !!c.herd;
+  if (sowingTime(phase) && mine.length < Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
     const r = s.rng;
     let bx = 0, by = 0, bestF = -1;
     for (let k = 0; k < 30; k++) {
@@ -2179,7 +2192,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
-      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6);
+      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1);
       c.food += crop;
       s.foodIn += crop;
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
@@ -2310,6 +2323,8 @@ function herdDaily(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, c: Camp
 /** What era a band is in (docs/SETTLEMENTS.md §1): 0 Band, 1 Camp (a base it comes back to), 2 Hamlet (houses or herds at a home). */
 export function bandEra(s: Society, b: Band): number {
   const c = s.camps[b.camp];
+  if (b.chief && c && c.left < 0) return 4;
+  if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'longhouse' || t.kind === 'shrine' || t.kind === 'smithy') && t.progress >= 1)) return 3;
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
   if ((c && c.base) || s.camps.some((o) => o.band === b.id && o.base)) return 1;
   return 0;
@@ -2597,7 +2612,8 @@ function feuds(s: Society, day: number) {
     const from = s.bands[s.captive[i]], held = day - s.captiveDay[i];
     const young = s.age[i] - held < 12 * YEAR;
     // children grow up as members; adults are let be after a few years, or once they have a partner here
-    if (held > (young ? 2 : 5) * DAYS_PER_YEAR || (s.partner[i] >= 0 && s.band[s.partner[i]] === s.band[i] && held > DAYS_PER_YEAR)) {
+    const thrall = !young && s.bands[s.band[i]]?.chief; // a chief's household keeps its captives as thralls
+    if ((!thrall && held > (young ? 2 : 5) * DAYS_PER_YEAR) || (young && held > 2 * DAYS_PER_YEAR) || (s.partner[i] >= 0 && s.band[s.partner[i]] === s.band[i] && held > DAYS_PER_YEAR)) {
       s.captive[i] = -1;
       log(s, i, day, `No longer a captive: one of ${s.bands[s.band[i]].name} now.`);
       continue;
@@ -2610,6 +2626,24 @@ function feuds(s: Society, day: number) {
       set(s, i, Task.Return, `Escaped from ${held2.name}`);
       log(s, i, day, `Escaped from ${held2.name} and found the way home.`);
       event(s, day, `${s.name[i]} escaped from ${held2.name} and came home to ${from.name}.`);
+    }
+  }
+  // tribute: once a year after harvest, small neighbours bring a chief gifts (friends willingly, the weak out of fear)
+  if (day % DAYS_PER_YEAR === 26) for (const a of live) {
+    const ac = campOf(s, a);
+    if (!a.chief || !ac) continue;
+    const na = bandSize(s, a.id);
+    for (const b of live) {
+      const bc = campOf(s, b);
+      if (b.id === a.id || b.chief || !bc || Math.hypot(ac.x - bc.x, ac.y - bc.y) > 60) continue;
+      const nb = bandSize(s, b.id), aff = b.affinity[a.id] ?? 0;
+      if (nb > na * 0.6 || (aff < 0.2 && nb > na * 0.4)) continue;
+      const food = Math.min(bc.food * 0.12, nb * 1.2);
+      bc.food -= food; ac.food += food;
+      const gb = goodsOf(bc), ga = goodsOf(ac);
+      for (const k of GOOD_KEYS) { const m = gb[k] * 0.15; gb[k] -= m; ga[k] += m; }
+      if (aff < 0.2) { addGrudge(s, b, a.id, 0.15); event(s, day, `${b.name} brought tribute to the chief of ${a.name}, not daring to refuse.`); }
+      else { shiftAffinity(s, a.id, b.id, 0.03); event(s, day, `${b.name} brought gifts of food to the chief of ${a.name}, and were feasted.`); }
     }
   }
   // war and peace between pairs
@@ -2691,6 +2725,12 @@ function leaders(s: Society, day: number) {
     if (best < 0) continue;
     const cur = b.leader ?? -1;
     const gone = cur < 0 || !s.alive[cur] || s.band[cur] !== b.id;
+    if (gone && b.chief && cur >= 0) {
+      // a chief's heir: their eldest grown child in the band, or a younger brother or sister
+      let heir = -1;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 18 * YEAR && (s.mother[i] === cur || (s.mother[i] >= 0 && s.partner[s.mother[i]] === cur) || (s.mother[cur] >= 0 && s.mother[i] === s.mother[cur] && i !== cur)) && (heir < 0 || s.age[i] > s.age[heir])) heir = i;
+      if (heir >= 0) { best = heir; event(s, day, `${s.name[heir]} succeeded ${b.leaderName ?? 'the old chief'} as chief of ${b.name}.`); b.leader = heir; b.leaderName = s.name[heir]; s.standing[heir] = Math.max(s.standing[heir], 0.5); continue; }
+    }
     if (gone) {
       b.leader = best;
       const who = `${s.name[best]}, ${temperWord(s, best)}`;
@@ -2699,7 +2739,7 @@ function leaders(s: Society, day: number) {
       b.leaderName = s.name[best];
       continue;
     }
-    if (best !== cur && bv > voice(s, cur) + 0.25 && r() < 0.15) {
+    if (!b.chief && best !== cur && bv > voice(s, cur) + 0.25 && r() < 0.15) {
       event(s, day, `${s.name[best]} (${temperWord(s, best)}) has come to have more say in ${b.name} than ${s.name[cur]}.`);
       if (op(s, cur, best) < 0) { bump(s, cur, best, -0.1); feel(s, cur, EMOTE.Anger); }
       b.leader = best; b.leaderName = s.name[best];
@@ -2989,6 +3029,52 @@ function villageLife(s: Society, w: WorldData, c: Camp, b: Band, mask2: number, 
   }
 }
 
+/**
+ * The village era (later Neolithic, then the Copper Age), once a day at a home with houses:
+ * kilns, longhouses for family lines, the ox-drawn ard, cloth, wells, copper, shrines, and in a
+ * big, settled village one family rises over the rest (chiefs).
+ */
+function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, mask: number, mask2: number, adults: number, who: number, day: number, phase: number, stayed: number) {
+  if (!c.base || !(mask2 & K2.houses)) return;
+  const r = s.rng;
+  const size = bandSize(s, b.id);
+  const built = (k: StructureKind) => c.structures.some((t) => t.kind === k);
+  const houses = c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1).length;
+  const place = (k: StructureKind, r0: number, r1: number, gap: number) => { if (built(k)) return; const p = siteNear(s, w, c, r0, r1, gap); if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 }); };
+  const learnIt = (bit: number, how: string) => { learn2(s, who, bit, day, how); mask2 |= bit; };
+  // kilns: potters at a lasting home learn to fire in a closed oven
+  if (!(mask2 & K2.kiln) && knows(mask, K.pottery) && houses >= 2 && stayed >= 2 * DAYS_PER_YEAR && r() < 1 / 150) learnIt(K2.kiln, 'built a domed oven of clay and fired pots in it, harder and darker than any hearth could');
+  if (mask2 & K2.kiln) place('kiln', 3, 6, 2);
+  // longhouses: a big village of many families
+  if (!(mask2 & K2.longhouse) && houses >= 4 && size >= 24 && r() < 1 / 200) learnIt(K2.longhouse, 'raised a long hall on rows of posts, where a whole family line could live under one roof');
+  // the ard: cattle in the pen and many fields to work
+  const cattle = c.herd && SPECIES[c.herd.species].key === 'bison';
+  if (!(mask2 & K2.ard) && cattle && c.structures.filter((t) => t.kind === 'field').length >= 3 && r() < 1 / 150) learnIt(K2.ard, 'yoked two oxen to a forked branch and dragged it through the field: the ground opened with half the work');
+  // spinning and weaving: fibre from the flocks or the flax in the fields
+  if (!(mask2 & K2.weaving) && (c.herd || c.structures.some((t) => t.kind === 'field')) && houses >= 2 && r() < 1 / 220) learnIt(K2.weaving, 'spun fibre into thread on a weighted stick and wove it on a frame of poles: cloth');
+  // wells: a village set back from its water, or a dry year
+  const ti = tileOf(w, c.x, c.y);
+  const far = ti >= 0 ? fauna.waterDist[ti] : 0;
+  if (!(mask2 & K2.well) && houses >= 3 && far >= 2 && r() < 1 / 160) learnIt(K2.well, 'dug down where the reeds grew until water seeped in, and lined the shaft with timber');
+  if (mask2 & K2.well && far >= 2) place('well', 1.5, 3.5, 1.6);
+  // copper: kilns and green stone from the hills
+  c.src ??= campSources(w, c.x, c.y);
+  if (!(mask2 & K2.copper) && mask2 & K2.kiln && c.src & SRC_STONE && r() < 1 / 260) learnIt(K2.copper, 'heated green stone from the hills in a kiln with bellows until bright metal ran out of it');
+  if (mask2 & K2.copper) place('smithy', 3, 6.5, 2.2);
+  // a shrine: where the ancestors' stone stands and many live
+  if (!(mask2 & K2.shrine) && size >= 28 && stoneNear(s, c.x, c.y, 20) && r() < 1 / 200) learnIt(K2.shrine, 'set a ring of stones round a house for the spirits, where offerings are left for the ancestors');
+  if (mask2 & K2.shrine && size >= 20) place('shrine', 4, 7, 2.4);
+  if (built('shrine')) for (let i = 0; i < s.n; i++) if (member(s, i) && s.grief[i] > 0) s.grief[i] = Math.max(0, s.grief[i] - 0.02); // the dead are looked after
+  // chiefs: a big village with a hall or a shrine, and a leader far above the rest
+  const lead = b.leader ?? -1;
+  if (!b.chief && size >= 40 && (built('longhouse') || built('shrine')) && lead >= 0 && s.alive[lead] && s.standing[lead] > 0.6 && r() < 1 / 300) {
+    if (!(mask2 & K2.chiefs)) learnIt(K2.chiefs, `became the first chief of ${b.name}: the family of ${s.name[lead]} is set over the others`);
+    b.chief = true;
+    event(s, day, `${s.name[lead]} is now chief of ${b.name}; when they die, their child will lead.`);
+  }
+  void adults; void phase;
+}
+
 /** Cattle raiding: a hostile band drives off beasts from a herd within reach, by night. */
 function stockRaid(s: Society, thief: Band, victim: Band, day: number) {
   const vc = campOf(s, victim), tc = campOf(s, thief);
@@ -3239,7 +3325,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
       const p = s.partner[i];
-      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.002 * YIELD && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
+      if (s.sex[i] === 0 && p >= 0 && s.rng() < 0.006 * YIELD && s.alive[p] && s.task[p] === Task.Sleep && s.pregnant[i] === 0 &&
           s.age[i] < 40 * YEAR && s.energy[i] > 0.5 && Math.hypot(s.x[p] - s.x[i], s.y[p] - s.y[i]) < 1.5 && !nursing(s, i)) {
         s.pregnant[i] = 30;
         log(s, i, day, 'Expecting a child.');
@@ -3313,6 +3399,11 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       break;
     }
     case Task.Drink: {
+      const well = c?.structures.find((t) => t.kind === 'well' && t.progress >= 1);
+      if (well && Math.hypot(well.x - s.x[i], well.y - s.y[i]) < 14) {
+        if (step(s, w, i, well.x + 0.6, well.y + 0.5, walk) < 0.5) { s.thirst[i] = Math.max(0, s.thirst[i] - 0.08); if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank at the well'); }
+        break;
+      }
       if (ti >= 0 && fauna.waterDist[ti] <= 1) {
         s.thirst[i] = Math.max(0, s.thirst[i] - 0.08);
         if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank');
@@ -3409,8 +3500,8 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (!st || st.progress >= 1) { set(s, i, Task.Idle, ''); break; }
       const bx = st.kind === 'palisade' ? st.x + Math.cos(st.angle) * (st.radius ?? 6) : st.x + 0.5, by = st.kind === 'palisade' ? st.y + Math.sin(st.angle) * (st.radius ?? 6) : st.y + 0.6;
       if (step(s, w, i, bx, by, WALK) > 0.4) break;
-      if ((st.kind === 'windbreak' || st.kind === 'leanto' || st.kind === 'tent' || st.kind === 'rack' || st.kind === 'pithouse' || st.kind === 'house' || st.kind === 'granary' || st.kind === 'pen' || st.kind === 'palisade') && st.progress === 0) {
-        const need = st.kind === 'leanto' ? [2, 2, 0, 1][st.style ?? 0] : st.kind === 'pithouse' ? 3 : st.kind === 'house' ? 5 : st.kind === 'granary' ? 4 : st.kind === 'pen' ? 3 : st.kind === 'palisade' ? 12 : 1;
+      if (st.kind !== 'field' && st.kind !== 'hearth' && st.kind !== 'bed' && st.kind !== 'knap' && st.progress === 0) {
+        const need = st.kind === 'leanto' ? [2, 2, 0, 1][st.style ?? 0] : st.kind === 'pithouse' ? 3 : st.kind === 'house' ? 5 : st.kind === 'granary' ? 4 : st.kind === 'pen' ? 3 : st.kind === 'palisade' ? 12 : st.kind === 'longhouse' ? 9 : st.kind === 'kiln' ? 2 : st.kind === 'well' ? 3 : st.kind === 'shrine' ? 4 : st.kind === 'smithy' ? 5 : 1;
         if (need > 0 && c.wood < need) { set(s, i, Task.Wood, st.kind === 'windbreak' ? 'Need branches for a windbreak' : 'Need poles for a shelter'); pickSpot(s, w, eco, i, Task.Wood); break; }
         c.wood -= need;
       }
@@ -3418,7 +3509,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DL / 25) {
         learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
       }
-      const secs = st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6;
+      const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
         log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind === 'pen' ? 'pen for the herd' : st.kind}.`);
@@ -3611,7 +3702,7 @@ function socialize(s: Society, i: number, day: number) {
   // conception
   const p = s.partner[i];
   const f = s.sex[i] === 0 ? i : p;
-  if (p >= 0 && f >= 0 && r() < 0.003 && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && !nursing(s, f)) {
+  if (p >= 0 && f >= 0 && r() < 0.009 && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && !nursing(s, f)) {
     s.pregnant[f] = 30;
     log(s, f, day, 'Expecting a child.');
   }
@@ -3701,9 +3792,12 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   if (!flooded && considerTrek(s, w, eco, fauna, c, day, phase, Math.max(best, current))) return;
   // a year-round home (houses and fields) is not left for a better camp nearby: farmers stay, and
   // send foragers and hunters out instead. Only flood, hunger or enemies on their ground move them.
-  const yearRound = c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress >= 1) && c.structures.some((t) => t.kind === 'field');
+  const yearRound = c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse' || t.kind === 'longhouse') && t.progress >= 1) && c.structures.some((t) => t.kind === 'field');
   const starving = c.food + c.dried + c.meat < bandSize(s, s.cur) * 0.3 && s.forage < 0.3;
-  if (yearRound && !flooded && !starving && !crowded) return;
+  // the spring or stream by the houses has dried up (and there is no well): even a village must go
+  const ct = tileOf(w, c.x, c.y);
+  const dry = ct >= 0 && fauna.waterDist[ct] > 5 && !c.structures.some((t) => t.kind === 'well' && t.progress >= 1);
+  if (yearRound && !flooded && !starving && !crowded && !dry) return;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
   const reason = empty ? `the houses of ${s.bands[empty.band]?.name ?? 'another band'} stand empty, and they would make a home of them`
@@ -3712,6 +3806,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : flooded ? 'the river has flooded the camp'
+    : dry ? 'the water near the houses has dried up'
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow
@@ -3802,7 +3897,7 @@ export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n;
 
 /** Internals exposed for tests only. */
 export const _test = {
-  sendTrader, launchRaid, resolveRaid, feuds, makePeace, maybeSplit, stockRaid, campOf, useBand, farScore,
+  sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
   forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {
