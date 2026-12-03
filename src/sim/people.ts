@@ -4126,7 +4126,9 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       break;
     }
     case Task.Drink: {
-      const well = c?.structures.find((t) => t.kind === 'well' && t.progress >= 1);
+      // a guest drinks at the host's well
+      const hostC = s.visiting[i] >= 0 ? s.camps[s.bands[s.visiting[i]]?.camp ?? -1] : undefined;
+      const well = (hostC ?? c)?.structures.find((t) => t.kind === 'well' && t.progress >= 1) ?? c?.structures.find((t) => t.kind === 'well' && t.progress >= 1);
       if (well && Math.hypot(well.x - s.x[i], well.y - s.y[i]) < 14) {
         if (step(s, w, i, well.x + 0.6, well.y + 0.5, walk) < 0.5) { s.thirst[i] = Math.max(0, s.thirst[i] - 0.08); if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank at the well'); }
         break;
@@ -4137,7 +4139,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       } else if (ti >= 0 && fauna.waterNext[ti] >= 0) {
         const n = fauna.waterNext[ti];
         step(s, w, i, (n % w.width) + 0.5, ((n / w.width) | 0) + 0.5, walk);
-      } else set(s, i, Task.Return, 'No water found');
+      } else {
+        if (s.visiting[i] >= 0) endVisit(s, i, day); // nothing to drink here: go home
+        set(s, i, Task.Return, 'No water found');
+      }
       break;
     }
     case Task.Gather: {
