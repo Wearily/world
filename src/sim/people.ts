@@ -2439,8 +2439,10 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
   const who = adults[Math.floor(r() * adults.length)];
   const winter = phase > 0.7 || phase < 0.05;
   // pit houses: worked out over a long winter stay by people who dig and build
-  if (!knows(mask, K.pitHouse) && winter && stayed >= 6 && c.shelter === 0 && knows(mask, K.diggingStick) && knows(mask, K.hideTent) && knows(mask, K.caching) && r() < s.pace / 120) {
-    learn(s, who, K.pitHouse, day, 'dug the floor of a hut down into the earth and roofed it with turf: warm all winter');
+  // (or, where they have stopped moving, a round hut half sunk in the ground to last: any season)
+  const stayingHere = c.base && stayed >= 6;
+  if (!knows(mask, K.pitHouse) && (winter || stayingHere) && stayed >= 6 && c.shelter === 0 && knows(mask, K.diggingStick) && knows(mask, K.hideTent) && knows(mask, K.caching) && r() < s.pace / (stayingHere && !winter ? 40 : 120)) {
+    learn(s, who, K.pitHouse, day, winter ? 'dug the floor of a hut down into the earth and roofed it with turf: warm all winter' : 'dug the floor of a round hut into the earth and walled it with stones and brush: a house that stays when they do');
     mask |= K.pitHouse;
   }
   // a winter camp of a band that knows pit houses becomes its base (if food is not short)
@@ -2452,11 +2454,11 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
   // the fish run and the nuts and roots never fail, a place they keep coming back to becomes home
   // (the Natufians, the Jomon, the salmon rivers): a remembered place, visited again and again,
   // still rich, with food put by
-  if (!c.base && stayed >= 5 && s.forage > 0.45 && c.food + c.dried >= adults.length * 1 && !oldBase(s, c.x, c.y, 60)) {
+  if (!c.base && stayed >= 5 && s.forage > 0.45 && c.food + c.dried >= adults.length * 1 && !oldBase(s, c.x, c.y, 60) && !s.camps.some((o) => o !== c && o.base && o.band === s.cur && (o.left < 0 || day - o.left < 2 * DAYS_PER_YEAR))) {
     const p = s.places.find((q) => Math.hypot(q.x - c.x, q.y - c.y) < 5 && q.visits >= 4);
     if (p && r() < s.pace / 30) {
       c.base = true;
-      event(s, day, 'They kept coming back to this place, where the food never failed; now they stay: their first home.');
+      event(s, day, first(s, `home:${s.cur}`) ? 'They kept coming back to this place, where the food never failed; now they stay: their first home.' : 'They kept coming back to this place, where the food never failed, and made it their home.');
     }
   }
   // dogs: wolves scavenge round a camp with a midden; one day a pup is raised by the fire
