@@ -333,6 +333,26 @@ describe('the land remembers', () => {
     expect(ff.fert!).toBeGreaterThan(0.84);
     expect(ff.fert!).toBeLessThanOrEqual(1);
   });
+  it('fields sown together do not all go fallow together', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    eco.silt.fill(0);
+    const fs = [0, 1, 2, 3].map((k) => ({ kind: 'field' as const, x: c.x + 5 * Math.cos(k * 1.6), y: c.y + 5 * Math.sin(k * 1.6), progress: 1, angle: 0, grow: 1, fert: 0.42 }));
+    c.structures.push(...fs);
+    let worst = 0;
+    for (let year = 0; year < 6; year++) {
+      for (const f of fs) if (!('fallow' in f) || !(f as { fallow?: boolean }).fallow) { f.progress = 1; f.grow = 1; }
+      _test.fields(s, world, eco, c, 12, 100 + year * 40, 0.6);
+      worst = Math.max(worst, fs.filter((f) => (f as { fallow?: boolean }).fallow).length);
+      for (let d = 0; d < 40; d++) _test.fields(s, world, eco, c, 12, 101 + year * 40 + d, 0.4);
+    }
+    expect(worst).toBe(1); // a third of four, rounded down, but always at least one
+  });
   it('a village burns and builds with the woods nearest home, never below bare', () => {
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);

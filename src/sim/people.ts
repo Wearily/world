@@ -2739,11 +2739,13 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
   // the soil: each crop takes some of it; dung from the herd and oxen, and crops grown in turn
   // (rotation), take less; flood silt gives some back
   const dung = (c.herd?.n ?? 0) >= 4 || !!c.oxen;
-  const tire = 0.11 * (bt(b, 'rotation') ? 0.45 : 1) * (dung ? 0.65 : 1);
+  const tire = 0.07 * (bt(b, 'rotation') ? 0.45 : 1) * (dung ? 0.65 : 1);
+  // fields cleared together tire together: only a third of them rest in any year (staggered)
+  let resting = mine.filter((t) => t.fallow).length;
   for (const f of mine) {
     if (f.fallow) {
       // weeds, grazing beasts and their dung bring a rested field back in a year or two
-      f.fert = Math.min(1, (f.fert ?? 1) + (0.4 / DAYS_PER_YEAR) * (dung ? 1.4 : 1));
+      f.fert = Math.min(1, (f.fert ?? 1) + (0.45 / DAYS_PER_YEAR) * (dung ? 1.4 : 1));
       if (f.fert >= 0.85 && !sowingTime(phase)) f.fallow = false; // sown again next spring
       continue;
     }
@@ -2756,7 +2758,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
       const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(bt(s.bands[s.cur], 'manufactory') ? 10 : bt(s.bands[s.cur], 'guild') ? 6 : 3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)) * (bt(s.bands[s.cur], 'iron') ? 1.1 : 1) * (bt(s.bands[s.cur], 'mill') || bt(s.bands[s.cur], 'windmill') ? 1.1 : 1) * (bt(s.bands[s.cur], 'heavyPlough') ? 1.15 : 1) * (bt(s.bands[s.cur], 'rotation') ? 1.1 : 1) * (bt(s.bands[s.cur], 'enclosure') ? 1.12 : 1); // metal sickles and hoes; iron ploughshares; flour from the mill; the heavy clay turned; rested fields
       const fert = f.fert ?? 1, salt = f.salt ?? 0;
-      const got = crop * (0.35 + 0.65 * fert) * (1 - salt);
+      const got = crop * (0.5 + 0.6 * fert) * (1 - salt); // fresh ground a little above the old flat yield, worn ground well below
       c.food += got;
       s.foodIn += got;
       f.fert = Math.max(0, Math.min(1, fert - tire + (t >= 0 ? eco.silt[t] : 0) * 0.25));
@@ -2768,8 +2770,8 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
         continue;
       }
       // a worn field rests a year under weeds, unless the band is too hungry to spare it
-      if (f.fert < 0.4 && working > 1 && (c.food + c.dried) / Math.max(1, adults) > 2) {
-        f.fallow = true;
+      if (f.fert < 0.4 && working > 1 && resting < Math.max(1, Math.floor(mine.length / 3)) && (c.food + c.dried) / Math.max(1, adults) > 2) {
+        f.fallow = true; resting++;
         if (first(s, `fallow:${s.cur}`)) event(s, day, 'The oldest field gave a thin crop; they will leave it to rest under the weeds and clear fresh ground.');
       }
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
