@@ -1145,14 +1145,25 @@ function bandRelations(s: Society, day: number) {
       if ((m >= 0 && s.alive[m] && s.band[m] === b.id) || (p >= 0 && s.alive[p] && s.band[p] === b.id)) kin++;
       for (let j = 0; j < s.n; j++) if (s.alive[j] && s.band[j] === b.id && s.mother[j] === i) kin++;
     }
-    shiftAffinity(s, a.id, b.id, -0.004 + Math.min(0.006, kin * 0.0015));
+    // How two bands feel settles, over a couple of years, toward what really ties or divides them;
+    // feasts, gifts, quarrels and raids move it for a while on top of that:
+    // - close kin living in both bands (a mother and her grown children, a married couple's families)
+    //   keep them friendly; once those are dead, a daughter band is just a neighbour;
+    // - pressure on the same land (the wild food round both homes stripped, hunger) sours them;
+    // - one going hungry next to one with full stores breeds envy;
+    // - the leaders' tempers: fierce ones make enemies, peaceable ones friends; a league binds them.
+    const ta = leadTemper(s, a) + leadTemper(s, b);
+    const dd = ca && cb ? Math.hypot(ca.x - cb.x, ca.y - cb.y) : 999;
+    const close = dd < 50;
+    const pressure = close ? Math.min(1, Math.max(0, ((a.stress ?? 0) + (b.stress ?? 0) - 0.3) / 0.9)) : 0;
+    const envy = close && (hunger(s, a) > 0.3) !== (hunger(s, b) > 0.3) ? 0.15 : 0;
+    const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0);
+    shiftAffinity(s, a.id, b.id, (target - ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2) * 0.012);
     if (!ca || !cb) continue;
-    const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+    const d = dd;
     // crowding the same ground: the game thins and tempers fray
     const together = !!s.gathering && s.gathering.bands.includes(a.id) && s.gathering.bands.includes(b.id);
-    // the leaders' tempers colour every meeting: peaceable ones smooth things over
-    const tempers = leadTemper(s, a) + leadTemper(s, b);
-    if (d < 60 && tempers < -0.6) shiftAffinity(s, a.id, b.id, 0.003);
+    const tempers = ta;
     // hungry bands on the same ground blame each other for the empty country
     if (d < 40 && hunger(s, a) + hunger(s, b) > 0.5) shiftAffinity(s, a.id, b.id, -0.006 * Math.max(0.3, 1 + 0.5 * tempers));
     if (d < 20 && !together) {
