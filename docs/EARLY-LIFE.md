@@ -179,6 +179,25 @@ Most killing between forager bands was revenge; with stored food and herds, raid
 - **Peace:** a band pair with a grudge may settle (≈ 0.6%/day, more with peaceable leaders): the side that owes more pays a blood price (shells, ochre, flint or food), sends captives home; grudges drop sharply, relations reset to neutral.
 - Shown: chronicle events, the Bands modal (feuds, captives, war party out), the person card (captive of …).
 
+### 13. The village era and chiefdoms (built)
+
+Era 3 (Village, later Neolithic → Copper Age) and era 4 (Chiefdom), at a year-round home with houses (`villageEra`):
+
+| Discovery | Learned when | Effect |
+|---|---|---|
+| Kilns | potters, ≥2 houses, 2 years at home | a kiln; food spoils ×0.8 |
+| Longhouses | ≥4 houses, ≥24 people | big families' houses rebuilt as long halls (warmest roof) |
+| The ard | cattle (bison) in the pen, ≥3 fields | harvest ×1.4, up to 4 more fields |
+| Spinning and weaving | a herd or fields, ≥2 houses | +0.15 warmth for everyone |
+| Wells | ≥3 houses, water ≥2 tiles off | a well; people drink there; a dry home with a well need not move |
+| Copper working | kilns, hill stone near | a copper workshop; building ×1.4 faster; fighters ×1.15 |
+| Shrines | ≥28 people, a standing stone near | a shrine; grief eases faster |
+| Chiefs | ≥40 people, a longhouse or shrine, a leader with standing > 0.6 | the band becomes a chiefdom |
+
+A chiefdom: the chief's eldest grown child (or sibling) succeeds; no one else takes the lead; fighters ×1.2; once a year after harvest, smaller bands within 60 tiles bring tribute (friends willingly, ≥12% food and 15% goods; the weak and hostile out of fear, which they resent); adult captives stay thralls (freed only by a partner here, escape or a blood price).
+
+Also: a year-round home whose water dries up (water > 5 tiles off, no well) now moves rather than starve in place.
+
 ## Sources this leans on (for whoever extends it)
 
 General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).
