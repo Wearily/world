@@ -573,6 +573,20 @@ function event(s: Society, day: number, text: string) {
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
   if (s.bands.length > 1) for (const o of s.bands) if (o.id !== s.cur && text.includes(o.name)) bandEvent(s, o.id, day, text);
 }
+/** News for the whole island (no band's name in front): the island chronicle and every living band's. */
+function islandEvent(s: Society, day: number, text: string) {
+  s.events.push({ day, text });
+  s.eventsTotal++;
+  if (s.events.length > 60) s.events.shift();
+  for (const b of s.bands) if (bandSize(s, b.id) > 0) bandEvent(s, b.id, day, text);
+}
+/** Once a day: a species people hunted out has died out on the island. */
+function lastOfKind(s: Society, fauna: Fauna, day: number) {
+  for (const sp of fauna.cast) {
+    if (!fauna.gone[sp] || fauna.count[sp] > 0 || !first(s, `extinct:${sp}`)) continue;
+    islandEvent(s, day, `The last ${SPECIES[sp].name.toLowerCase()} on the island has been killed; no one will see one again.`);
+  }
+}
 function bandEvent(s: Society, band: number, day: number, text: string) {
   if (band < 0) return;
   const l = (s.bandEvents[band] ??= []);
@@ -2128,6 +2142,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (daily && day % 5 === 0) timed('leaders', () => leaders(s, day));
   if (daily) timed('ruins', () => ruins(s, day));
+  if (daily) lastOfKind(s, fauna, day);
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
   if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); }
   updatePresence(s);
@@ -4699,6 +4714,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         const young = fauna.age[j] < sp.maturity;
         const chance = (0.22 + (bow ? 0.2 : knows(s.knows[i], K.spear) ? 0.12 : 0) + (bandKnows(s, K.dogs) ? 0.08 : 0) + helpers * 0.1 + (fauna.state[j] === AnimalState.Sleep ? 0.25 : 0)) * (1 - sp.defense * (young ? 0.3 : 0.7)) * flintFactor(s);
         if (s.rng() < chance * DT * 4) {
+          fauna.hunted[fauna.species[j]]++;
           const cIdx = kill(fauna, j, Cause.Eaten);
           // everyone in on the hunt carries a share home (a big animal is more than one load)
           const party = [i];

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DAYS_PER_YEAR, TICKS_PER_DAY } from '../src/sim/clock';
 import { createWeather, updateWeather } from '../src/sim/climate';
 import { createEcology, stepEcology } from '../src/sim/ecology';
-import { MAX_ANIMALS, chooseCast, createFauna, stepFauna, walkable, type Fauna } from '../src/sim/fauna';
+import { Cause, MAX_ANIMALS, chooseCast, createFauna, kill, recolonise, stepFauna, walkable, type Fauna } from '../src/sim/fauna';
 import { SPECIES } from '../src/sim/species';
 import { generateWorld } from '../src/sim/worldgen';
 
@@ -96,5 +96,24 @@ describe('fauna', () => {
       const hunters = fauna.cast.filter((s) => SPECIES[s].prey.length && !SPECIES[s].fishes);
       if (hunters.length) expect(hunters.reduce((a, s) => a + fauna.hunts[s * 4 + 2], 0)).toBeGreaterThan(0);
     });
+  });
+});
+
+describe('hunted out', () => {
+  it('a species people hunted down to its last few gets no migrants; one that dwindled on its own does', () => {
+    const world = generateWorld('adrian');
+    const f = createFauna(world);
+    const [a, b] = f.cast;
+    const thin = (sp: number) => { let left = f.count[sp]; for (let i = 0; i < f.n && left > 2; i++) if (f.alive[i] && f.species[i] === sp) { kill(f, i, Cause.Age); left--; } };
+    thin(a); thin(b);
+    expect(f.count[a]).toBe(2);
+    f.hunted[a] = 10; // people were still killing them
+    recolonise(f, world);
+    expect(f.gone[a]).toBe(1);
+    expect(f.count[a]).toBe(2);
+    expect(f.gone[b]).toBe(0);
+    expect(f.count[b]).toBeGreaterThan(2); // migrants came
+    recolonise(f, world);
+    expect(f.count[a]).toBe(2); // and never do
   });
 });
