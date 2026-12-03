@@ -70,6 +70,31 @@ export const KNOWLEDGE2: Discovery[] = [
   { key: 'canoe', name: 'Dugout canoes', how: 'burning and scraping out a big log into a boat, to paddle out over deep water', start: false },
 ];
 
+/**
+ * Era 5 on (docs/PROGRESSION.md §4): the Bronze Age and its branches. Stored in further words
+ * (`Society.kx`), found by the rules in tech.ts, each with a cause in the land, the band's ways or
+ * its neighbours. Not every people finds every one: some are alternatives, some need what only
+ * some islands hold (tin, horses, coal).
+ */
+export const TECH: Discovery[] = [
+  { key: 'bronze', name: 'Bronze', how: 'melting a little tin into copper: a metal hard enough for blades and axes', start: false },
+  { key: 'arsenic', name: 'Arsenical copper', how: 'smelting copper with grey ore that hardens it (and poisons the smith)', start: false },
+  { key: 'wheel', name: 'The wheel and cart', how: 'solid wooden wheels on an axle under a box, drawn by oxen', start: false },
+  { key: 'riding', name: 'Riding', how: 'breaking a horse to carry a rider', start: false },
+  { key: 'sail', name: 'Sail', how: 'a square of woven cloth on a mast, to cross open water with the wind', start: false },
+  { key: 'salt', name: 'Salt-making', how: 'boiling sea brine in clay pans until the salt is left: meat and fish that keep', start: false },
+  { key: 'cheese', name: 'Cheese', how: 'curdling milk and pressing it: milk that keeps through the winter', start: false },
+  { key: 'brewing', name: 'Brewing', how: 'letting soaked grain sprout and ferment in pots: ale for feasts', start: false },
+  { key: 'tally', name: 'Tally marks', how: 'notches and tokens to count what goes into the store and who owes what', start: false },
+  { key: 'writing', name: 'Writing', how: 'signs for words pressed into clay or cut in wood: what is known need not die with the knower', start: false },
+  { key: 'temple', name: 'Temples', how: 'a great house for the gods, with keepers who tend it and the stores given to it', start: false },
+  { key: 'market', name: 'Markets', how: 'a set day and place where neighbours come to trade', start: false },
+  { key: 'walls', name: 'Stone walls', how: 'a ring of dry stone walls and a gate, in place of stakes', start: false },
+  { key: 'irrigation', name: 'Irrigation', how: 'ditches led from the river to the fields: crops through a dry summer', start: false },
+  { key: 'terraces', name: 'Terraces', how: 'walls built across a slope and the earth levelled behind them: fields on the hillside', start: false },
+  { key: 'streets', name: 'Laid-out streets', how: 'houses set in rows along lanes that cross at the middle', start: false },
+];
+
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
 export const START_KNOWLEDGE = KNOWLEDGE.reduce((m, d, i) => (d.start ? m | (1 << i) : m), 0);
 
@@ -78,6 +103,12 @@ export const knowledgeNames = (mask: number) => KNOWLEDGE.filter((_, i) => mask 
 
 export const K2 = Object.fromEntries(KNOWLEDGE2.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
 /** Every discovery, both masks: index k < KNOWLEDGE.length is bit k of `knows`, the rest bits of `knows2`. */
-export const ALL_KNOWLEDGE: Discovery[] = [...KNOWLEDGE, ...KNOWLEDGE2];
-export const kWord = (k: number) => (k < KNOWLEDGE.length ? 0 : 1);
-export const kBit = (k: number) => 1 << (k < KNOWLEDGE.length ? k : k - KNOWLEDGE.length);
+export const ALL_KNOWLEDGE: Discovery[] = [...KNOWLEDGE, ...KNOWLEDGE2, ...TECH];
+const T0 = KNOWLEDGE.length + KNOWLEDGE2.length;
+/** which 32-bit word holds discovery k: 0 = `knows`, 1 = `knows2`, 2+ = `kx` words (TECH) */
+export const kWord = (k: number) => (k < KNOWLEDGE.length ? 0 : k < T0 ? 1 : 2 + Math.floor((k - T0) / 32));
+export const kBit = (k: number) => 1 << (k < KNOWLEDGE.length ? k : k < T0 ? k - KNOWLEDGE.length : (k - T0) % 32);
+/** words of `kx` per person (TECH and later lists): room for 128 */
+export const KX = 4;
+/** index into ALL_KNOWLEDGE of a TECH key */
+export const T = Object.fromEntries(TECH.map((d, i) => [d.key, T0 + i])) as Record<string, number>;

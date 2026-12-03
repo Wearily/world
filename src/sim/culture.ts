@@ -29,8 +29,8 @@ export const ROOF_NAMES = ['thatch', 'turf', 'reed', 'a flat roof', 'shingles'];
 export const PLAN_NAMES = ['round', 'long-sided', 'oval'];
 
 /** How houses are set out: round an open space, in a row along the water, in family compounds, spread among the fields. */
-export const Layout = { Ring: 0, Row: 1, Cluster: 2, Scatter: 3 } as const;
-export const LAYOUT_NAMES = ['round an open space', 'in a row along the water', 'in family yards', 'spread among the fields'];
+export const Layout = { Ring: 0, Row: 1, Cluster: 2, Scatter: 3, Street: 4 } as const;
+export const LAYOUT_NAMES = ['round an open space', 'in a row along the water', 'in family yards', 'spread among the fields', 'along laid-out streets'];
 
 export interface Culture {
   /** by WAYS index, 0..1 */

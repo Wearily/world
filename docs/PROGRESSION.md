@@ -169,9 +169,9 @@ None of these is required. A seed may end in a collapse that returns the island 
 
 ## 6. Build order
 
-1. **Culture engine** (ways, identity, house form, layout). Visible divergence now, and the base for every branch. ← in progress
-2. **A materials layer in worldgen:** copper, tin (rare), iron (bog and hill), coal (some islands), clay, building stone, reeds. These are the causes of the metal ages and of house forms.
-3. **The tech engine:** discoveries as data (`requires`, `cause(ctx)` → rate, `effects`, `branch`). Knowledge storage beyond two 32-bit masks. The chronicle gets "why" text from the cause. Existing discoveries migrate gradually.
-4. **Era 5 content** on top of 1–3: bronze or the lack of it, carts and roads, sail, riding, tallies and records, temples, markets, walls, specialists, polity types, street layouts.
+1. **Culture engine** (ways, identity, house form, layout). ✓ `culture.ts`
+2. **A materials layer in worldgen:** ✓ `materials.ts`, `WorldData.ore` bits: copper (hills), tin (0–2 lodes per island, none on about a third), iron (red hills, bog iron), coal (half the islands), clay (river and lake banks), salt (dry warm shores, salt marsh). Building stone, timber and reeds come from `landAround` (culture.ts).
+3. **The tech engine:** ✓ `tech.ts`: each discovery is a rule turning a `TechCtx` (land, ore near home and near friends, ways, size, herd, chief, store, raids) into a daily rate plus the chronicle's "why". Knowledge storage is `Society.kx` (4 words per person: knows, knows2, TECH…); `T[key]` indexes `ALL_KNOWLEDGE`. Older discoveries still live in people.ts and migrate gradually.
+4. **Era 5 content:** first pass ✓: bronze (own tin or a friend's), arsenical copper (no tin in reach), wheel (oxen, flat land, timber), riding (wild horses), sail (canoe + cloth, sea folk), salt, cheese, ale, tallies → writing (records keep what the dead knew), temple, market, stone walls, irrigation (dry + river), terraces (hills), streets. Effects: raid strength, spoilage, crops, build time, trade reach. A band with a temple, market or wall plus bronze, arsenical copper or writing is a **Town** (era 5). Still to do: specialists fed from the store, polity types, carts and roads on the map.
 5. **The settlement LOD** (cohorts) before towns pass about 150 people.
 6. Iron and the classical era, then onward, each era with its branches written down here first.

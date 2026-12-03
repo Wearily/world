@@ -6,8 +6,8 @@ import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
-import { ALL_KNOWLEDGE, K, K2, kBit, kWord } from './knowledge';
-import { HERD_NAMES, Task, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
+import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
+import { HERD_NAMES, Task, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
 import { TASK_CANOE, type FaunaSnapshot, type FromSim, type NatureSnapshot, type SocietySnapshot, type ToSim, type WeatherSnapshot } from './protocol';
@@ -157,7 +157,7 @@ function sendPerson() {
     task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
     partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
-    knows: ALL_KNOWLEDGE.filter((_, k) => (kWord(k) ? s.knows2 : s.knows)[i] & kBit(k)).map((d) => d.key), standing: s.standing[i],
+    knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
     x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
   } });
 }

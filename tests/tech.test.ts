@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { createEcology } from '../src/sim/ecology';
+import { createFauna } from '../src/sim/fauna';
+import { ALL_KNOWLEDGE, K2, T, TECH } from '../src/sim/knowledge';
+import { ORE } from '../src/sim/materials';
+import { _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
+import { TECH_RULES, type TechCtx } from '../src/sim/tech';
+import { generateWorld } from '../src/sim/worldgen';
+
+const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({
+  size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
+  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false,
+  wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), ...over,
+});
+const rate = (key: string, x: TechCtx) => TECH_RULES.find((r) => r.key === key)!.rate(x);
+
+describe('tech rules', () => {
+  it('every TECH discovery has a rule, and every rule a TECH entry', () => {
+    expect(new Set(TECH_RULES.map((r) => r.key))).toEqual(new Set(TECH.map((d) => d.key)));
+  });
+  it('tin decides the metal: bronze with tin near or traded, arsenical copper with none, nothing without copper', () => {
+    expect(rate('bronze', ctx({}, []))).toBe(0);
+    expect(rate('bronze', ctx({}, ['copper']))).toBe(0); // no tin anywhere in reach
+    expect(rate('arsenic', ctx({}, ['copper']))).toBeGreaterThan(0);
+    expect(rate('bronze', ctx({ ore: ORE.Tin }, ['copper']))).toBeGreaterThan(rate('bronze', ctx({ friendsOre: ORE.Tin }, ['copper'])));
+    expect(rate('bronze', ctx({ friendsOre: ORE.Tin, tinFrom: 'X' }, ['copper']))).toBeGreaterThan(0);
+    expect(rate('arsenic', ctx({ friendsOre: ORE.Tin }, ['copper']))).toBe(0);
+  });
+  it('the land and the beasts decide the rest', () => {
+    expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
+    expect(rate('wheel', ctx({ herdKey: 'goat' }, ['ard']))).toBe(0);
+    expect(rate('sail', ctx({ coast: false }, ['canoe', 'weaving']))).toBe(0);
+    expect(rate('irrigation', ctx({ land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 } }, ['sowing']))).toBe(0);
+    for (const r of TECH_RULES) { const p = r.rate(ctx({ ore: 63, friendsOre: 63, tinFrom: 'X' }, ['copper', 'herding', 'ard', 'canoe', 'weaving', 'pottery', 'milking', 'sowing', 'granary', 'tally', 'shrine', 'palisade', 'chiefs'])); expect(p >= 0 && p < 0.05).toBe(true); }
+  });
+});
+
+describe('tech in the sim', () => {
+  const village = () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < 20; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    c.base = true;
+    return { world, fauna, s, b, c };
+  };
+  it('knowledge beyond the first two masks is stored, taught and found per person', () => {
+    const { s } = village();
+    const a = [...Array(s.n).keys()].filter((i) => s.alive[i]);
+    _test.giveK(s, a[0], T.writing);
+    expect(_test.hasK(s, a[0], T.writing)).toBe(true);
+    expect(_test.hasK(s, a[1], T.writing)).toBe(false);
+    expect(_test.firstGap(s, a[0], a[1])).toBe(T.writing);
+    expect(ALL_KNOWLEDGE[T.writing].key).toBe('writing');
+  });
+  it('a smithing village with tin near finds bronze; a writing band keeps knowledge its knower took to the grave', () => {
+    const { world, fauna, s, b, c } = village();
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper | K2.houses;
+    c.ore = ORE.Tin | ORE.Copper;
+    b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.8, 0] };
+    for (let d = 100; d < 100 + 40 * 30 && !bt(b, 'bronze'); d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
+    expect(bt(b, 'bronze')).toBe(true);
+    // writing: one person knows tally, the band writes; they die; the knowledge survives in the records
+    const ppl = [...Array(s.n).keys()].filter((i) => s.alive[i]);
+    _test.giveK(s, ppl[0], T.writing); _test.giveK(s, ppl[1], T.tally);
+    for (let d = 2000; d < 2005; d++) { _test.noteKnowledge(s, d); _test.records(s, d); }
+    expect(b.records).toContain(T.tally);
+    s.alive[ppl[1]] = 0;
+    for (let d = 2005; d < 2400; d++) { _test.noteKnowledge(s, d); _test.records(s, d); }
+    expect(ppl.slice(2).some((i) => s.alive[i] && _test.hasK(s, i, T.tally))).toBe(true);
+  });
+});
