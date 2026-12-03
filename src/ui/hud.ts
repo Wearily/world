@@ -84,7 +84,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ export class Hud {
     frame(x, button('normal'), 0);
     x.onclick = () => this.close();
     p.appendChild(el('div', { display: 'flex', alignItems: 'center', gap: '10px', borderBottom: `3px solid ${UI.paperDeep}`, paddingBottom: '8px' }, undefined,
-      img(icon(m.icon), 12), el('div', { font: `600 ${T.head} ${font}` }, m.name), x));
+      img(icon(m.icon), 12), el('div', { font: `600 ${T.head} ${font}` }, this.open === 'bands' ? `${m.name} (${(this.detail?.bands ?? []).filter((b) => b.size > 0).length})` : m.name), x));
     p.appendChild(body);
     this.modal.appendChild(p);
     this.modal.style.display = this.shade.style.display = 'block';
