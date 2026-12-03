@@ -453,6 +453,7 @@ const DRAW: Record<string, (p: Painter) => void> = {
   hungry: (p) => { p.hline(1, 10, 5, wood); p.hline(2, 9, 6, wood); p.hline(3, 8, 7, woodD); },
   cold: (p) => { p.vline(6, 1, 10, skyL); p.hline(1, 10, 6, skyL); p.line(2, 2, 10, 10, skyL); p.line(10, 2, 2, 10, skyL); },
   burial: (p) => { p.ellipse(6, 9, 5, 2, stoneD); p.ellipse(6, 7, 3.5, 2, stone); p.ellipse(6, 5, 2, 1.5, stone); },
+  map: (p) => { p.rect(1, 2, 10, 8, paper); for (const x of [4, 8]) for (let y = 2; y < 10; y++) p.set(x, y, hex('#d8c08a')); for (const [x, y] of [[2, 7], [3, 6], [5, 6], [6, 5], [7, 5], [9, 4], [10, 3]] as Pt[]) p.set(x, y, hex('#a83a3a')); },
   day: (p) => { p.ellipse(6, 6, 3, 3, gold); for (const [x, y] of [[6, 1], [6, 11], [1, 6], [11, 6], [2, 2], [10, 2], [2, 10], [10, 10]] as Pt[]) p.set(x, y, gold); },
   season: (p) => { p.ellipse(6, 6, 4, 2.5, moss); p.line(2, 9, 9, 3, mossD); },
   people: (p) => { person(p, 4, 3, wood); person(p, 8, 3, woodL); },

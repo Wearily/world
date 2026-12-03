@@ -161,6 +161,8 @@ export interface Society {
   /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
    *  that have any; `path` is 0 none, 1 faint track, 2 trail, 3 path; `pathVersion` bumps when a level changes */
   wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
+  /** who claims the land: one band id per TERR×TERR-tile cell (-1 none), recomputed every few days; `territoryVersion` bumps on change */
+  territory: Int16Array; territoryVersion: number;
   /** once-only milestones already told in the chronicle (the first tent, the first pit house…) */
   firsts: Set<string>;
   /** bands that have lost a camp to a flood: they keep off the flood plain from then on */
@@ -497,7 +499,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [],
-    wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, firsts: new Set(), floodWary: new Set(),
+    wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, territory: new Int16Array(Math.ceil(world.width / TERR) * Math.ceil(world.height / TERR)).fill(-1), territoryVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
@@ -2143,6 +2145,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily && day % 5 === 0) timed('leaders', () => leaders(s, day));
   if (daily) timed('ruins', () => ruins(s, day));
   if (daily) lastOfKind(s, fauna, day);
+  if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
   if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); }
   updatePresence(s);
@@ -3856,6 +3859,43 @@ function factionLeaving(s: Society, b: Band, size: number): number[] {
 // follows only if the scouts come back with word of something clearly better. Farmers move
 // whole villages only after disaster; they spread by daughter hamlets founded on free land nearby.
 
+/** Size (tiles) of a territory cell. */
+export const TERR = 4;
+/**
+ * Who claims the land (docs/PROGRESSION.md §7, track 4): round each band's home, land it knows,
+ * out to a reach that grows with its numbers and its standing (settled peoples, chiefs, kings);
+ * where two reaches meet, the nearer and bigger claim wins.
+ */
+function territoryDaily(s: Society, w: WorldData) {
+  const cols = Math.ceil(w.width / TERR), rows = Math.ceil(w.height / TERR);
+  const next = new Int16Array(cols * rows).fill(-1), best = new Float32Array(cols * rows);
+  for (const b of s.bands) {
+    const n = bandSize(s, b.id), c = s.camps[b.camp];
+    if (!n || !c) continue;
+    const era = bandEra(s, b);
+    const reach = (10 + 3.5 * Math.sqrt(n)) * (era >= 2 ? 1.2 : 1) * (b.chief ? 1.15 : 1) * (b.polity ? 1.2 : 1);
+    const weight = Math.sqrt(n) * (1 + 0.1 * era);
+    const R = reach * 1.25;
+    const x0 = Math.max(0, Math.floor((c.x - R) / TERR)), x1 = Math.min(cols - 1, Math.floor((c.x + R) / TERR));
+    const y0 = Math.max(0, Math.floor((c.y - R) / TERR)), y1 = Math.min(rows - 1, Math.floor((c.y + R) / TERR));
+    for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
+      const tx = X * TERR + TERR / 2, ty = Y * TERR + TERR / 2;
+      // a claim is not a circle: it bulges along some ways and falls short along others
+      const a = Math.atan2(ty - c.y, tx - c.x), r = reach * (1 + 0.14 * Math.sin(3 * a + b.id * 1.7) + 0.08 * Math.sin(5 * a + b.id * 0.9));
+      const d = Math.hypot(tx - c.x, ty - c.y);
+      if (d > r) continue;
+      const t = Math.min(w.height - 1, ty) * w.width + Math.min(w.width - 1, tx);
+      if (w.elevation[t] < SEA_LEVEL || isWater(w.biome[t]) || landAt(b, tx, ty) < 1) continue; // water, or land they have never even heard of
+      const claim = weight * (1 - d / r) + 1e-3;
+      const k = Y * cols + X;
+      if (claim > best[k]) { best[k] = claim; next[k] = b.id; }
+    }
+  }
+  let changed = false;
+  for (let k = 0; k < next.length; k++) if (next[k] !== s.territory[k]) { changed = true; break; }
+  if (changed) { s.territory = next; s.territoryVersion++; }
+}
+
 /** Size (tiles) of one cell of a band's mental map. */
 const RC = 16;
 let rangeCols = 40, landCells = 0;
@@ -5087,7 +5127,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

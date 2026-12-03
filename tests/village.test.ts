@@ -382,3 +382,43 @@ describe('the land remembers', () => {
     }
   });
 });
+
+describe('territory', () => {
+  it('two bands split the land between them, on land only, and the same claims give the same map', async () => {
+    const { TERR } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 36; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 60, true);
+    expect(s.bands.length).toBe(2);
+    const [a, b] = s.bands;
+    // put the daughter's camp a little way off, as if it had arrived
+    let bx = c0.x + 40, by = c0.y;
+    for (let k = 0; k < 64; k++) { const x = c0.x + 40 * Math.cos(k / 10), y = c0.y + 40 * Math.sin(k / 10), t = Math.floor(y) * world.width + Math.floor(x); if (world.elevation[t] > 0.45) { bx = x; by = y; break; } }
+    s.camps.push({ ...c0, id: s.camps.length, x: bx, y: by, structures: [], band: b.id });
+    b.camp = s.camps.length - 1; b.move = null;
+    for (const band of [a, b]) band.range.fill(3);
+    _test.territoryDaily(s, world);
+    const cols = Math.ceil(world.width / TERR);
+    const owner = (x: number, y: number) => s.territory[Math.floor(y / TERR) * cols + Math.floor(x / TERR)];
+    expect(owner(c0.x, c0.y)).toBe(a.id);
+    let mine = 0, theirs = 0, wet = 0;
+    for (let k = 0; k < s.territory.length; k++) {
+      const id = s.territory[k];
+      if (id === a.id) mine++; else if (id === b.id) theirs++;
+      const tx = (k % cols) * TERR + TERR / 2, ty = Math.floor(k / cols) * TERR + TERR / 2, t = ty * world.width + tx;
+      if (id >= 0 && world.elevation[t] < 0.4) wet++;
+    }
+    expect(mine).toBeGreaterThan(0);
+    expect(theirs).toBeGreaterThan(0);
+    expect(wet).toBe(0);
+    const v = s.territoryVersion, before = s.territory.slice();
+    _test.territoryDaily(s, world);
+    expect(s.territoryVersion).toBe(v);
+    expect([...s.territory]).toEqual([...before]);
+  });
+});
