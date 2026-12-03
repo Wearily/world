@@ -1,4 +1,4 @@
-# Build the game and publish it to GitHub Pages (https://wearily.github.io/world/).
+# Build the game and publish it to GitHub Pages (https://world.akayvan.com/).
 name: Deploy to GitHub Pages
 
 on:

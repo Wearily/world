@@ -2,7 +2,7 @@
 
 2D pixel-art island civilization sim. Vite + TypeScript + PixiJS v8, simulation running in a Web Worker.
 
-**Live:** https://wearily.github.io/world/ (deployed by `.github/workflows/pages.yml` on every push to `main`).
+**Live:** https://world.akayvan.com/ (deployed by `.github/workflows/pages.yml` on every push to `main`).
 
 ```bash
 npm install
