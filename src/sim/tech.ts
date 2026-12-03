@@ -218,4 +218,43 @@ export const TECH_RULES: TechRule[] = [
     rate: (x) => SLOW * (x.knows('printing') || !aged(x, 'alphabet', 60) || !aged(x, 'school', 30) || !x.knows('coinage') || !(x.knows('iron') || x.knows('bronze')) ? 0 : 1 / 600),
     how: () => 'cast each letter in metal, set them in a frame, inked them and pressed paper on them: the same page, again and again',
   },
+  // ── era 8: the early modern world ──
+  {
+    // saltpetre scraped from dung heaps and byres, charcoal from the woods; found by tinkering scholars or smiths
+    key: 'gunpowder',
+    rate: (x) => SLOW * (x.knows('gunpowder') || !aged(x, 'iron', 60) || !(x.knows('monastery') || x.knows('school')) || x.herdN < 6 || x.land.timber < 0.05 ? 0 : (0.5 + x.ways[W.war] + x.ways[W.craft]) / 500),
+    how: () => 'ground saltpetre from the dung heaps with charcoal and sulphur: the powder flashes and bursts, and an iron tube of it throws a ball through a wall',
+  },
+  {
+    key: 'oceanShips',
+    rate: (x) => SLOW * (x.knows('oceanShips') || !aged(x, 'compass', 20) || !x.knows('harbour') || x.land.timber < 0.08 ? 0 : bias(x, 'sea') / 450),
+    how: () => 'built deep-bellied ships with three masts that sail against the wind: no sea is too wide now',
+  },
+  {
+    key: 'banking',
+    rate: (x) => SLOW * (x.knows('banking') || !aged(x, 'coinage', 40) || !x.knows('guild') || !(x.knows('alphabet') || x.knows('writing')) ? 0 : bias(x, 'trade') / 450),
+    how: () => 'the moneychangers lent at interest and paid by written letter between towns: trade on credit',
+  },
+  {
+    // asking and testing needs readers, printed books, schools and some quiet years
+    key: 'science',
+    rate: (x) => SLOW * (x.knows('science') || !aged(x, 'printing', 20) || !x.knows('school') || !x.peace ? 0 : 1 / 500),
+    how: () => 'measured and tried instead of quoting the old books, and printed what they found for others to test: science',
+  },
+  {
+    key: 'army',
+    rate: (x) => SLOW * (x.knows('army') || !(x.polity === 'crown' || x.polity === 'empire') || !aged(x, 'coinage', 30) || x.size < 100 ? 0 : (0.5 + x.ways[W.war]) / 450),
+    how: () => 'paid soldiers the year round from the taxes, drilled them and armed them alike: a standing army answering to the crown',
+  },
+  {
+    key: 'manufactory',
+    rate: (x) => SLOW * (x.knows('manufactory') || !aged(x, 'guild', 30) || !x.knows('coinage') || !(x.knows('mill') || x.knows('windmill')) || x.size < 100 ? 0 : bias(x, 'craft') / 500),
+    how: () => 'set many hands under one roof by the mill, each doing one step of the work: cloth and nails by the cartload',
+  },
+  {
+    // the lords and the crown hedge the common land for sheep and their own farms
+    key: 'enclosure',
+    rate: (x) => SLOW * (x.knows('enclosure') || !aged(x, 'rotation', 30) || x.herdN < 12 || !(x.polity === 'feudal' || x.polity === 'crown' || x.polity === 'empire') ? 0 : 1 / 450),
+    how: () => 'hedged the common fields into private holdings for sheep and better farming: more food from the land, and families turned off it',
+  },
 ];

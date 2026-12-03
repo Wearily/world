@@ -262,9 +262,9 @@ export interface Band {
   /** how many of its people work at each craft (by CRAFT index; refreshed daily) */
   crafts?: number[];
 }
-export type Polity = 'king' | 'temple' | 'league' | 'empire' | 'republic' | 'riders' | 'feudal' | 'crown';
+export type Polity = 'king' | 'temple' | 'league' | 'empire' | 'republic' | 'riders' | 'feudal' | 'crown' | 'absolute';
 /** a war king's line: a kingdom, an empire grown from one, a feudal lordship or a crown ruling through officials */
-const royal = (b: Band) => b.polity === 'king' || b.polity === 'empire' || b.polity === 'feudal' || b.polity === 'crown';
+const royal = (b: Band) => b.polity === 'king' || b.polity === 'empire' || b.polity === 'feudal' || b.polity === 'crown' || b.polity === 'absolute';
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
 /** Make band b the current context (its camp, move, memory…) for the code that follows. */
@@ -821,7 +821,7 @@ function specialists(s: Society, day: number) {
     const settled = !!c && c.base && c.left < 0 && !b.move && size >= 30;
     const store = c ? (c.food + c.dried) / Math.max(1, size) : 0;
     const want = [0, 0, 0, 0, 0];
-    if (settled && store >= 1.2) {
+    if (settled && store >= (bt(b, 'banking') ? 1.0 : 1.2)) {
       const built = (k: StructureKind) => c!.structures.some((t) => t.kind === k && t.progress >= 1);
       if (built('smithy')) want[CRAFT.smith] = Math.min(3, Math.floor(size / 25));
       if (built('kiln')) want[CRAFT.potter] = Math.min(3, Math.floor(size / 30));
@@ -870,7 +870,7 @@ export const GLAD = { paired: 1, child: 2, feast: 3, free: 4, harvest: 5 } as co
 const GLAD_WHY = ['', 'newly paired', 'a new child', 'the feast', 'free again', 'a good harvest'];
 export function glad(s: Society, i: number, why: number, days: number) { if (days >= s.cheer[i]) { s.cheer[i] = days; s.cheerWhy[i] = why; } }
 
-interface BandMood { hunger: number; fear: boolean; sick: boolean; crowd: number; shelter: boolean; house: boolean; ale: boolean; winter: boolean; rites: boolean; assembly: boolean }
+interface BandMood { enclosed: boolean; absolute: boolean; hunger: number; fear: boolean; sick: boolean; crowd: number; shelter: boolean; house: boolean; ale: boolean; winter: boolean; rites: boolean; assembly: boolean }
 function bandMoodCtx(s: Society, b: Band, day: number): BandMood {
   const c = campOf(s, b);
   const size = bandSize(s, b.id);
@@ -879,13 +879,15 @@ function bandMoodCtx(s: Society, b: Band, day: number): BandMood {
     hunger: hunger(s, b),
     fear: (b.raided ?? -999) > day - DAYS_PER_YEAR || (b.grudge ?? []).some((g) => g >= 0.8),
     sick: !!b.sick,
-    crowd: size / (COMFORT[Math.min(7, bandEra(s, b))] * (b.polity === 'temple' ? 1.25 : 1)),
+    crowd: size / (COMFORT[Math.min(8, bandEra(s, b))] * (b.polity === 'temple' ? 1.25 : 1)),
     shelter: done('house') || done('longhouse') || done('pithouse') || done('tent'),
     house: done('house') || done('longhouse'),
     ale: bt(b, 'brewing'),
     winter: Math.floor((day % DAYS_PER_YEAR) / DAYS_PER_SEASON) === 3,
     rites: (b.crafts?.[CRAFT.priest] ?? 0) > 0,
     assembly: b.polity === 'republic',
+    enclosed: bt(b, 'enclosure'),
+    absolute: b.polity === 'absolute',
   };
 }
 
@@ -931,6 +933,8 @@ export function moodFactors(s: Society, i: number, day: number, ctx?: BandMood):
     if (x.ale && adult) add('ale', 0.03);
     if (x.rites) add('the rites', 0.03);
     if (x.assembly && s.age[i] >= ADULT) add('a say in the assembly', 0.03);
+    if (x.enclosed && s.age[i] >= ADULT && s.craft[i] === 0) add('the commons hedged', -0.04);
+    if (x.absolute && s.age[i] >= ADULT) add('no say under the crown', -0.02);
   }
   return f;
 }
@@ -1351,17 +1355,17 @@ function marryOut(s: Society, i: number, day: number): number {
  * small chance, so one band parts at 24 and the next holds on to 35. Who goes is a cluster: the
  * most discontented family and the families closest to it, not a fixed share.
  */
-const COMFORT = [22, 28, 42, 65, 100, 150, 200, 260]; // the size each era holds together without strain
+const COMFORT = [22, 28, 42, 65, 100, 150, 200, 260, 330]; // the size each era holds together without strain
 function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number, force = false) {
   const size = bandSize(s, b.id);
   if (s.move || !s.camps[s.camp] || day - b.founded < 20) return;
   const faction = factionLeaving(s, b, size);
   const era = bandEra(s, b);
   const r = s.rng;
-  let comfort = COMFORT[Math.min(7, era)];
+  let comfort = COMFORT[Math.min(8, era)];
   if (b.polity === 'temple') comfort *= 1.25; // the gods' house holds them together
   if (b.polity === 'republic' || bt(b, 'law')) comfort *= 1.15;
-  if (bt(b, 'guild') || b.polity === 'crown') comfort *= 1.1; // guilds and officials give a big town its order // disputes go to the judges and the assembly, not out of the gate
+  if (bt(b, 'guild') || b.polity === 'crown' || bt(b, 'manufactory')) comfort *= 1.1; // guilds and officials give a big town its order // disputes go to the judges and the assembly, not out of the gate
   const L = b.leader ?? -1;
   if (L >= 0 && s.alive[L] && s.band[L] === b.id && s.standing[L] > 0.5) comfort *= 1.15; // a leader they all listen to
   if (s.tradition.talkItOut) comfort *= 1.1; // quarrels talked out at the fire
@@ -1513,9 +1517,9 @@ function strength(s: Society, b: Band): number {
     n += s.sex[i] === 1 ? 1 : 0.5;
     mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
-  n *= (bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; a king's war band; riders
+  n *= (bt(b, 'gunpowder') ? 1.35 : 1) * (bt(b, 'army') ? 1.3 : 1) * (bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'manufactory') ? 10 : bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; a king's war band; riders
   const c = campOf(s, b);
-  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? 1.4 : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
+  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? (s.bands.some((o) => bt(o, 'gunpowder')) ? 1.1 : 1.4) : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
 
 /** An able man of the band if there is one (else any adult), for a fight. */
@@ -1626,8 +1630,8 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       continue;
     }
     // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
-    const reach = 60 * (bt(a, 'wheel') || bt(b, 'wheel') ? 1.4 : 1) * (bt(a, 'sail') || bt(b, 'sail') ? 1.5 : 1) * (bt(a, 'riding') || bt(b, 'riding') ? 1.3 : 1) * (bt(a, 'harbour') || bt(b, 'harbour') ? 1.3 : 1) * (bt(a, 'compass') || bt(b, 'compass') ? 1.3 : 1);
-    if (d < reach && aff > 0.1 && r() < 0.1 * (bt(a, 'market') || bt(b, 'market') ? 1.6 : 1) * (bt(a, 'coinage') || bt(b, 'coinage') ? 1.4 : 1) * (a.league !== undefined && a.league === b.league ? 1.5 : 1) * (a.crafts?.[CRAFT.trader] || b.crafts?.[CRAFT.trader] ? 1.3 : 1) * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
+    const reach = 60 * (bt(a, 'wheel') || bt(b, 'wheel') ? 1.4 : 1) * (bt(a, 'sail') || bt(b, 'sail') ? 1.5 : 1) * (bt(a, 'riding') || bt(b, 'riding') ? 1.3 : 1) * (bt(a, 'harbour') || bt(b, 'harbour') ? 1.3 : 1) * (bt(a, 'compass') || bt(b, 'compass') ? 1.3 : 1) * (bt(a, 'oceanShips') || bt(b, 'oceanShips') ? 1.5 : 1);
+    if (d < reach && aff > 0.1 && r() < 0.1 * (bt(a, 'market') || bt(b, 'market') ? 1.6 : 1) * (bt(a, 'coinage') || bt(b, 'coinage') ? 1.4 : 1) * (bt(a, 'banking') || bt(b, 'banking') ? 1.3 : 1) * (a.league !== undefined && a.league === b.league ? 1.5 : 1) * (a.crafts?.[CRAFT.trader] || b.crafts?.[CRAFT.trader] ? 1.3 : 1) * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -2172,6 +2176,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     // and come to compete for land (real foragers grew far slower: ~0.01%/yr over the long run)
     let rate = yrs < 1 ? 0.12 : yrs < 5 ? 0.025 : yrs < 50 ? 0.006 : 0.04; // per year
     if (s.energy[i] < 0.3) rate *= 2.5;
+    if (bt(s.bands[s.cur], 'science')) rate *= 0.85; // physicians who measure and test
     rate *= 1 + 2 * stress;
     if (crowd > 40) rate *= 1 + (crowd - 40) / (bt(s.bands[s.cur], 'aqueduct') ? 60 : 30); // a crowded village breeds disease (less with clean water and drains)
     const ep = s.bands[s.cur]?.sick;
@@ -2591,7 +2596,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
-      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(bt(s.bands[s.cur], 'guild') ? 6 : 3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)) * (bt(s.bands[s.cur], 'iron') ? 1.1 : 1) * (bt(s.bands[s.cur], 'mill') || bt(s.bands[s.cur], 'windmill') ? 1.1 : 1) * (bt(s.bands[s.cur], 'heavyPlough') ? 1.15 : 1) * (bt(s.bands[s.cur], 'rotation') ? 1.1 : 1); // metal sickles and hoes; iron ploughshares; flour from the mill; the heavy clay turned; rested fields
+      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(bt(s.bands[s.cur], 'manufactory') ? 10 : bt(s.bands[s.cur], 'guild') ? 6 : 3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)) * (bt(s.bands[s.cur], 'iron') ? 1.1 : 1) * (bt(s.bands[s.cur], 'mill') || bt(s.bands[s.cur], 'windmill') ? 1.1 : 1) * (bt(s.bands[s.cur], 'heavyPlough') ? 1.15 : 1) * (bt(s.bands[s.cur], 'rotation') ? 1.1 : 1) * (bt(s.bands[s.cur], 'enclosure') ? 1.12 : 1); // metal sickles and hoes; iron ploughshares; flour from the mill; the heavy clay turned; rested fields
       c.food += crop;
       s.foodIn += crop;
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
@@ -2727,7 +2732,10 @@ export function bandEra(s: Society, b: Band): number {
   // a city: a town with iron and the institutions of a state (letters, law or money)
   const city = town && bt(b, 'iron') && (bt(b, 'alphabet') || bt(b, 'law') || bt(b, 'coinage')) && bandSize(s, b.id) >= 60;
   // a borough: a city fed by the new farming, with a castle, a monastery or guilds
-  if (city && (bt(b, 'heavyPlough') || bt(b, 'rotation') || bt(b, 'windmill')) && (bt(b, 'castle') || bt(b, 'monastery') || bt(b, 'guild')) && bandSize(s, b.id) >= 80) return 7;
+  const borough = city && (bt(b, 'heavyPlough') || bt(b, 'rotation') || bt(b, 'windmill')) && (bt(b, 'castle') || bt(b, 'monastery') || bt(b, 'guild')) && bandSize(s, b.id) >= 80;
+  // a capital: printing or science, and an army, a bank or manufactories, 100+ people
+  if (borough && (bt(b, 'printing') || bt(b, 'science')) && (bt(b, 'army') || bt(b, 'banking') || bt(b, 'manufactory')) && bandSize(s, b.id) >= 100) return 8;
+  if (borough) return 7;
   if (city) return 6;
   if (town) return 5;
   if (b.chief && c && c.left < 0) return 4;
@@ -3010,7 +3018,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     for (const o of s.bands) {
       if (o.id === b.id || (b.affinity[o.id] ?? 0) < 0.2 || !bandSize(s, o.id)) continue;
       const oc = campOf(s, o);
-      if (!oc || Math.hypot(oc.x - c.x, oc.y - c.y) > 60 * (bt(b, 'sail') ? 1.5 : 1) * (bt(b, 'compass') ? 1.3 : 1)) continue;
+      if (!oc || Math.hypot(oc.x - c.x, oc.y - c.y) > 60 * (bt(b, 'sail') ? 1.5 : 1) * (bt(b, 'compass') ? 1.3 : 1) * (bt(b, 'oceanShips') ? 1.5 : 1)) continue;
       friends++;
       oc.ore ??= oreNear(w.ore, w.width, w.height, oc.x, oc.y, 10);
       friendsOre |= oc.ore;
@@ -3034,7 +3042,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     };
     for (const rule of TECH_RULES) {
       const p = rule.rate(x);
-      if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1)) learnT(s, who, rule.key, day, rule.how(x));
+      if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1) * (bt(b, 'science') ? 1.4 : 1)) learnT(s, who, rule.key, day, rule.how(x));
     }
     // what the knowledge raises
     const place = (k: StructureKind, r0: number, r1: number, gap: number, ok?: (t: number) => boolean) => {
@@ -3135,6 +3143,11 @@ function polityDaily(s: Society, day: number) {
     } else if ((b.polity === 'king' || b.polity === 'empire' || b.polity === 'feudal') && bt(b, 'law') && bt(b, 'coinage') && (bt(b, 'writing') || bt(b, 'alphabet')) && size >= 80 && r() < 0.04) {
       b.polity = 'crown';
       say(`${lead} of ${b.name} rules through paid officials who keep the accounts and the law: the crown, not the lords, holds the land.`);
+    }
+    // era 8: a crown with a standing army no longer needs the lords or the assembly
+    if ((b.polity === 'crown' || b.polity === 'empire') && bt(b, 'army') && r() < 0.05) {
+      b.polity = 'absolute';
+      say(`${lead} of ${b.name} rules alone with a standing army behind the throne; the lords come to court and the old councils no longer meet.`);
     }
     // league members warm to each other
     if (b.league !== undefined) for (const o of s.bands) if (o.id < b.id && o.league === b.league && bandSize(s, o.id)) shiftAffinity(s, b.id, o.id, 0.02);
@@ -3400,7 +3413,7 @@ function feuds(s: Society, day: number) {
   if (day % DAYS_PER_YEAR === 26) for (const a of live) {
     const ac = campOf(s, a);
     if (!a.chief || !ac) continue;
-    const na = bandSize(s, a.id), king = royal(a), empire = a.polity === 'empire' || a.polity === 'crown', lord = a.polity === 'feudal';
+    const na = bandSize(s, a.id), king = royal(a), empire = a.polity === 'empire' || a.polity === 'crown' || a.polity === 'absolute' || bt(a, 'army'), lord = a.polity === 'feudal';
     if (a.polity === 'republic') continue; // the assembly takes no tribute
     a.tributaries = 0;
     for (const b of live) {
@@ -3500,7 +3513,7 @@ function leaders(s: Society, day: number) {
     const era = bandEra(s, b);
     if (era > (b.eraSeen ?? 0)) {
       b.eraSeen = era;
-      const text = ['', `${b.name} have a home they come back to every winter.`, `${b.name} now live in a hamlet the year round, with fields and houses.`, `${b.name} have grown into a village.`, `${b.name} are now a chiefdom.`, `${b.name} have become a town.`, `${b.name} have become a city.`, `${b.name} have become a borough, with a charter of its own.`][era];
+      const text = ['', `${b.name} have a home they come back to every winter.`, `${b.name} now live in a hamlet the year round, with fields and houses.`, `${b.name} have grown into a village.`, `${b.name} are now a chiefdom.`, `${b.name} have become a town.`, `${b.name} have become a city.`, `${b.name} have become a borough, with a charter of its own.`, `${b.name} have become a capital: presses, counting houses and barracks.`][era];
       if (text) event(s, day, text);
     }
     let best = -1, bv = -Infinity;

@@ -58,6 +58,15 @@ describe('tech rules', () => {
     expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage']))).toBe(0); // no metal for the type
     expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage', 'iron']))).toBeGreaterThan(0);
   });
+  it('early modern: gunpowder from dung and scholars, armies for crowns, enclosure for lords', () => {
+    expect(rate('gunpowder', ctx({}, ['iron', 'school']))).toBeGreaterThan(0);
+    expect(rate('gunpowder', ctx({ herdN: 0 }, ['iron', 'school']))).toBe(0); // no dung heaps, no saltpetre
+    expect(rate('army', ctx({ size: 120 }, ['coinage']))).toBe(0); // no crown to pay it
+    expect(rate('army', ctx({ size: 120, polity: 'crown' }, ['coinage']))).toBeGreaterThan(0);
+    expect(rate('enclosure', ctx({ herdN: 20, polity: 'feudal' }, ['rotation']))).toBeGreaterThan(0);
+    expect(rate('enclosure', ctx({ herdN: 20, polity: 'republic' }, ['rotation']))).toBe(0);
+    expect(rate('science', ctx({ peace: false }, ['printing', 'school']))).toBe(0);
+  });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
     expect(rate('wheel', ctx({ herdKey: 'goat' }, ['ard']))).toBe(0);

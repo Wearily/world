@@ -314,6 +314,38 @@ const DRAW: Record<string, (p: Painter) => void> = {
     p.vline(1, 0, 11, woodD); p.vline(10, 0, 11, woodD); p.hline(1, 10, 0, woodD); p.vline(6, 1, 4, C('#8a909a'));
     p.rect(3, 4, 6, 1, wood); p.rect(2, 7, 8, 4, paper); for (const y of [8, 9, 10]) p.hline(3, 8, y, y % 2 ? ink : C('#6a6a6a'));
   },
+  gunpowder: (p) => { // a cannon on a wheeled carriage with a puff of smoke
+    p.ellipse(3, 9, 2.4, 2.4, woodD); p.ellipse(3, 9, 1, 1, wood); p.line(2, 8, 9, 4, C('#3a3e46')); p.line(2, 9, 9, 5, C('#5a5e66')); p.line(3, 9, 9, 6, C('#3a3e46'));
+    p.rect(1, 9, 7, 2, wood); p.ellipse(10, 3, 1.6, 1.4, C('#c8c8c0')); p.ellipse(11, 1.5, 1, 1, C('#e0e0d8')); p.set(10, 4, C('#f0a040'));
+  },
+  oceanShips: (p) => { // a three-masted ship on waves
+    p.hline(0, 11, 11, sky); p.hline(1, 10, 10, skyL);
+    for (let x = 1; x <= 10; x++) p.vline(x, x < 3 || x > 8 ? 7 : 8, 9, x % 2 ? wood : woodD); p.hline(1, 10, 7, woodD);
+    for (const [x, h] of [[3, 3], [6, 0], [9, 3]] as Pt[]) { p.vline(x, h, 7, woodD); p.rect(x - 1, h + 1, 3, 4, paper); }
+    p.set(6, 0, red);
+  },
+  banking: (p) => { // a counting table: coins, a ledger and a written note
+    p.rect(0, 7, 12, 2, woodL); p.vline(1, 9, 11, woodD); p.vline(10, 9, 11, woodD);
+    p.rect(1, 2, 5, 5, paper); for (const y of [3, 5]) p.hline(2, 4, y, ink);
+    for (const [x, y] of [[8, 6], [9, 5], [8, 4]] as Pt[]) { p.ellipse(x, y, 1.6, 0.8, gold); } p.set(11, 6, gold); p.set(10, 3, ochre);
+  },
+  science: (p) => { // a lens over a printed sheet and a glass flask
+    p.rect(0, 6, 7, 6, paper); for (const y of [7, 9, 11]) p.hline(1, 5, y, ink);
+    p.ellipse(4, 4, 3, 3, ink); p.ellipse(4, 4, 2, 2, skyL); p.line(6, 6, 7, 8, woodD);
+    p.vline(10, 1, 4, C('#c8d8e0')); p.ellipse(10, 8, 2, 2.5, C('#c8d8e0')); p.ellipse(10, 9, 1.4, 1.2, C('#6fb070'));
+  },
+  army: (p) => { // a rank of soldiers with pikes
+    for (const x of [1, 4, 7, 10]) { p.rect(x, 6, 2, 4, red); p.set(x, 5, skin); p.set(x + 1, 5, skin); p.set(x, 4, ink); p.set(x + 1, 4, ink); p.vline(x, 10, 11, ink); p.vline(x + 1, 0, 9, woodD); p.set(x + 1, 0, C('#c8ccd4')); }
+  },
+  manufactory: (p) => { // a long workshop with a chimney and a water wheel
+    p.rect(1, 5, 10, 6, ochre); p.hline(0, 11, 4, C('#8a4a2a')); for (const x of [2, 5, 8]) p.rect(x, 7, 2, 2, C('#f0d060'));
+    p.rect(9, 1, 2, 4, stoneD); p.set(10, 0, C('#c8c8c0')); p.ellipse(1, 9, 2, 2, woodD); p.hline(0, 11, 11, sky);
+  },
+  enclosure: (p) => { // hedged fields with sheep, and a family walking away
+    p.rect(0, 0, 12, 12, C('#7a9a4a')); p.hline(0, 11, 5, C('#3a5a2a')); p.vline(6, 0, 11, C('#3a5a2a'));
+    for (const [x, y] of [[2, 2], [8, 8], [9, 2]] as Pt[]) { p.rect(x, y, 2, 1, paper); p.set(x, y + 1, ink); }
+    p.set(2, 9, red); p.set(2, 10, red); p.set(3, 10, skin); p.set(4, 9, ochre); p.set(4, 10, ochre);
+  },
   herbs: (p) => grid(p, [ // a bundle of healing leaves tied with cord, and a bowl
     '....l.l.....',
     '...lLlLl....',
@@ -468,6 +500,7 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs', herbs: 'herbs', canoe: 'canoe', bronze: 'bronze', arsenic: 'arsenic', wheel: 'wheel', riding: 'riding', sail: 'sail', salt: 'salt', cheese: 'cheese', brewing: 'brewing', tally: 'tally', writing: 'writing', temple: 'temple', market: 'market', walls: 'walls', irrigation: 'irrigation', terraces: 'terraces', streets: 'streets',
   iron: 'iron', alphabet: 'alphabet', law: 'law', coinage: 'coinage', mill: 'mill', harbour: 'harbour', aqueduct: 'aqueduct', school: 'school',
   heavyPlough: 'heavyPlough', rotation: 'rotation', windmill: 'windmill', castle: 'castle', monastery: 'monastery', guild: 'guild', compass: 'compass', printing: 'printing',
+  gunpowder: 'gunpowder', oceanShips: 'oceanShips', banking: 'banking', science: 'science', army: 'army', manufactory: 'manufactory', enclosure: 'enclosure',
 };
 
 const cache = new Map<string, string>();

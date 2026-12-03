@@ -111,6 +111,14 @@ export const TECH: Discovery[] = [
   { key: 'guild', name: 'Guilds', how: 'the masters of each craft bound together: they train apprentices and keep the work good', start: false },
   { key: 'compass', name: 'The compass', how: 'a needle of lodestone that always points one way: ships cross open sea out of sight of land', start: false },
   { key: 'printing', name: 'Printing', how: 'letters cut in metal, inked and pressed: a hundred books in the time it took to copy one', start: false },
+  // the early modern world (docs/PROGRESSION.md era 8)
+  { key: 'gunpowder', name: 'Gunpowder', how: 'saltpetre from dung heaps, charcoal and sulphur ground together: a powder that bursts, and guns that bring down walls', start: false },
+  { key: 'oceanShips', name: 'Ocean ships', how: 'deep hulls, several masts and sails to beat against the wind: ships that cross any sea', start: false },
+  { key: 'banking', name: 'Banking', how: 'money lent at interest and paid by written order: a merchant can trade far beyond his own purse', start: false },
+  { key: 'science', name: 'Science', how: 'questions settled by measuring and trying, written down and printed for others to test', start: false },
+  { key: 'army', name: 'A standing army', how: 'soldiers paid all year from the taxes, drilled and armed by the crown', start: false },
+  { key: 'manufactory', name: 'Manufactories', how: 'many hands under one roof, each doing one step of the work, driven by the mill', start: false },
+  { key: 'enclosure', name: 'Enclosure', how: 'the common fields hedged into private holdings for sheep and better farming: more food, and families with no land', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
