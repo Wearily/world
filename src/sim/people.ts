@@ -223,6 +223,8 @@ export interface Band {
   lastRaid?: number;
   /** a chiefdom: the leader's line holds the leadership, neighbours bring tribute, captives stay thralls */
   chief?: boolean;
+  /** the highest era it has reached (for the chronicle) */
+  eraSeen?: number;
 }
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
@@ -918,6 +920,8 @@ function bandRelations(s: Society, day: number) {
     // the leaders' tempers colour every meeting: peaceable ones smooth things over
     const tempers = leadTemper(s, a) + leadTemper(s, b);
     if (d < 60 && tempers < -0.6) shiftAffinity(s, a.id, b.id, 0.003);
+    // hungry bands on the same ground blame each other for the empty country
+    if (d < 40 && (a.stress ?? 0) + (b.stress ?? 0) > 0.5) shiftAffinity(s, a.id, b.id, -0.006 * Math.max(0.3, 1 + 0.5 * tempers));
     if (d < 20 && !together) {
       shiftAffinity(s, a.id, b.id, -0.01 * Math.max(0.3, 1 + 0.4 * tempers));
       if ((a.affinity[b.id] ?? 0) < -0.1 && r() < 0.15) {
@@ -960,6 +964,8 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   const mine = s.band[i];
   const aff = s.bands[host].affinity[mine] ?? 0;
   if (s.pack[i] >= 0 && aff > -0.3) tradeArrive(s, i, s.bands[host], day);
+  // now and then a visit goes wrong: an insult, a theft, a rivalry over a woman, and it comes to blows
+  if (s.rng() < (aff < 0 ? 0.05 : 0.012) * Math.max(0.3, 1 + s.temper[i])) brawl(s, i, host, day);
   if (aff > -0.1) {
     shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
@@ -971,6 +977,25 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
     s.visitT[i] = 0.9; // a short stay
   }
   s.visitT[i] += 0.01;
+}
+
+/** A fight at another band's fire: someone is hurt, now and then killed (a blood debt). */
+function brawl(s: Society, i: number, host: number, day: number) {
+  const r = s.rng;
+  const j = fighter(s, host, r);
+  if (j < 0 || j === i) return;
+  const mine = s.band[i];
+  const [loser, winner] = r() < 0.5 + 0.2 * (s.temper[j] - s.temper[i]) ? [i, j] : [j, i];
+  const hard = r() < 0.12 ? 0.9 + r() * 0.4 : 0.15 + r() * 0.35; // seldom a killing blow
+  s.health[loser] -= hard; s.wounded[loser] = day; s.woundedBy[loser] = s.band[winner];
+  feel(s, loser, EMOTE.Hurt, 1); feel(s, winner, EMOTE.Anger, 0.8);
+  bump(s, loser, winner, -0.6); bump(s, winner, loser, -0.3);
+  addGrudge(s, s.bands[s.band[loser]], s.band[winner], 0.2);
+  shiftAffinity(s, mine, host, -0.12);
+  const why = ['an insult', 'a stolen spear', 'a woman', 'an old grudge', 'meat not shared'][Math.floor(r() * 5)];
+  event(s, day, `At the fire of ${s.bands[host].name}, ${s.name[i]} of ${s.bands[mine].name} and ${s.name[j]} came to blows over ${why}; ${s.name[loser]} was ${hard > 0.8 ? 'badly hurt' : 'hurt'}.`);
+  log(s, i, day, `Fought ${s.name[j]} of ${s.bands[host].name} over ${why}.`);
+  if (loser === i) s.visitT[i] = 1.2; // sent home
 }
 
 function endVisit(s: Society, i: number, day: number) {
@@ -1059,7 +1084,9 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const size = bandSize(s, b.id);
   if (s.move || !s.camps[s.camp] || day - b.founded < 20) return;
   const faction = factionLeaving(s, b, size);
-  if (size <= 30 && !faction.length) return;
+  // a farming village holds more people together than a band can (stores, houses, fields to share)
+  const era = bandEra(s, b);
+  if (size <= (era >= 4 ? 110 : era === 3 ? 70 : era === 2 ? 45 : 30) && !faction.length) return;
   const c = s.camps[s.camp];
   const r = s.rng;
   // families of this band, and how content each is with the rest
@@ -1093,7 +1120,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const id = s.bands.length;
   const nb: Band = {
     id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp,
-    affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known],
+    affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known], eraSeen: b.eraSeen,
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
     // customs carry over, with a little drift (a new band does some things its own way)
@@ -2720,6 +2747,13 @@ function leaders(s: Society, day: number) {
   const r = s.rng;
   for (const b of s.bands) {
     if (bandSize(s, b.id) === 0) continue;
+    // milestones: the band becomes something new
+    const era = bandEra(s, b);
+    if (era > (b.eraSeen ?? 0)) {
+      b.eraSeen = era;
+      const text = ['', `${b.name} have a home they come back to every winter.`, `${b.name} now live in a hamlet the year round, with fields and houses.`, `${b.name} have grown into a village.`, `${b.name} are now a chiefdom.`][era];
+      if (text) event(s, day, text);
+    }
     let best = -1, bv = -Infinity;
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 22 * YEAR && s.visiting[i] < 0) { const v = voice(s, i); if (v > bv) { bv = v; best = i; } }
     if (best < 0) continue;
