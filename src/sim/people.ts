@@ -4229,7 +4229,19 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (s.taskT[i] > 20) s.task[i] = Task.Idle;
       break;
     }
-    case Task.Return: home(); break;
+    case Task.Return: {
+      // a long way from camp and running low: eat what they carry, or stop to pick what grows here
+      // (people walking home from far off, or held up by a stream, starved with the store full)
+      if (s.energy[i] < 0.3 && c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 4) {
+        if (s.carryFood[i] > 0.01) { const t = Math.min(s.carryFood[i], 0.02); s.carryFood[i] -= t; s.energy[i] += t; s.foodField += t; break; }
+        const vt = tileOf(w, s.x[i], s.y[i]);
+        if (vt >= 0) {
+          const got = eco.berries[vt] > 0.03 ? graze(eco, vt, 'berries', 0.015) * 3 : graze(eco, vt, 'shrub', 0.005) * 2.8 + graze(eco, vt, 'grass', 0.009) * 1.8;
+          if (got > 0.002) { s.energy[i] += got; s.foodField += got; break; }
+        }
+      }
+      home(); break;
+    }
     case Task.Sleep: {
       if (!c || s.visiting[i] >= 0 || s.move?.started || scouting(s, i)) break; // visitors, scouts and trekkers sleep where they are
       const [hx, hy] = campSpot(s, i);
