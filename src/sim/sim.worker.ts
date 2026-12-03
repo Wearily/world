@@ -6,12 +6,16 @@ import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
-import { ALL_KNOWLEDGE, K, kBit, kWord } from './knowledge';
+import { ALL_KNOWLEDGE, K, K2, kBit, kWord } from './knowledge';
 import { HERD_NAMES, Task, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
-import type { FaunaSnapshot, FromSim, NatureSnapshot, SocietySnapshot, ToSim, WeatherSnapshot } from './protocol';
+import { isWater } from './biomes';
+import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
+import { TASK_CANOE, type FaunaSnapshot, type FromSim, type NatureSnapshot, type SocietySnapshot, type ToSim, type WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
 
 let world: WorldData | null = null;
+/** does anyone in band b know this (second mask)? */
+const bandKnows2 = (b: { id: number }, bit: number) => { const s = society; if (!s) return false; for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.knows2[i] & bit) return true; return false; };
 let weather: Weather | null = null;
 let eco: Ecology | null = null;
 let fauna: Fauna | null = null;
@@ -119,6 +123,7 @@ function societySnapshot(): SocietySnapshot | undefined {
       (s.task[i] === Task.Travel && years >= 15 ? (s.uid[i] % 2 ? 32 : 16) : 0) |
       (dogs.has(s.band[i]) && years >= 15 && (s.hunterPref[i] > 0.5 || s.uid[i] % 4 === 0) ? 128 : 0);
     if (s.pack[i] >= 0) out.flags[k] |= 112; // a trader's pack (food + wood + meat bits together)
+    if (s.task[i] === Task.Fish && world) { const ti = Math.floor(s.y[i]) * world.width + Math.floor(s.x[i]); if (ti >= 0 && ti < world.biome.length && isWater(world.biome[ti])) out.task[k] = TASK_CANOE; }
     k++;
   }
   // the camp in use plus the last few abandoned ones (their traces)
@@ -167,7 +172,7 @@ function sendDetail() {
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
     const c = s.camps[b.camp];
     const herd = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
-    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
   send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
   sentPaths = s.pathVersion;

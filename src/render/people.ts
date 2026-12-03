@@ -5,7 +5,7 @@
 
 import { Container, Sprite, Texture } from 'pixi.js';
 import { COL, Painter, hex } from './sprites/painter';
-import type { SocietySnapshot } from '../sim/protocol';
+import { TASK_CANOE, type SocietySnapshot } from '../sim/protocol';
 import { Task } from '../sim/people';
 import { TILE } from './constants';
 import { bakeTribesman, type Dir, type Role, type SpriteSet } from './sprites/tribesman';
@@ -145,7 +145,23 @@ export function dog(coat: number, frame: number, lying: boolean): Texture {
   return t;
 }
 
+let canoeTex: Texture | null = null;
+/** A dugout: a hollowed log, dark inside, with a paddle resting across it. */
+function canoe(): Texture {
+  if (canoeTex) return canoeTex;
+  const p = new Painter(20, 6);
+  const wood = hex('#7a5232'), dark = hex('#4a3020'), light = hex('#9a6c42');
+  p.hline(2, 17, 1, light); p.rect(1, 2, 18, 2, wood); p.hline(2, 17, 4, dark);
+  p.hline(4, 15, 2, dark); // the hollow
+  p.set(0, 2, wood); p.set(19, 2, wood); // blunt ends
+  p.line(13, 0, 17, 3, hex('#b08a5a')); // paddle
+  p.outline(COL.outline);
+  canoeTex = p.toTexture();
+  return canoeTex;
+}
+
 interface Person {
+  boat?: Sprite;
   dog?: Sprite;
   s: Sprite; set: SpriteSet; key: string; carry: Sprite; bubble: Sprite; emote: number;
   px: number; py: number; tx: number; ty: number;
@@ -191,7 +207,7 @@ export class PeopleLayer {
       p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k]; p.emote = f.emote[k];
       p.seen = this.gen;
     }
-    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); p.dog?.destroy(); this.live.delete(uid); }
+    for (const [uid, p] of this.live) if (p.seen !== this.gen) { p.s.destroy(); p.carry.destroy(); p.bubble.destroy(); p.dog?.destroy(); p.boat?.destroy(); this.live.delete(uid); }
     if (this.gen % 300 === 0 && sets.size > this.live.size + 16) {
       for (const p of this.live.values()) if (!p.s.destroyed) p.s.texture = p.set.down[0]; // nothing points at a freed frame
       sweepSets(new Set([...this.live.values()].map((p) => p.set)));
@@ -221,6 +237,7 @@ export class PeopleLayer {
       p.carry.visible = false;
       p.bubble.visible = false;
       if (p.dog) p.dog.visible = false;
+      if (p.boat) p.boat.visible = false;
       if (!vis) continue;
       if (p.emote && this.bubbles) {
         p.bubble.texture = emoteTex(p.emote);
@@ -242,6 +259,17 @@ export class PeopleLayer {
       else if (WORK.has(p.task)) tex = p.set.work[dir][Math.floor((now + uid * 37) / 420) % 2];
       else if (SIT.has(p.task)) tex = p.set.sit[dir];
       else tex = p.set[dir][0];
+      if (p.task === TASK_CANOE) {
+        // afloat: sitting in a dugout that bobs on the water
+        tex = p.set.sit[dir === 'up' || dir === 'down' ? 'right' : dir];
+        if (!p.boat) { p.boat = new Sprite(canoe()); p.boat.anchor.set(0.5, 1); this.view.addChild(p.boat); }
+        const bob = Math.floor((now + uid * 41) / 500) % 2;
+        p.boat.scale.set(dir === 'left' ? -1 : 1, 1);
+        p.boat.position.set(Math.round(x), Math.round(y) + 1 + bob);
+        p.boat.zIndex = y + 0.2;
+        p.boat.visible = true;
+        p.s.position.set(Math.round(x), Math.round(y) - 1 + bob);
+      }
       if (p.s.texture !== tex) p.s.texture = tex;
       if (uid === this.selected && this.marker) { this.marker.position.set(Math.round(x), Math.round(y) - (sleeping ? 9 : 19) - (Math.floor(now / 300) % 2)); this.marker.zIndex = 1e9; this.marker.visible = true; }
       // a dog at heel: trots behind when they walk, lies beside them otherwise

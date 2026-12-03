@@ -15,7 +15,7 @@ describe('stock raids', () => {
     const c0 = _test.campOf(s, s.bands[0])!;
     for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
     computeFamilies(s);
-    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
     expect(s.bands.length).toBe(2);
     const [a, b] = s.bands;
     const ca = _test.campOf(s, a)!;
@@ -100,7 +100,7 @@ describe('traders', () => {
     const c0 = _test.campOf(s, s.bands[0])!;
     for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
     computeFamilies(s);
-    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
     const [a, b] = s.bands;
     const ca = _test.campOf(s, a)!;
     if (b.camp === a.camp) {
@@ -137,7 +137,7 @@ describe('feuds and raids', () => {
     const c0 = _test.campOf(s, s.bands[0])!;
     for (let k = 0; k < 24; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (8 + k) * 40);
     computeFamilies(s);
-    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
     const [a, b] = s.bands;
     const ca = _test.campOf(s, a)!;
     if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
@@ -193,6 +193,8 @@ describe('the village era', () => {
     s.marks.push({ kind: 'stone', x: c.x + 3, y: c.y + 3, day: 0, style: 0, name: b.name });
     b.leader = [...Array(s.n).keys()].find((i) => s.alive[i] && s.age[i] > 25 * 40)!;
     s.standing[b.leader] = 1;
+    // the ways a home with a herd, fields, a kiln-to-be and a standing stone comes to have
+    b.culture = { ways: [0, 0.7, 0.7, 0.1, 0, 0, 0.3, 0.3] };
     _test.useBand(s, b);
     let mask = 0, mask2 = 0;
     const who = b.leader;
@@ -208,5 +210,59 @@ describe('the village era', () => {
     expect(bandEra(s, b)).toBeGreaterThanOrEqual(3);
     expect(b.chief).toBe(true);
     expect(bandEra(s, b)).toBe(4);
+  });
+});
+
+describe('band fission', () => {
+  const setup = (extra: number) => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < extra; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    return { world, eco, fauna, s };
+  };
+  it('no fixed size: a crowded band parts within a few years, the party is a share of it, and those who stay are still a band', () => {
+    const { world, eco, fauna, s } = setup(36); // ~50 people, far past what a band holds together
+    const size0 = _test.bandSize(s, 0);
+    let day = 40;
+    for (; day < 40 + 4 * 40 && s.bands.length === 1; day++) _test.maybeSplit(s, world, eco, fauna, s.bands[0], day);
+    expect(s.bands.length).toBe(2);
+    expect(day).toBeGreaterThan(40); // not on the first day it was weighed
+    const left = _test.bandSize(s, 1);
+    expect(left).toBeGreaterThan(size0 * 0.25);
+    expect(size0 - left).toBeGreaterThanOrEqual(8);
+  });
+  it('a band at an easy size seldom splits', () => {
+    const { world, eco, fauna, s } = setup(3); // ~17 people
+    for (let day = 40; day < 40 + 3 * 40; day++) _test.maybeSplit(s, world, eco, fauna, s.bands[0], day);
+    expect(s.bands.length).toBe(1);
+  });
+});
+
+describe('outbreaks', () => {
+  it('a sickness runs its course, kills only some, passes to visitors, and leaves the band safe for years', async () => {
+    const { DAYS_PER_YEAR } = await import('../src/sim/clock');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (8 + k) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    _test.catchSickness(s, a, null, 50);
+    expect(a.sick).toBeTruthy();
+    _test.catchSickness(s, b, a, 52);
+    expect(b.sick?.name).toBe(a.sick!.name);
+    const until = a.sick!.until;
+    for (let d = 50; d <= until; d++) _test.epidemics(s, d);
+    expect(a.sick).toBeNull();
+    expect(a.immune!).toBeGreaterThan(until + 5 * DAYS_PER_YEAR);
+    _test.catchSickness(s, a, b, until + 1); // still immune
+    expect(a.sick).toBeNull();
   });
 });

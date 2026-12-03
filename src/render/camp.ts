@@ -10,6 +10,7 @@ import { TILE } from './constants';
 import { COL, Painter, hex } from './sprites/painter';
 import { animalFrames } from './sprites/animals';
 import { buildingTexture } from './sprites/buildings';
+import { houseArt } from './sprites/houses';
 
 // ── art ─────────────────────────────────────────────────────────────────────
 const tex = new Map<string, Texture>();
@@ -591,10 +592,13 @@ export class CampLayer {
           const g = Math.round((st.grow ?? 0) * 5) / 5, sown = Math.round(st.progress * 7) / 7;
           const stubble = st.progress === 0 && g === 0 && c.age > 20;
           add(art(`field:${sown}:${g}:${stubble}`, () => field(st.progress === 0 && stubble ? 1 : sown, g, stubble)), px, py + 16, -1e6 + py - 1);
-        } else if (st.kind === 'house') {
-          add(art(`house:${c.active}`, () => house(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
-        } else if (st.kind === 'longhouse') {
-          add(art(`longhouse:${c.active}`, () => longhouse(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+        } else if (st.kind === 'house' || st.kind === 'longhouse') {
+          // the band's own form (from its land); old houses without one keep the first daubed roundhouse
+          const long = st.kind === 'longhouse', vr = Math.floor(hash2(Math.round(st.x * 4), Math.round(st.y * 4), 77) * 4);
+          const t = st.style ? art(`h:${st.style}:${long}:${c.active}:${vr}`, () => houseArt(st.style!, long, c.active, vr))
+            : long ? art(`longhouse:${c.active}`, () => longhouse(c.active)) : art(`house:${c.active}`, () => house(c.active));
+          const sp = add(t, px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+          if (vr === 3 && !long) sp.scale.x = -1; // some face the other way
         } else if (st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy') {
           // village buildings come from the building catalog art (stage follows the work done)
           const id = st.kind === 'smithy' ? 'workshop' : st.kind;

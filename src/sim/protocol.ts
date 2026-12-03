@@ -61,7 +61,7 @@ export interface SocietySnapshot {
   dir: Uint8Array;
   /** 0 still, 1 walk, 2 run */
   moving: Uint8Array;
-  /** index into people.TASK_NAMES */
+  /** index into people.TASK_NAMES; TASK_CANOE = fishing from a dugout out on the water (drawn in a canoe) */
   task: Uint8Array;
   /** skin | hair << 2 | long hair << 5 */
   look: Uint8Array;
@@ -106,7 +106,7 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** graves and middens on the land */
@@ -126,3 +126,6 @@ export interface PersonDetail {
   x: number; y: number;
   log: { day: number; text: string }[];
 }
+
+/** A person-snapshot task value: fishing afloat in a dugout canoe. */
+export const TASK_CANOE = 200;

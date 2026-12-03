@@ -157,6 +157,32 @@ const DRAW: Record<string, (p: Painter) => void> = {
     '..sesssess..',
     '..sssssss...',
     '...sssss....'], { r: red, y: gold, g: C('#a87a20'), G: gold, s: skin, e: ink }),
+  canoe: (p) => grid(p, [ // a dugout on the water with a paddle
+    '........p...',
+    '.......p....',
+    '......p.....',
+    '.....p......',
+    '............',
+    'wwwwwwwwwwww',
+    '.LLLLLLLLLL.',
+    'LdddddddddddL'.slice(0, 12),
+    '.LLLLLLLLLL.',
+    'wwbwwwwwbwww',
+    'bwwwwbwwwwwb',
+    '............'], { p: C('#b08a5a'), w: C('#4a7ab0'), b: C('#7aa8d8'), L: C('#7a5232'), d: C('#4a3020') }),
+  herbs: (p) => grid(p, [ // a bundle of healing leaves tied with cord, and a bowl
+    '....l.l.....',
+    '...lLlLl....',
+    '..lLl.lLl...',
+    '...lLlLl.l..',
+    '....lLl.lLl.',
+    '.....c..lLl.',
+    '.....c...l..',
+    '.....c......',
+    '.bbbbbbbbb..',
+    '.bGGGGGGGb..',
+    '..bbbbbbb...',
+    '...bbbbb....'], { l: C('#4a8a3a'), L: C('#7ab85a'), c: C('#a8865a'), b: C('#8a5a32'), G: C('#5a7a3a') }),
   monuments: (p) => { // a standing stone with lichen, over the ground
     p.hline(1, 10, 11, C('#7e7858')); p.hline(2, 9, 10, C('#6e6a50'));
     for (let y = 1; y <= 10; y++) { const l = y < 3 ? 5 : 4, r = y < 3 ? 6 : 7; p.hline(l, r, y, stone); p.set(r, y, stoneD); }
@@ -295,7 +321,7 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   nets: 'nets', sewnClothing: 'sewnClothing', caching: 'caching', cookingRoots: 'cookingRoots', ochre: 'ochre',
   bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending', sowing: 'sowing',
   houses: 'houses', herding: 'herding', granary: 'granary', milking: 'milking', palisade: 'palisade', monuments: 'monuments',
-  kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs',
+  kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs', herbs: 'herbs', canoe: 'canoe',
 };
 
 const cache = new Map<string, string>();
