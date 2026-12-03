@@ -25,6 +25,7 @@ export interface CardHooks {
 }
 
 export class PersonCard {
+  private knownScroll = { uid: -1, top: 0 };
   private box = el('div', { position: 'fixed', left: '10px', bottom: '10px', width: '400px', display: 'none', pointerEvents: 'auto', zIndex: '15', font: `${T.body} ${font}`, color: UI.text });
   private shownKey = '';
 
@@ -96,7 +97,10 @@ export class PersonCard {
     for (const c of p.children) fam.appendChild(kin('birth', 'Child', c));
     if (fam.childElementCount) card.appendChild(fam);
     // what they know
-    const known = el('div', { display: 'flex', flexWrap: 'wrap', gap: '4px' });
+    // two rows show; more scroll (the scroll position is kept while the card refreshes)
+    const known = el('div', { display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: `${28 * S + 4}px`, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: `${UI.woodDark} transparent` });
+    const keep = this.knownScroll.uid === p.uid ? this.knownScroll.top : 0;
+    known.onscroll = () => { this.knownScroll = { uid: p.uid, top: known.scrollTop }; };
     for (const key of p.knows) {
       const d = KNOWLEDGE.find((x) => x.key === key);
       const s = el('div', { width: `${14 * S}px`, height: `${14 * S}px`, display: 'flex', alignItems: 'center', justifyContent: 'center' }, undefined, img(icon(KNOWLEDGE_ICON[key] ?? 'idea'), 10));
@@ -106,6 +110,7 @@ export class PersonCard {
       known.appendChild(s);
     }
     card.appendChild(known);
+    requestAnimationFrame(() => { known.scrollTop = keep; });
     // diary: the last few lines, newest first
     const diary = el('div', { display: 'flex', flexDirection: 'column', gap: '4px', font: `${T.small} ${font}`, borderTop: `3px solid ${UI.paperDeep}`, paddingTop: '6px' });
     for (const e of p.log.slice().reverse().slice(0, 4)) diary.appendChild(el('div', { display: 'flex', gap: '6px', alignItems: 'flex-start' }, undefined, img(icon(eventIcon(e.text)), 6), el('span', {}, e.text)));

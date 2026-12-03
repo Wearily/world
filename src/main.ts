@@ -216,7 +216,7 @@ async function start() {
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
   (window as unknown as { __game: unknown }).__game = { app, camera, spriteSetCount, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
 
-  // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower,
+  // Speed: one bare label top-right (no background). Click or '.' = faster, ',' = slower, Shift+'.' = MAX, Shift+',' = 1x,
   // Space = pause (the label turns red while paused).
   // MAX: the worker runs as many ticks as fit (it reports how fast that is)
   const MAX = 100000;
@@ -245,8 +245,11 @@ async function start() {
       paused = !paused;
       applySpeed();
     }
-    if (e.key === '.') stepSpeed(1);
-    if (e.key === ',') stepSpeed(-1);
+    // Shift+. ('>') jumps to max, Shift+, ('<') back to 1x (e.code keeps it layout-proof)
+    if (e.shiftKey && (e.key === '>' || e.code === 'Period')) { chosen = MAX; applySpeed(); }
+    else if (e.shiftKey && (e.key === '<' || e.code === 'Comma')) { chosen = 1; applySpeed(); }
+    else if (e.key === '.') stepSpeed(1);
+    else if (e.key === ',') stepSpeed(-1);
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads

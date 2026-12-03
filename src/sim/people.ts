@@ -147,6 +147,8 @@ export interface Society {
   family: Int32Array;
   /** what i thinks of j (−1..1) at [i * MAX_PEOPLE + j]; standing (respect) per person; generosity (a trait) */
   opinion: Float32Array; standing: Float32Array; generosity: Float32Array;
+  /** temper (a trait): −1 peaceable … 1 fierce; it matters most in the one a band listens to */
+  temper: Float32Array;
   /** days of grief left after losing someone close */
   grief: Float32Array;
   /** a feeling shown over the head for a moment (EMOTE), and how much longer (days) */
@@ -192,6 +194,8 @@ export interface Band {
   known: number[];
   camp: number; move: Society['move']; home: Society['home']; forage: number; embers: number;
   tradition: Society['tradition']; places: Place[];
+  /** the one it listens to (person index, −1 none) and their name (for the chronicle) */
+  leader?: number; leaderName?: string;
   /** the land it knows (cells of RC tiles: 0 unknown, 1 heard of, 2 seen, 3 walked) */
   range: Uint8Array;
   /** pressure to leave (0..1, remembered over a season), scouts out, their last word, when last sent */
@@ -392,7 +396,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
-    opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), grief: new Float32Array(N),
+    opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
     bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), wounded: new Int32Array(N).fill(-1), defected: new Int32Array(N).fill(-1),
@@ -441,6 +445,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   // a tendency, not a rule: in most forager groups men did more of the big-game hunting
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
+  s.temper[i] = Math.max(-1, Math.min(1, (r() + r() - 1) * 1.1));
   s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
@@ -860,8 +865,11 @@ function bandRelations(s: Society, day: number) {
     const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
     // crowding the same ground: the game thins and tempers fray
     const together = !!s.gathering && s.gathering.bands.includes(a.id) && s.gathering.bands.includes(b.id);
+    // the leaders' tempers colour every meeting: peaceable ones smooth things over
+    const tempers = leadTemper(s, a) + leadTemper(s, b);
+    if (d < 60 && tempers < -0.6) shiftAffinity(s, a.id, b.id, 0.003);
     if (d < 20 && !together) {
-      shiftAffinity(s, a.id, b.id, -0.01);
+      shiftAffinity(s, a.id, b.id, -0.01 * Math.max(0.3, 1 + 0.4 * tempers));
       if ((a.affinity[b.id] ?? 0) < -0.1 && r() < 0.15) {
         const x = pick(s, a.id, r), y = pick(s, b.id, r);
         if (x >= 0 && y >= 0) {
@@ -998,7 +1006,9 @@ function marryOut(s: Society, i: number, day: number): number {
  */
 function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number) {
   const size = bandSize(s, b.id);
-  if (size <= 30 || s.move || !s.camps[s.camp] || day - b.founded < 20) return;
+  if (s.move || !s.camps[s.camp] || day - b.founded < 20) return;
+  const faction = factionLeaving(s, b, size);
+  if (size <= 30 && !faction.length) return;
   const c = s.camps[s.camp];
   const r = s.rng;
   // families of this band, and how content each is with the rest
@@ -1010,8 +1020,8 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     return n ? sum / n : 0;
   };
   const order = [...fams.entries()].map(([f, ms]) => ({ f, ms, k: mood(ms) + r() * 0.1 })).sort((a, b2) => a.k - b2.k);
-  const leaving: number[] = [];
-  for (const fam of order) { if (leaving.length >= size * 0.45) break; leaving.push(...fam.ms); }
+  const leaving: number[] = [...faction];
+  if (!faction.length) for (const fam of order) { if (leaving.length >= size * 0.45) break; leaving.push(...fam.ms); }
   const adults = leaving.filter((i) => s.age[i] >= ADULT);
   if (adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return;
   // somewhere to go: good land a few days off
@@ -1044,10 +1054,13 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
   s.bands.push(nb);
   nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]);
+  nb.leader = lead; nb.leaderName = s.name[lead];
+  if (faction.length) { nb.affinity[b.id] = 0.1; b.affinity[id] = 0.1; } // they part on cool terms
   for (const i of leaving) { s.band[i] = id; set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (let j = 0; j < s.n; j++) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
-  event(s, day, `The band had grown to ${size}. ${leaving.length} of them, the families of ${[...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ')}, left to make their own band: ${nb.name}.`);
+  if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
+  else event(s, day, `The band had grown to ${size}. ${leaving.length} of them, the families of ${[...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ')}, left to make their own band: ${nb.name}.`);
   // the new band's home field leads to its new site
   useBand(s, nb); buildHomeField(s, w); keepBand(s, nb);
   useBand(s, b);
@@ -1193,15 +1206,17 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
     // cattle raiding: hostile bands within a night's walk of a herd
     if (d < 45 && aff < -0.25 && (ca.herd || cb.herd) && r() < 0.03) {
       const [thief, victim] = cb.herd && (!ca.herd || r() < 0.5) ? [a, b] : [b, a];
-      stockRaid(s, thief, victim, day);
+      if (r() < Math.max(0.2, 1 + leadTemper(s, thief))) stockRaid(s, thief, victim, day);
     }
     // hostile neighbours
     if (d < 24 && aff < -0.15 && !a.move && !b.move) {
-      if (aff < -0.35 && r() < 0.05 + (-aff - 0.35) * 0.25) clash(s, a, b, day);
+      const fierce = Math.max(0.2, 1 + 0.8 * Math.max(leadTemper(s, a), leadTemper(s, b)));
+      if (aff < -0.35 && r() < (0.05 + (-aff - 0.35) * 0.25) * fierce) clash(s, a, b, day);
       const sa = strength(s, a), sb = strength(s, b);
       const ratio = Math.min(sa, sb) / Math.max(0.1, Math.max(sa, sb));
       const [weak, strong] = ratio < 0.85 ? (sa < sb ? [a, b] : [b, a]) : (ca.founded > cb.founded ? [a, b] : [b, a]);
-      if (r() < (ratio < 0.85 ? 0.3 : 0.12)) giveWay(s, w, eco, fauna, weak, strong, ratio, day);
+      // a fierce leader is slow to give ground; a peaceable one would rather move than fight
+      if (r() < (ratio < 0.85 ? 0.3 : 0.12) * Math.max(0.2, 1 - 0.7 * leadTemper(s, weak))) giveWay(s, w, eco, fauna, weak, strong, ratio, day);
       continue;
     }
     // friends in need
@@ -1209,7 +1224,7 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
       const pa = edible(ca) / na, pb = edible(cb) / nb;
       const [giver, gc, taker, tc, pg, pt, nt] = pa > pb ? [a, ca, b, cb, pa, pb, nb] : [b, cb, a, ca, pb, pa, na];
-      if (pg > 2.5 && pt < 0.5) {
+      if (pg > 2.5 - (leadGenerosity(s, giver) - 0.6) * 2.5 && pt < 0.5) { // a generous leader gives sooner
         const give = Math.min((pg - 1.5) * bandSize(s, giver.id), nt * 1.5);
         const fromDried = Math.min(gc.dried, give * 0.5), fromFood = Math.min(gc.food, give - fromDried);
         gc.dried -= fromDried; gc.food -= fromFood;
@@ -1510,6 +1525,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { settlingDown(s, w, fauna, day, phase); floodCheck(s, w, day); } keepBand(s, b); }
+  if (daily && day % 5 === 0) leaders(s, day);
   if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
   if (daily) { noteKnowledge(s, day); wearDaily(s); }
   updatePresence(s);
@@ -1606,6 +1622,12 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   // babies: mothers feed them
   const m = s.mother[i];
   if (s.age[i] < 2 * YEAR && m >= 0 && s.alive[m]) { s.energy[i] = Math.max(s.energy[i], 0.6); s.thirst[i] = 0.1; }
+  // a young child near its mother (or any grown kin of the band) is given water from her skin
+  else if (s.age[i] < 8 * YEAR && s.thirst[i] > 0.55) {
+    let giver = m >= 0 && s.alive[m] && Math.hypot(s.x[m] - s.x[i], s.y[m] - s.y[i]) < 5 ? m : -1;
+    if (giver < 0) for (let j = 0; j < s.n; j++) if (s.alive[j] && s.band[j] === s.band[i] && s.age[j] >= ADULT && s.thirst[j] < 0.5 && Math.hypot(s.x[j] - s.x[i], s.y[j] - s.y[i]) < 3) { giver = j; break; }
+    if (giver >= 0) { s.thirst[i] = 0.25; s.thirst[giver] = Math.min(1, s.thirst[giver] + 0.1); }
+  }
   if (s.pregnant[i] > 0) {
     s.pregnant[i] -= DAY;
     if (s.pregnant[i] <= 0) {
@@ -1614,6 +1636,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       if (b >= 0) {
         s.mother[b] = i;
         s.band[b] = s.band[i];
+        { const dad = s.partner[i]; s.temper[b] = Math.max(-1, Math.min(1, (s.temper[i] + (dad >= 0 ? s.temper[dad] : 0)) * 0.3 + (s.rng() + s.rng() - 1) * 0.8)); }
         s.opinion[i * MAX_PEOPLE + b] = 0.8; s.opinion[b * MAX_PEOPLE + i] = 0.8;
         const dad = s.partner[i];
         if (dad >= 0) { s.opinion[dad * MAX_PEOPLE + b] = 0.7; s.opinion[b * MAX_PEOPLE + dad] = 0.7; }
@@ -1665,14 +1688,16 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   if (s.thirst[i] >= 1) return die(DeathCause.Thirst);
   if (s.health[i] <= 0) return die(s.wounded[i] >= 0 && day - s.wounded[i] < 20 ? DeathCause.Violence : s.cold[i] > 0.05 ? DeathCause.Cold : DeathCause.Predator);
   if (s.age[i] > s.lifespan[i]) return die(DeathCause.Age);
-  // illness and accidents: the everyday deaths of forager life. Roughly 40% of children never
+  // illness and accidents: the everyday deaths of forager life. About a third of children never
   // reach adulthood; hunger, cold and a crowded camp (disease) make it worse (docs/EARLY-LIFE.md)
   {
     const yrs = s.age[i] / YEAR;
-    let rate = yrs < 1 ? 0.2 : yrs < 5 ? 0.045 : yrs < 50 ? 0.01 : 0.04; // per year
+    // eased for play: bands grow ~2–3% a year when fed, so over generations they fill the island
+    // and come to compete for land (real foragers grew far slower: ~0.01%/yr over the long run)
+    let rate = yrs < 1 ? 0.12 : yrs < 5 ? 0.025 : yrs < 50 ? 0.006 : 0.04; // per year
     if (s.energy[i] < 0.3) rate *= 2.5;
     rate *= 1 + 2 * stress;
-    if (crowd > 25) rate *= 1 + (crowd - 25) / 20;
+    if (crowd > 40) rate *= 1 + (crowd - 40) / 30; // a crowded village breeds disease
     if (s.rng() < rate / (YEAR * TICKS_PER_DAY)) return die(DeathCause.Illness);
   }
   // predators: a hungry big hunter may go for someone alone, away from the fire
@@ -2181,6 +2206,83 @@ export function bandEra(s: Society, b: Band): number {
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
   if ((c && c.base) || s.camps.some((o) => o.band === b.id && o.base)) return 1;
   return 0;
+}
+
+// ── leaders and factions ─────────────────────────────────────────────────────
+//
+// Forager bands had no chiefs, but they did have people others listened to: a good hunter, a
+// steady talker, an elder. Their temper showed in how the band dealt with its neighbours. When two
+// such people fell out, the band often split along that line, families following the one they
+// trusted. Hamlets keep the same: a headman who is first among equals.
+
+/** How a leader is spoken of. */
+export function temperWord(s: Society, i: number): string {
+  return s.temper[i] > 0.4 ? 'fierce' : s.temper[i] < -0.4 ? 'peaceable' : s.generosity[i] > 0.75 ? 'generous' : 'steady';
+}
+
+/** The temper (−1 peaceable … 1 fierce) of the one a band listens to (0 if none). */
+const leadTemper = (s: Society, b: Band) => (b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] ? s.temper[b.leader] : 0);
+const leadGenerosity = (s: Society, b: Band) => (b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] ? s.generosity[b.leader] : 0.6);
+
+/** How much the band would listen to i: respect, years, and the trust of the others. */
+function voice(s: Society, i: number): number {
+  const yrs = s.age[i] / YEAR;
+  let liked = 0, n = 0;
+  for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && s.band[j] === s.band[i] && s.age[j] >= ADULT) { liked += op(s, j, i); n++; }
+  return s.standing[i] + Math.min(25, yrs - 20) * 0.01 + (n ? liked / n : 0) * 0.5 - (yrs > 62 ? 0.3 : 0) - (s.health[i] < 0.4 ? 0.3 : 0);
+}
+
+/** Every few days: who the band listens to, and whether someone has taken that place. */
+function leaders(s: Society, day: number) {
+  const r = s.rng;
+  for (const b of s.bands) {
+    if (bandSize(s, b.id) === 0) continue;
+    let best = -1, bv = -Infinity;
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 22 * YEAR && s.visiting[i] < 0) { const v = voice(s, i); if (v > bv) { bv = v; best = i; } }
+    if (best < 0) continue;
+    const cur = b.leader ?? -1;
+    const gone = cur < 0 || !s.alive[cur] || s.band[cur] !== b.id;
+    if (gone) {
+      b.leader = best;
+      const who = `${s.name[best]}, ${temperWord(s, best)}`;
+      if (cur >= 0 && b.leaderName) event(s, day, `With ${b.leaderName} gone, ${b.name} now look to ${who}.`);
+      else event(s, day, `${b.name} look to ${who}, when there is something to decide.`);
+      b.leaderName = s.name[best];
+      continue;
+    }
+    if (best !== cur && bv > voice(s, cur) + 0.25 && r() < 0.15) {
+      event(s, day, `${s.name[best]} (${temperWord(s, best)}) has come to have more say in ${b.name} than ${s.name[cur]}.`);
+      if (op(s, cur, best) < 0) { bump(s, cur, best, -0.1); feel(s, cur, EMOTE.Anger); }
+      b.leader = best; b.leaderName = s.name[best];
+    }
+  }
+}
+
+/**
+ * A band past 18 with a rival to its leader (much respected, and on bad terms with the leader)
+ * can break apart early: the families who trust the rival more go with them.
+ * Returns the people who leave (empty if no faction split now).
+ */
+function factionLeaving(s: Society, b: Band, size: number): number[] {
+  const L = b.leader ?? -1;
+  if (size <= 18 || L < 0 || !s.alive[L] || s.band[L] !== b.id) return [];
+  const lv = voice(s, L);
+  let rival = -1, rv = -Infinity;
+  for (let i = 0; i < s.n; i++) if (i !== L && member(s, i) && s.age[i] >= 22 * YEAR && op(s, i, L) < -0.15) { const v = voice(s, i); if (v > rv) { rv = v; rival = i; } }
+  if (rival < 0 || rv < lv * 0.75 - 0.05 || s.rng() > 0.05) return [];
+  const fams = new Map<number, number[]>();
+  for (let i = 0; i < s.n; i++) if (member(s, i)) { const f = s.family[i]; if (!fams.has(f)) fams.set(f, []); fams.get(f)!.push(i); }
+  const leaving: number[] = [];
+  for (const ms of fams.values()) {
+    if (ms.includes(L)) continue;
+    if (ms.includes(rival)) { leaving.push(...ms); continue; }
+    const ad = ms.filter((i) => s.age[i] >= ADULT);
+    if (!ad.length) continue;
+    const lean = ad.reduce((a, i) => a + op(s, i, rival) - op(s, i, L), 0) / ad.length;
+    if (lean > 0.05) leaving.push(...ms);
+  }
+  if (leaving.length < size * 0.25 || leaving.length > size * 0.65) return [];
+  return leaving;
 }
 
 // ── the land a band knows, scouts, and long treks (migration) ─────────────────

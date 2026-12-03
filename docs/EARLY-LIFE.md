@@ -153,6 +153,13 @@ How far people really moved: foragers shift camp often but short (a day's walk, 
 - **Daughter bands** settle only on land the parent knows, clear of other bands' ground.
 - **What happens in practice:** on the six test seeds over 40 years, scouts go out a few times, but no band treks: bands stay small and well fed, so there's no pressure. That's the realistic outcome on a rich island with ~20 people. Treks will show up with hostility, famine or crowding.
 
+### 10. Leaders, factions and growth (built)
+
+- **Leaders:** every five days each band settles on who it listens to: the adult (22+) with the most respect, years and trust (respect + age up to 45 + how well the others think of them; very old or ill people less). On a death, the band turns to the next. A rival who clearly has more say can take that place.
+- **Temper:** a trait (−1 peaceable … 1 fierce, partly inherited). In a leader it shapes the band's dealings: fierce → more clashes, more stock raids, slower to give way; peaceable → more ready to move off, relations between two peaceable-led bands warm, crowding sours them less; a generous leader sends food to a hungry neighbour sooner.
+- **Factions:** in a band past 18, a respected rival (at least ¾ of the leader's say) who dislikes the leader can split it early (5% a day once it's like that): each family goes with whoever its adults think better of. The two bands part on cool terms (affinity 0.1, not 0.7).
+- **Growth:** illness death rates are eased for play (infants 0.12/yr, children 0.025, adults 0.006, crowding penalty from 40). Bands grow ~2–3% a year when fed: 14 → ~100–120 in 80 years, in 4–7 bands. That is far faster than real foragers (near zero over the long run), so the island fills within a playable time and bands start to compete.
+
 ## Sources this leans on (for whoever extends it)
 
 General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).
