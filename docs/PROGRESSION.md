@@ -211,16 +211,16 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 1: The land remembers (humans change their environment). Cap: none
 
-- **Wood runs out where people are many.**
+- **Wood runs out where people are many** (built: timber per building, firewood and charcoal per home, felled nearest first; gatherers walk further).
   - Houses, firewood, kilns, smelting (charcoal), ships and castles all draw on the woods round home, which ecology already grows.
   - Woods retreat from towns, and wood is fetched from further off (walking is the cost the sim already counts).
   - Wood scarcity pushes peat, then coal where the island has it (era 9).
 - **Cleared slopes erode.** Silt runs into the rivers and floods grow worse (the flood and silt fields exist), and terraces hold the soil.
-- **Fields tire.**
+- **Fields tire** (built: fertility per field, fallow staggered, dung and rotation slow it, silt renews; irrigation salts dry fields).
   - Fertility per field falls under the same crop year after year.
   - Fallow, manure from the herd and rotation restore it.
   - Irrigation in dry country salts the soil over centuries; abandoned salty fields stay bare.
-- **Game is hunted out.** Big game thins round towns (the fauna counts are real), hunters range further, and the chronicle records the last aurochs or bison of the island.
+- **Game is hunted out** (built: no migrants for a species people hunted to its last; the chronicle records the last one). Big game thins round towns (the fauna counts are real), hunters range further, and the chronicle records the last aurochs or bison of the island.
 - **Late:** marshes drained for fields; hedged fields (enclosure, built) visible as hedgerows.
 - **What you see:** the forest edge pulling back on the map, brown fallow, abandoned fields, hedges, scrub where a town fell.
 
@@ -255,7 +255,7 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 4: Between peoples. Cap: A
 
-- **Territory** drawn as a claimed area (from `range`), with borders. Rich spots (a tin lode, salt pans, a ford) become war aims.
+- **Territory** drawn as a claimed area (from `range`), with borders (built: T). Rich spots (a tin lode, salt pans, a ford) become war aims.
 - **Diplomacy:**
   - treaties, alliances, and marriages between ruling families (cross-band marriage exists);
   - hostages, and vassals (tribute exists).
@@ -294,12 +294,12 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 8: Legibility (the thinking is visible). Cap: none
 
-- **History view:**
+- **History view** (built: people by year with an era strip, in the Chronicle):
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
 - **Family trees and dynasties** on the person card.
 - **Map overlays:** territory, faith, trade routes, the knowledge map, wealth.
-- **"What next" for a band:** to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
+- **"What next" for a band** (built, in the Bands view): to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
 
 ### Track 9: Eras 9–12. Cap: B, then C
 
