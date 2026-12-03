@@ -73,6 +73,8 @@ export interface Structure {
 }
 export interface Camp {
   id: number;
+  /** trade goods the band carries (flint, shells, ochre) and the sources in reach of this camp (bits) */
+  goods?: Goods; src?: number;
   /** the band whose camp it is */
   band: number;
   x: number; y: number;
@@ -477,6 +479,7 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
       fire: ember ? 0.45 : 0, food: prev0.food * 0.35, wood: 1, meat: 0, dried: prev0.dried * 0.35, hides: 0, structures: [],
     };
     prev0.food *= 0.65; prev0.dried *= 0.65;
+    if (prev0.goods) { const g = prev0.goods; c.goods = { stone: g.stone * 0.35, shells: g.shells * 0.35, ochre: g.ochre * 0.35 }; g.stone *= 0.65; g.shells *= 0.65; g.ochre *= 0.65; }
     if (prev0.herd && prev0.herd.n >= 4) { const k = Math.floor(prev0.herd.n * 0.35); c.herd = { species: prev0.herd.species, n: k }; prev0.herd.n -= k; }
     c.structures.push({ kind: 'hearth', x, y: y + 0.3, progress: 0, angle: 0 });
     s.camps.push(c);
@@ -492,7 +495,9 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
     fire: ember ? 0.45 : 0, food: prev ? prev.food * 0.8 : 1.5, wood: prev ? Math.min(prev.wood, 3) : 2, meat: prev ? prev.meat * 0.8 : 0, dried: prev ? prev.dried : 0, structures: [],
     // hides come along, and so do the tents (rolled up: their hides go up again at the new camp)
     hides: prev ? prev.hides + prev.structures.filter((t) => t.kind === 'tent').length * TENT_HIDES : 0,
+    goods: prev?.goods ? { ...prev.goods } : undefined,
   };
+  if (prev?.goods) prev.goods = { stone: 0, shells: 0, ochre: 0 };
   // plan the camp: a hearth, a bed per adult, windbreaks on the windward side (not in a cave)
   c.structures.push({ kind: 'hearth', x, y: y + 0.3, progress: 0, angle: 0 });
   const wa = w.windAngle; // wind blows toward wa → it comes from wa + π
@@ -828,6 +833,8 @@ function feast(s: Society, day: number) {
   const people = g.bands.reduce((n, id) => n + bandSize(s, id), 0);
   const rich = food > people * 0.5;
   for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a] && s.bands[b]) tellLand(s.bands[a], s.bands[b]);
+  // a gathering is where most trading was done
+  for (const a of g.bands) for (const b of g.bands) if (a < b && s.bands[a] && s.bands[b]) { const ca = campOf(s, s.bands[a]), cb = campOf(s, s.bands[b]); if (ca && cb) for (let k = 0; k < 3; k++) exchange(s, s.bands[a], s.bands[b], ca, cb, day); }
   for (const a of g.bands) for (const b of g.bands) if (a < b) shiftAffinity(s, a, b, (rich ? 0.15 : 0.06) + (g.stone ? 0.06 : 0));
   if (rich && hc) {
     const share = Math.min(food * 0.5, people * 0.2);
@@ -1113,7 +1120,7 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
     set(s, i, Task.Return, `Going to live with ${to.name}`); log(s, i, day, why);
   }
   const c = campOf(s, from), tc = campOf(s, to);
-  if (c && tc) { tc.food += c.food * 0.5; tc.dried += c.dried; tc.meat += c.meat * 0.5; c.food = c.dried = c.meat = 0; }
+  if (c && tc) { tc.food += c.food * 0.5; tc.dried += c.dried; tc.meat += c.meat * 0.5; c.food = c.dried = c.meat = 0; if (c.goods) { const g = goodsOf(tc); g.stone += c.goods.stone; g.shells += c.goods.shells; g.ochre += c.goods.ochre; c.goods = undefined; } }
   if (c) { c.left = day; c.fire = 0; }
   from.move = null;
   if (s.cur === from.id) s.move = null;
@@ -1245,6 +1252,8 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       if (r() < (ratio < 0.85 ? 0.3 : 0.12) * Math.max(0.2, 1 - 0.7 * leadTemper(s, weak))) giveWay(s, w, eco, fauna, weak, strong, ratio, day);
       continue;
     }
+    // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
+    if (d < 60 && aff > 0.1 && r() < 0.1) exchange(s, a, b, ca, cb, day);
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -1541,6 +1550,7 @@ function adoptNearby(s: Society, c: Camp, day: number) {
   }
   c.structures.push(...taken);
   if (roofs.length || taken.some((t) => t.kind === 'field')) c.base = true;
+  if (!roofs.length && from?.band === s.cur) return; // their own old racks and plots: nothing to tell
   const what = roofs.length ? `${roofs.length > 1 ? `${roofs.length} empty houses` : 'an empty house'}` : 'the empty fields and stores';
   event(s, day, `They took over ${what} beside their camp${from && from.band !== s.cur ? `, left by ${s.bands[from.band]?.name ?? 'another band'}` : ''}.`);
 }
@@ -1617,7 +1627,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // hides go hard and rot unless worked; clothing, bags and covers use them up
     c.hides = Math.max(0, c.hides - (c.hides * 0.01 + (bandKnows(s, K.sewnClothing) ? crowd * 0.01 : 0)) * DAY);
   }
-  if (daily) { snareRound(s, fauna, day); rangeDaily(s, w, eco, fauna, day, phase); trekDaily(s, w, eco); }
+  if (daily) { snareRound(s, fauna, day); rangeDaily(s, w, eco, fauna, day, phase); trekDaily(s, w, eco); goodsDaily(s, w); }
   if (daily) { if (s.camps[s.camp]) adoptNearby(s, s.camps[s.camp], day); bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
@@ -2271,6 +2281,81 @@ export function bandEra(s: Society, b: Band): number {
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
   if ((c && c.base) || s.camps.some((o) => o.band === b.id && o.base)) return 1;
   return 0;
+}
+
+// ── goods: flint, shells, ochre, and exchange between bands ───────────────────
+//
+// Good stone, shells and red earth are found only in some places, but they travelled far:
+// Stone Age flint and shell beads turn up hundreds of km from their source, passed hand to hand
+// between bands on good terms. Here: bands pick up what is near their camp; good flint wears out
+// in use (without it the hunting is worse); shells and ochre are gifts that bind bands together.
+
+export type Goods = { stone: number; shells: number; ochre: number };
+export const GOOD_NAMES: Record<keyof Goods, string> = { stone: 'flint', shells: 'shells', ochre: 'ochre' };
+const SRC_STONE = 1, SRC_SHELLS = 2, SRC_OCHRE = 4;
+const GOOD_CAP: Goods = { stone: 30, shells: 30, ochre: 15 };
+
+/** Which sources lie within reach of a camp (worked out once, when it is made). */
+function campSources(w: WorldData, x: number, y: number): number {
+  let src = 0;
+  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+    const ti = tileOf(w, x + dx, y + dy);
+    if (ti < 0) continue;
+    const b = w.biome[ti], d2 = dx * dx + dy * dy;
+    if (d2 <= 64 && (b === Biome.Mountain || b === Biome.Cliffs || b === Biome.Badlands || w.terrain[ti] === 2)) src |= SRC_STONE;
+    if (d2 <= 25 && (b === Biome.Beach || b === Biome.Reef || b === Biome.Mangrove || b === Biome.Shallows)) src |= SRC_SHELLS;
+    if (d2 <= 64 && (b === Biome.Badlands || b === Biome.Desert || b === Biome.Cliffs)) src |= SRC_OCHRE;
+  }
+  return src;
+}
+
+const goodsOf = (c: Camp): Goods => (c.goods ??= { stone: 4, shells: 0, ochre: 0 });
+
+/** Once a day per band: pick up what is to hand, wear out flint, lose a little of the rest. */
+function goodsDaily(s: Society, w: WorldData) {
+  const c = s.camps[s.camp];
+  if (!c || c.left >= 0) return;
+  c.src ??= campSources(w, c.x, c.y);
+  const g = goodsOf(c);
+  let adults = 0;
+  for (let i = 0; i < s.n; i++) if (member(s, i) && s.age[i] >= ADULT) adults++;
+  if (c.src & SRC_STONE) g.stone = Math.min(GOOD_CAP.stone, g.stone + 0.05 * adults);
+  if (c.src & SRC_SHELLS) g.shells = Math.min(GOOD_CAP.shells, g.shells + 0.04 * adults);
+  if (c.src & SRC_OCHRE && bandKnows(s, K.ochre)) g.ochre = Math.min(GOOD_CAP.ochre, g.ochre + 0.03 * adults);
+  g.stone = Math.max(0, g.stone - 0.01 * adults);
+  g.shells *= 0.997; g.ochre *= 0.997;
+}
+
+/** Good flint to hand: hunting is a little surer with fine points than with whatever stone is near. */
+const flintFactor = (s: Society) => { const c = s.camps[s.camp]; return !c?.goods || c.goods.stone >= 0.5 ? 1 : 0.85; };
+
+/**
+ * Between two friendly bands within reach (called from bandDynamics): one with plenty of a good
+ * gives it to one with little, and gets what it lacks in return if the other has any to spare;
+ * a gift with nothing back is remembered (affinity) and does the giver's leader credit.
+ */
+function exchange(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number) {
+  const ga = goodsOf(ca), gb = goodsOf(cb);
+  const keys: (keyof Goods)[] = ['stone', 'shells', 'ochre'];
+  for (const k of keys) {
+    const [giver, gg, taker, tg] = ga[k] > gb[k] ? [a, ga, b, gb] : [b, gb, a, ga];
+    if (gg[k] < 6 || tg[k] > 2) continue;
+    const n = Math.min(5, gg[k] - 4);
+    gg[k] -= n; tg[k] += n;
+    // something back: whatever the taker has plenty of and the giver lacks
+    const back = keys.find((o) => o !== k && tg[o] >= 6 && gg[o] <= 2);
+    if (back) {
+      const m = Math.min(5, tg[back] - 4);
+      tg[back] -= m; gg[back] += m;
+      shiftAffinity(s, a.id, b.id, 0.03);
+      if (s.rng() < 0.4) event(s, day, `${giver.name} and ${taker.name} traded: ${GOOD_NAMES[k]} for ${GOOD_NAMES[back]}.`);
+    } else {
+      shiftAffinity(s, a.id, b.id, k === 'stone' ? 0.04 : 0.06);
+      if (giver.leader !== undefined && giver.leader >= 0 && s.alive[giver.leader]) s.standing[giver.leader] += 0.02;
+      if (s.rng() < 0.4) event(s, day, `${giver.name} gave ${taker.name} ${k === 'stone' ? 'good flint' : k === 'shells' ? 'strings of shells' : 'red ochre'} as a gift.`);
+    }
+    return;
+  }
 }
 
 // ── leaders and factions ─────────────────────────────────────────────────────
@@ -3068,7 +3153,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         let helpers = 0;
         for (let k = 0; k < s.n; k++) if (k !== i && s.alive[k] && s.task[k] === Task.Hunt && Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) < 5) helpers++;
         const young = fauna.age[j] < sp.maturity;
-        const chance = (0.22 + (bow ? 0.2 : knows(s.knows[i], K.spear) ? 0.12 : 0) + (bandKnows(s, K.dogs) ? 0.08 : 0) + helpers * 0.1 + (fauna.state[j] === AnimalState.Sleep ? 0.25 : 0)) * (1 - sp.defense * (young ? 0.3 : 0.7));
+        const chance = (0.22 + (bow ? 0.2 : knows(s.knows[i], K.spear) ? 0.12 : 0) + (bandKnows(s, K.dogs) ? 0.08 : 0) + helpers * 0.1 + (fauna.state[j] === AnimalState.Sleep ? 0.25 : 0)) * (1 - sp.defense * (young ? 0.3 : 0.7)) * flintFactor(s);
         if (s.rng() < chance * DT * 4) {
           const cIdx = kill(fauna, j, Cause.Eaten);
           // everyone in on the hunt carries a share home (a big animal is more than one load)

@@ -164,7 +164,7 @@ function sendDetail() {
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
     const c = s.camps[b.camp];
     const herd = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
-    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
   send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
   sentPaths = s.pathVersion;

@@ -160,6 +160,14 @@ How far people really moved: foragers shift camp often but short (a day's walk, 
 - **Factions:** in a band past 18, a respected rival (at least ¾ of the leader's say) who dislikes the leader can split it early (5% a day once it's like that): each family goes with whoever its adults think better of. The two bands part on cool terms (affinity 0.1, not 0.7).
 - **Growth:** illness death rates are eased for play (infants 0.12/yr, children 0.025, adults 0.006, crowding penalty from 40). Bands grow ~2–3% a year when fed: 14 → ~100–120 in 80 years, in 4–7 bands. That is far faster than real foragers (near zero over the long run), so the island fills within a playable time and bands start to compete.
 
+### 11. Goods and exchange (built)
+
+- Each camp holds goods: **flint** (from mountains, cliffs, badlands within 8 tiles), **shells** (beach, reef, mangrove, shallows within 5), **ochre** (red earth: badlands, desert, cliffs; once ochre is known). Bands start with a little flint.
+- Adults gather what the land offers each day; flint is used up by work (≈0.01/adult/day), shells and ochre slowly lost. Caps: 30/30/15.
+- Without flint, hunts succeed less often (×0.85). Lowland bands far from stone feel this.
+- Friendly bands (affinity > 0.1, within 60 tiles) exchange: the one with a surplus gives to the one without. Gatherings run several rounds of exchange. Goods travel with moves, splits (35%) and merges.
+- Shown in the Bands modal and `bandsim` status (`f/s/o`).
+
 ## Sources this leans on (for whoever extends it)
 
 General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).
