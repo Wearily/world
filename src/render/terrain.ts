@@ -40,6 +40,8 @@ const MAX_CHUNKS = 64;
 const RIVER_W = [0, 1.6, 2.6, 4.2];
 /** roads: pale packed gravel, a darker kerb of turned earth, the odd stone */
 const ROAD: RGB = [176, 156, 120], ROAD_EDGE: RGB = [120, 98, 70], ROAD_STONE: RGB = [148, 140, 128];
+// where a path or road crosses a stream: a deck of planks, or of stone for a road
+const PLANK: RGB = [128, 92, 56], PLANK_GAP: RGB = [84, 58, 34], DECK: RGB = [156, 150, 140], DECK_JOINT: RGB = [112, 106, 98];
 
 /** Smooth value noise in [0,1): bilinear between hashed lattice points `cell` px apart. */
 function vnoise(x: number, y: number, cell: number, seed: number): number {
@@ -936,8 +938,14 @@ export class TerrainRenderer {
           shade = this.shadeAt(gx, gy);
           if (rv === 2) col = [col[0] * 0.78, col[1] * 0.78, col[2] * 0.74];
           else if (rv === 1) {
-            const edge = this.riverEdge(river, lx, ly, size);
-            col = edge ? COLORS.river[0] : hash2(gx >> 1, gy, 4) > 0.95 ? COLORS.river[2] : COLORS.river[1];
+            const tb = trails ? trails[ly * size + lx] : 0;
+            if (tb >= 0.9) {
+              // a bridge where a path (planks) or a road (stone) crosses: boards every 3 px, a joint every 4
+              col = tb > 1.2 ? ((gx + gy) % 4 === 0 ? DECK_JOINT : DECK) : (gx + gy) % 3 === 0 ? PLANK_GAP : PLANK;
+            } else {
+              const edge = this.riverEdge(river, lx, ly, size);
+              col = edge ? COLORS.river[0] : hash2(gx >> 1, gy, 4) > 0.95 ? COLORS.river[2] : COLORS.river[1];
+            }
             shade = 1;
           }
         } else {

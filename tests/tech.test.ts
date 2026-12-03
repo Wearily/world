@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
-import { ALL_KNOWLEDGE, K2, T, TECH } from '../src/sim/knowledge';
+import { ALL_KNOWLEDGE, K2, T, TECH, kBit, kWord } from '../src/sim/knowledge';
 import { ORE } from '../src/sim/materials';
 import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
 import { TECH_RULES, type TechCtx } from '../src/sim/tech';
 import { generateWorld } from '../src/sim/worldgen';
 
-const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({
+const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({ crafts: 4,
   size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
-  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false,
+  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, oxen: true, chief: true, store: 8, raided: false, peace: true, polity: '',
   wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), years: (k) => (known.includes(k) ? 100 : -1), ...over,
 });
 const rate = (key: string, x: TechCtx) => TECH_RULES.find((r) => r.key === key)!.rate(x);
@@ -33,9 +33,45 @@ describe('tech rules', () => {
     expect(rate('bronze', young(5))).toBe(0);
     expect(rate('bronze', young(25))).toBeGreaterThan(0);
   });
+  it('iron needs iron ore, a hot furnace and metalworking; schools need letters, food and peace', () => {
+    const metal = ['kiln', 'bronze', 'copper'];
+    expect(rate('iron', ctx({}, metal))).toBe(0); // no iron ore in reach
+    expect(rate('iron', ctx({ ore: ORE.Iron }, ['copper']))).toBe(0); // no kiln
+    expect(rate('iron', ctx({ ore: ORE.Iron }, metal))).toBeGreaterThan(rate('iron', ctx({ friendsOre: ORE.Iron }, metal)));
+    expect(rate('alphabet', ctx({}, ['tally']))).toBe(0);
+    expect(rate('alphabet', ctx({}, ['writing']))).toBeGreaterThan(0);
+    expect(rate('school', ctx({ size: 60 }, ['alphabet']))).toBeGreaterThan(0);
+    expect(rate('school', ctx({ size: 60, peace: false }, ['alphabet']))).toBe(0);
+    expect(rate('law', ctx({ chief: false }, ['writing']))).toBe(0);
+    expect(rate('mill', ctx({ river: false }, ['wheel', 'grinding']))).toBe(0);
+    expect(rate('harbour', ctx({}, ['sail']))).toBeGreaterThan(0);
+    expect(rate('harbour', ctx({ coast: false }, ['sail']))).toBe(0);
+  });
+  it('medieval farming, castles, monasteries and printing come from what came before', () => {
+    expect(rate('heavyPlough', ctx({ fields: 8 }, ['iron', 'ard']))).toBeGreaterThan(0);
+    expect(rate('heavyPlough', ctx({ fields: 2 }, ['iron', 'ard']))).toBe(0);
+    expect(rate('windmill', ctx({ fields: 8 }, ['wheel', 'grinding', 'mill']))).toBe(0); // a river mill already grinds
+    expect(rate('windmill', ctx({ fields: 8, river: false }, ['wheel', 'grinding']))).toBeGreaterThan(0);
+    expect(rate('castle', ctx({}, ['walls']))).toBe(0); // no iron
+    expect(rate('castle', ctx({ raided: true }, ['walls', 'iron']))).toBeGreaterThan(0);
+    expect(rate('guild', ctx({ crafts: 1 }, ['coinage']))).toBe(0);
+    expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage']))).toBe(0); // no metal for the type
+    expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage', 'iron']))).toBeGreaterThan(0);
+  });
+  it('early modern: gunpowder from dung and scholars, armies for crowns, enclosure for lords', () => {
+    expect(rate('gunpowder', ctx({}, ['iron', 'school']))).toBeGreaterThan(0);
+    expect(rate('gunpowder', ctx({ herdN: 0 }, ['iron', 'school']))).toBe(0); // no dung heaps, no saltpetre
+    expect(rate('army', ctx({ size: 120 }, ['coinage']))).toBe(0); // no crown to pay it
+    expect(rate('army', ctx({ size: 120, polity: 'crown' }, ['coinage']))).toBeGreaterThan(0);
+    expect(rate('enclosure', ctx({ herdN: 20, polity: 'feudal' }, ['rotation']))).toBeGreaterThan(0);
+    expect(rate('enclosure', ctx({ herdN: 20, polity: 'republic' }, ['rotation']))).toBe(0);
+    expect(rate('science', ctx({ peace: false }, ['printing', 'school']))).toBe(0);
+  });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
-    expect(rate('wheel', ctx({ herdKey: 'goat' }, ['ard']))).toBe(0);
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: false }, ['ard']))).toBe(0);
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: true }, ['ard']))).toBeGreaterThan(0); // oxen kept beside the goats
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: false }, ['ard', 'riding']))).toBeGreaterThan(0); // horses pull carts
     expect(rate('sail', ctx({ coast: false }, ['canoe', 'weaving']))).toBe(0);
     expect(rate('irrigation', ctx({ land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 } }, ['sowing']))).toBe(0);
     for (const r of TECH_RULES) { const p = r.rate(ctx({ ore: 63, friendsOre: 63, tinFrom: 'X' }, ['copper', 'herding', 'ard', 'canoe', 'weaving', 'pottery', 'milking', 'sowing', 'granary', 'tally', 'shrine', 'palisade', 'chiefs'])); expect(p >= 0 && p < 0.05).toBe(true); }
@@ -53,7 +89,7 @@ describe('tech in the sim', () => {
     for (let k = 0; k < 20; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
     computeFamilies(s);
     c.base = true;
-    return { world, fauna, s, b, c };
+    return { world, eco, fauna, s, b, c };
   };
   it('knowledge beyond the first two masks is stored, taught and found per person', () => {
     const { s } = village();
@@ -93,7 +129,7 @@ describe('polities and pace', () => {
     for (let k = 0; k < n; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
     computeFamilies(s);
     c.base = true;
-    return { world, fauna, s, b, c };
+    return { world, eco, fauna, s, b, c };
   };
   it('a warlike chiefdom with metal becomes a kingdom; a peaceful one does not', () => {
     for (const war of [0.6, 0.05]) {
@@ -104,6 +140,67 @@ describe('polities and pace', () => {
       for (let d = 100; d < 100 + 40 * 20; d++) _test.polityDaily(s, d);
       expect(b.polity === 'king').toBe(war > 0.3);
     }
+  }, 60000);
+  const setT = (b: { tech?: Uint32Array }, key: string) => { const k = T[key]; (b.tech ??= new Uint32Array(4))[kWord(k) - 2] |= kBit(k); };
+  it('a kingdom with tributaries and iron becomes an empire; a lawful town with a temple and traders a republic', () => {
+    const { s, b } = town(70);
+    b.chief = true; b.polity = 'king'; b.tributaries = 3;
+    b.culture = { ways: [0, 0, 0.3, 0, 0.5, 0, 0.3, 0] };
+    setT(b, 'iron');
+    for (let d = 100; d < 100 + 40 * 20 && b.polity === 'king'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('empire');
+    const t = town(40);
+    t.c.structures.push({ kind: 'temple', x: t.c.x + 3, y: t.c.y, progress: 1, angle: 0 });
+    t.b.culture = { ways: [0, 0, 0.3, 0, 0, 0.5, 0.3, 0] };
+    setT(t.b, 'writing'); setT(t.b, 'law');
+    if (t.b.leader !== undefined && t.b.leader >= 0) t.s.temper[t.b.leader] = -0.5; // a fierce ruler would not hand power to an assembly
+    for (let d = 100; d < 100 + 40 * 50 && !t.b.polity; d++) _test.polityDaily(t.s, d);
+    expect(t.b.polity).toBe('republic');
+  }, 60000);
+  it('a king with a castle and vassals grants land for service; with law, money and writing he rules through officials', () => {
+    const { s, b } = town(90);
+    b.chief = true; b.polity = 'king'; b.tributaries = 2;
+    b.culture = { ways: [0, 0, 0.3, 0, 0.5, 0, 0.3, 0] };
+    setT(b, 'castle');
+    for (let d = 100; d < 100 + 40 * 50 && (b.polity as string) === 'king'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('feudal');
+    setT(b, 'law'); setT(b, 'coinage'); setT(b, 'writing');
+    for (let d = 2200; d < 2200 + 40 * 50 && (b.polity as string) === 'feudal'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('crown');
+  }, 60000);
+  it('a town draws in a friendly hamlet nearby; a hamlet with a grudge stays away', () => {
+    for (const grudge of [false, true]) {
+      const { world, eco, fauna, s, b, c } = town(40);
+      _test.maybeSplit(s, world, eco, fauna, b, 40, true);
+      expect(s.bands.length).toBe(2);
+      const h = s.bands[1];
+      if (h.camp === b.camp) { s.camps.push({ ...structuredClone(c), id: s.camps.length, x: c.x + 20, structures: [], herd: undefined }); h.camp = s.camps.length - 1; }
+      c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
+      setT(b, 'writing');
+      expect(_test.bandEra(s, b)).toBe(5);
+      h.affinity[b.id] = 0.6; b.affinity[h.id] = 0.6;
+      if (grudge) (h.grudge ??= [])[b.id] = 0.8;
+      const before = _test.bandSize(s, b.id) + _test.bandSize(s, h.id);
+      for (let y = 0; y < 60 && _test.bandSize(s, h.id); y++) _test.drawIntoTowns(s, s.bands, 27 + 40 * y);
+      expect(_test.bandSize(s, h.id) === 0).toBe(!grudge);
+      expect(_test.bandSize(s, b.id) + _test.bandSize(s, h.id)).toBe(before);
+      if (!grudge) for (const id of [b.id, h.id]) expect(s.bandEvents[id].some((e) => /came to live in the town/.test(e.text))).toBe(true); // in both bands' chronicles
+    }
+  }, 60000);
+  it('printing in a temple town can split it over faith, once, and the two part coldly', () => {
+    const { world, eco, fauna, s, b, c } = town(50);
+    c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
+    expect(_test.reformation(s, b)).toBe(false); // no printing yet
+    setT(b, 'printing');
+    let hit = false;
+    for (let d = 0; d < 40 * 200 && !hit; d++) hit = _test.reformation(s, b);
+    expect(hit).toBe(true);
+    _test.maybeSplit(s, world, eco, fauna, b, 100, false, true);
+    expect(s.bands.length).toBe(2);
+    expect(b.schism).toBe(100);
+    expect(b.affinity[1]).toBe(0);
+    expect(s.events.some((e) => /Printed scripture/.test(e.text))).toBe(true);
+    expect(_test.reformation(s, b)).toBe(false); // once per band
   }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);
@@ -141,10 +238,17 @@ describe('specialists', () => {
     expect(b.crafts![CRAFT.smith]).toBeGreaterThanOrEqual(1);
     expect(b.crafts![CRAFT.priest]).toBeGreaterThanOrEqual(1);
     expect(b.crafts![CRAFT.potter]).toBe(0); // no kiln, no potter
+    expect(b.crafts![CRAFT.scholar]).toBe(0); // no school, no monastery
     expect([...Array(s.n).keys()].filter((i) => s.alive[i] && s.craft[i]).length).toBe(b.crafts!.reduce((a, x) => a + x, 0));
     c.food = 0; c.dried = 0;
     _test.specialists(s, 51);
     expect(b.crafts!.every((x) => x === 0)).toBe(true);
     expect([...Array(s.n).keys()].some((i) => s.alive[i] && s.craft[i])).toBe(false);
+    // a big town with a monastery keeps scholars
+    for (let k = 0; k < 30; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.8, k % 2, (20 + (k % 25)) * 40);
+    c.structures.push({ kind: 'monastery', x: c.x, y: c.y + 6, progress: 1, angle: 0 });
+    c.food = _test.bandSize(s, b.id) * 3;
+    _test.specialists(s, 52);
+    expect(b.crafts![CRAFT.scholar]).toBeGreaterThanOrEqual(1);
   }, 60000);
 });

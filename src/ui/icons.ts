@@ -242,6 +242,110 @@ const DRAW: Record<string, (p: Painter) => void> = {
     p.rect(0, 5, 12, 2, C('#c8b090')); p.rect(5, 0, 2, 12, C('#c8b090'));
     for (const [x, y] of [[1, 1], [8, 1], [1, 8], [8, 8], [1, 3], [8, 3], [1, 10], [8, 10]] as Pt[]) { p.rect(x, y, 3, 2, ochre); p.hline(x, x + 2, y, C('#8a5a32')); }
   },
+  iron: (p) => { // a dark iron sword over a glowing bloom on the anvil stone
+    p.rect(1, 9, 10, 2, stoneD); p.ellipse(4, 8, 2, 1.2, C('#e86a2a')); p.set(4, 8, C('#ffd060'));
+    p.line(5, 7, 10, 2, C('#5a5e66')); p.line(6, 7, 11, 2, C('#8a909a')); p.line(4, 5, 7, 8, woodD); p.set(11, 1, C('#c8ccd4'));
+  },
+  alphabet: (p) => { // a strip with a row of letter signs
+    p.rect(0, 2, 12, 8, paper); p.hline(0, 11, 2, C('#c8b890')); p.hline(0, 11, 9, C('#c8b890'));
+    for (const [x, y] of [[1, 4], [2, 5], [1, 6], [4, 4], [4, 5], [4, 6], [5, 4], [7, 4], [8, 5], [7, 6], [10, 4], [10, 5], [10, 6], [9, 6]] as Pt[]) p.set(x, y, ink);
+  },
+  law: (p) => { // a pair of scales
+    p.vline(6, 1, 10, woodD); p.hline(3, 9, 11, woodD); p.hline(1, 11, 2, ink);
+    p.line(1, 2, 0, 6, stoneD); p.line(1, 2, 2, 6, stoneD); p.hline(0, 3, 6, gold);
+    p.line(11, 2, 10, 6, stoneD); p.line(11, 2, 12, 6, stoneD); p.hline(9, 11, 6, gold); p.set(6, 0, gold);
+  },
+  coinage: (p) => { // a stack of stamped coins and one on its face
+    for (const y of [9, 7, 5]) { p.ellipse(4, y, 3.4, 1.4, gold); p.hline(1, 7, y + 1, ochre); }
+    p.ellipse(8.5, 4, 3, 3, gold); p.ellipse(8.5, 4, 1.8, 1.8, C('#f0d880')); p.set(8, 4, ochre); p.set(9, 3, ochre);
+  },
+  mill: (p) => { // a paddle wheel turning in a stream beside a little mill house
+    p.rect(6, 2, 6, 6, ochre); p.hline(5, 11, 1, C('#8a4a2a')); p.rect(8, 5, 2, 3, ink);
+    p.ellipse(3.5, 6.5, 3, 3, wood); p.ellipse(3.5, 6.5, 1, 1, woodD); p.line(0, 6, 7, 7, woodD); p.line(3, 3, 4, 10, woodD);
+    p.rect(0, 10, 12, 2, sky); p.hline(0, 11, 10, skyL);
+  },
+  harbour: (p) => { // a stone quay with a sailing ship moored at it
+    p.rect(0, 8, 5, 4, stone); p.hline(0, 4, 8, C('#c2bcb2')); p.rect(5, 9, 7, 3, sky); p.hline(5, 11, 9, skyL);
+    p.hline(6, 11, 8, wood); p.hline(7, 10, 7, woodD); p.vline(8, 1, 7, woodD); p.rect(6, 2, 5, 4, paper); p.hline(6, 10, 4, C('#c8b890'));
+  },
+  aqueduct: (p) => { // arches carrying a water channel
+    p.rect(0, 2, 12, 3, stone); p.hline(0, 11, 2, sky); p.hline(0, 11, 1, stoneD);
+    for (const x of [0, 4, 8]) { p.rect(x, 5, 1, 7, stone); p.rect(x + 3, 5, 1, 7, stone); }
+    for (const x of [1, 5, 9]) { p.hline(x, x + 1, 5, stone); } p.hline(0, 11, 11, stoneD);
+  },
+  school: (p) => { // an open book with a stylus
+    p.rect(1, 3, 5, 7, paper); p.rect(6, 3, 5, 7, paper); p.vline(6, 3, 10, C('#c8b890')); p.hline(1, 11, 10, woodD);
+    for (const y of [5, 7]) { p.hline(2, 4, y, ink); p.hline(7, 9, y, ink); } p.line(9, 0, 11, 4, woodD);
+  },
+  heavyPlough: (p) => { // a heavy wheeled plough with an iron share turning a furrow
+    p.rect(0, 9, 12, 3, C('#7a5c3e')); p.hline(0, 11, 9, C('#5a4028'));
+    p.line(1, 3, 8, 7, woodD); p.line(1, 4, 8, 8, wood); p.ellipse(2.5, 8, 1.6, 1.6, woodD); p.set(2, 8, woodL);
+    p.line(8, 7, 11, 9, C('#8a909a')); p.line(9, 7, 11, 8, C('#c8ccd4')); p.vline(6, 2, 6, woodD);
+  },
+  rotation: (p) => { // three strips: green crop, golden crop, fallow grazed by a beast
+    p.rect(0, 0, 4, 12, C('#6f8a44')); p.rect(4, 0, 4, 12, gold); p.rect(8, 0, 4, 12, C('#8a7a52'));
+    for (const y of [2, 5, 8]) { p.set(1, y, C('#8aa850')); p.set(5, y + 1, ochre); }
+    p.rect(9, 6, 3, 2, paper); p.set(9, 8, ink); p.set(11, 8, ink); p.set(8, 6, paper);
+  },
+  windmill: (p) => { // a tower with four sails
+    p.rect(4, 6, 4, 6, stone); p.hline(4, 7, 6, stoneD); p.rect(5, 9, 2, 3, woodD);
+    p.line(6, 5, 1, 0, woodD); p.line(6, 5, 11, 0, woodD); p.line(6, 5, 1, 10, woodD); p.line(6, 5, 11, 10, woodD);
+    pts(p, [[2, 1], [3, 2], [10, 1], [9, 2], [2, 9], [3, 8], [10, 9], [9, 8]], paper); p.set(6, 5, ink);
+  },
+  castle: (p) => { // a stone keep with crenellations and a gate
+    p.rect(1, 4, 10, 8, stone); for (const x of [1, 3, 5, 7, 9]) p.rect(x, 2, 1, 2, stone);
+    p.rect(4, 0, 4, 4, stone); p.set(4, 0, C('#c2bcb2')); p.set(6, 0, C('#c2bcb2'));
+    p.rect(5, 8, 2, 4, ink); p.set(3, 6, ink); p.set(8, 6, ink); p.hline(0, 11, 11, stoneD); p.set(6, 1, red);
+  },
+  monastery: (p) => { // a cloister roof with a bell tower and a cross-window
+    p.rect(1, 6, 10, 6, paper); for (let y = 0; y < 3; y++) p.hline(1 - y + 2, 10 + y - 2, 5 - y + 0, C('#8a4a2a'));
+    p.rect(8, 0, 3, 6, paper); p.hline(8, 10, 0, C('#8a4a2a')); p.set(9, 2, gold);
+    p.rect(4, 8, 2, 4, woodD); p.set(2, 8, ink); p.vline(7, 7, 9, ink); p.hline(6, 8, 8, ink);
+  },
+  guild: (p) => { // a hanging guild sign: hammer and key crossed
+    p.hline(0, 11, 1, woodD); p.vline(3, 1, 3, ink); p.vline(9, 1, 3, ink); p.rect(1, 3, 10, 8, woodL); p.rect(2, 4, 8, 6, wood);
+    p.line(3, 9, 8, 5, C('#c8ccd4')); p.rect(7, 4, 2, 2, C('#8a909a')); p.line(3, 5, 8, 9, gold); p.set(3, 5, gold); p.set(2, 5, gold);
+  },
+  compass: (p) => { // a needle in a round case
+    p.ellipse(6, 6, 5, 5, woodD); p.ellipse(6, 6, 4, 4, paper); p.line(6, 2, 6, 6, red); p.line(6, 6, 6, 10, ink);
+    p.set(5, 5, red); p.set(7, 5, red); p.set(5, 7, ink); p.set(7, 7, ink); p.set(2, 6, stoneD); p.set(10, 6, stoneD);
+  },
+  printing: (p) => { // a press: a screw and a platen over a printed page
+    p.vline(1, 0, 11, woodD); p.vline(10, 0, 11, woodD); p.hline(1, 10, 0, woodD); p.vline(6, 1, 4, C('#8a909a'));
+    p.rect(3, 4, 6, 1, wood); p.rect(2, 7, 8, 4, paper); for (const y of [8, 9, 10]) p.hline(3, 8, y, y % 2 ? ink : C('#6a6a6a'));
+  },
+  gunpowder: (p) => { // a cannon on a wheeled carriage with a puff of smoke
+    p.ellipse(3, 9, 2.4, 2.4, woodD); p.ellipse(3, 9, 1, 1, wood); p.line(2, 8, 9, 4, C('#3a3e46')); p.line(2, 9, 9, 5, C('#5a5e66')); p.line(3, 9, 9, 6, C('#3a3e46'));
+    p.rect(1, 9, 7, 2, wood); p.ellipse(10, 3, 1.6, 1.4, C('#c8c8c0')); p.ellipse(11, 1.5, 1, 1, C('#e0e0d8')); p.set(10, 4, C('#f0a040'));
+  },
+  oceanShips: (p) => { // a three-masted ship on waves
+    p.hline(0, 11, 11, sky); p.hline(1, 10, 10, skyL);
+    for (let x = 1; x <= 10; x++) p.vline(x, x < 3 || x > 8 ? 7 : 8, 9, x % 2 ? wood : woodD); p.hline(1, 10, 7, woodD);
+    for (const [x, h] of [[3, 3], [6, 0], [9, 3]] as Pt[]) { p.vline(x, h, 7, woodD); p.rect(x - 1, h + 1, 3, 4, paper); }
+    p.set(6, 0, red);
+  },
+  banking: (p) => { // a counting table: coins, a ledger and a written note
+    p.rect(0, 7, 12, 2, woodL); p.vline(1, 9, 11, woodD); p.vline(10, 9, 11, woodD);
+    p.rect(1, 2, 5, 5, paper); for (const y of [3, 5]) p.hline(2, 4, y, ink);
+    for (const [x, y] of [[8, 6], [9, 5], [8, 4]] as Pt[]) { p.ellipse(x, y, 1.6, 0.8, gold); } p.set(11, 6, gold); p.set(10, 3, ochre);
+  },
+  science: (p) => { // a lens over a printed sheet and a glass flask
+    p.rect(0, 6, 7, 6, paper); for (const y of [7, 9, 11]) p.hline(1, 5, y, ink);
+    p.ellipse(4, 4, 3, 3, ink); p.ellipse(4, 4, 2, 2, skyL); p.line(6, 6, 7, 8, woodD);
+    p.vline(10, 1, 4, C('#c8d8e0')); p.ellipse(10, 8, 2, 2.5, C('#c8d8e0')); p.ellipse(10, 9, 1.4, 1.2, C('#6fb070'));
+  },
+  army: (p) => { // a rank of soldiers with pikes
+    for (const x of [1, 4, 7, 10]) { p.rect(x, 6, 2, 4, red); p.set(x, 5, skin); p.set(x + 1, 5, skin); p.set(x, 4, ink); p.set(x + 1, 4, ink); p.vline(x, 10, 11, ink); p.vline(x + 1, 0, 9, woodD); p.set(x + 1, 0, C('#c8ccd4')); }
+  },
+  manufactory: (p) => { // a long workshop with a chimney and a water wheel
+    p.rect(1, 5, 10, 6, ochre); p.hline(0, 11, 4, C('#8a4a2a')); for (const x of [2, 5, 8]) p.rect(x, 7, 2, 2, C('#f0d060'));
+    p.rect(9, 1, 2, 4, stoneD); p.set(10, 0, C('#c8c8c0')); p.ellipse(1, 9, 2, 2, woodD); p.hline(0, 11, 11, sky);
+  },
+  enclosure: (p) => { // hedged fields with sheep, and a family walking away
+    p.rect(0, 0, 12, 12, C('#7a9a4a')); p.hline(0, 11, 5, C('#3a5a2a')); p.vline(6, 0, 11, C('#3a5a2a'));
+    for (const [x, y] of [[2, 2], [8, 8], [9, 2]] as Pt[]) { p.rect(x, y, 2, 1, paper); p.set(x, y + 1, ink); }
+    p.set(2, 9, red); p.set(2, 10, red); p.set(3, 10, skin); p.set(4, 9, ochre); p.set(4, 10, ochre);
+  },
   herbs: (p) => grid(p, [ // a bundle of healing leaves tied with cord, and a bowl
     '....l.l.....',
     '...lLlLl....',
@@ -394,6 +498,9 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending', sowing: 'sowing',
   houses: 'houses', herding: 'herding', granary: 'granary', milking: 'milking', palisade: 'palisade', monuments: 'monuments',
   kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs', herbs: 'herbs', canoe: 'canoe', bronze: 'bronze', arsenic: 'arsenic', wheel: 'wheel', riding: 'riding', sail: 'sail', salt: 'salt', cheese: 'cheese', brewing: 'brewing', tally: 'tally', writing: 'writing', temple: 'temple', market: 'market', walls: 'walls', irrigation: 'irrigation', terraces: 'terraces', streets: 'streets',
+  iron: 'iron', alphabet: 'alphabet', law: 'law', coinage: 'coinage', mill: 'mill', harbour: 'harbour', aqueduct: 'aqueduct', school: 'school',
+  heavyPlough: 'heavyPlough', rotation: 'rotation', windmill: 'windmill', castle: 'castle', monastery: 'monastery', guild: 'guild', compass: 'compass', printing: 'printing',
+  gunpowder: 'gunpowder', oceanShips: 'oceanShips', banking: 'banking', science: 'science', army: 'army', manufactory: 'manufactory', enclosure: 'enclosure',
 };
 
 const cache = new Map<string, string>();
@@ -417,6 +524,22 @@ export function eventIcon(text: string): string {
   if (t.includes('brought down') || t.includes('set off after') || t.includes('kept the best')) return 'hunt';
   if (t.includes('became a pair') || t.includes('married')) return 'love';
   if (t.includes('left to make their own band')) return 'split';
+  if (t.includes('printed scripture')) return 'printing';
+  if (t.includes('gathering') || t.includes('feasted')) return 'people';
+  if (t.includes('scouts')) return 'eye';
+  if (t.includes('palisade')) return 'palisade';
+  if (t.includes('is finished') || t.includes('stands') || t.includes('is raised') || t.includes('is put up')) return 'houses';
+  if (t.includes('houses') || t.includes('pit houses') || t.includes('winter home') || t.includes('empty fields')) return 'houses';
+  if (t.includes('have become a') || t.includes('now live in a hamlet') || t.includes('have grown into') || t.includes('have a home they come back')) return 'streets';
+  if (t.includes('are now a chiefdom') || t.includes('chief of') || t.includes('tribute') || t.includes('their due') || t.includes('kingdom') || t.includes('empire') || t.includes('crown') || t.includes('assembly') || t.includes('horse lords')) return 'chiefs';
+  if (t.includes('came to live in the town') || t.includes('took the land of')) return 'houses';
+  if (t.includes('fell on the camp') || t.includes('war party') || t.includes('raid') || t.includes('drove off') || t.includes('captive')) return 'army';
+  if (t.includes('fought over') || t.includes('blood price') || t.includes('speared')) return 'spear';
+  if (t.includes('sickness') || t.includes('fever') || t.includes('flux') || t.includes('plague') || t.includes('outbreak')) return 'sick';
+  if (t.includes('trader') || t.includes('traded') || t.includes('market')) return 'market';
+  if (t.includes('oxen') || t.includes('bison calf') || t.includes('herd') || t.includes('pen of')) return 'herding';
+  if (t.includes('hungry') || t.includes('famine') || t.includes('starv')) return 'hungry';
+  if (t.includes('specialist') || t.includes('freed from the fields') || t.includes('put down their crafts')) return 'knapping';
   if (t.includes('came to blows') || t.includes('quarrel') || t.includes('same ground')) return 'quarrel';
   if (t.includes('visit')) return 'visit';
   if (t.includes('learned') || t.includes('discovered') || t.includes('stretched') || t.includes('made a hook') || t.includes('hung strips') || t.includes('tied branches')) return 'idea';

@@ -199,4 +199,128 @@ Innovation also rises on its own with population, contact and records, because m
 3. **The tech engine:** ✓ `tech.ts`: each discovery is a rule turning a `TechCtx` (land, ore near home and near friends, ways, size, herd, chief, store, raids) into a daily rate plus the chronicle's "why". Knowledge storage is `Society.kx` (4 words per person: knows, knows2, TECH…); `T[key]` indexes `ALL_KNOWLEDGE`. Older discoveries still live in people.ts and migrate gradually.
 4. **Era 5 content:** first pass ✓: bronze (own tin or a friend's), arsenical copper (no tin in reach), wheel (oxen, flat land, timber), riding (wild horses), sail (canoe + cloth, sea folk), salt, cheese, ale, tallies → writing (records keep what the dead knew), temple, market, stone walls, irrigation (dry + river), terraces (hills), streets. Effects: raid strength, spoilage, crops, build time, trade reach. A band with a temple, market or wall plus bronze, arsenical copper or writing is a **Town** (era 5). Also built: **polities** (a warlike chiefdom with metal → kingdom: stronger raids, tribute from further off; a temple people → temple keepers hold the store: less spoilage, fewer splits, slower revenge; market towns with friendly market neighbours → a **league**: no raids among members, more trade). **Roads:** with the wheel, the busiest paths within 30 tiles of home become gravel roads (25% faster to walk, slow to fade). **Specialists** (smith, potter, priest, trader) in settled villages of 30+ with a smithy, kiln, temple/shrine or market and food to spare: fed from the store, they work at their building all day. Smiths give better blades and tools (raid strength, crops), potters less spoilage, priests the rites (mood, faith), traders more trade trips. They gain standing (the first gap between those who work the land and those who don't), and a lean year sends them back to the fields.
 5. **The simulation LOD** (§5): cheap wins, then home-day people, then cohorts.
-6. Iron and the classical era, then onward, each era with its branches written down here first.
+6. **Era 6, iron and the classical world:** first pass ✓ (tech.ts): iron (iron ore near or a friend's + the kiln line + metalworking: the best blades and ploughshares), the alphabet (writing + traders or sea folk: more readers of the records), written law (quarrels to judges, feuds end sooner, bands hold together), coinage (market + metal + a ruler: more trade), the water mill (wheel + grinding + river), harbours (sail + coast + a town: trade reach), aqueducts (streets + stone + a big town: half the outbreaks, less crowding death), schools (alphabet + food + ten years of peace: faster invention). **City** (era 6): a town with iron and letters, law or money, 60+ people. Polities: **empire** (a king with 2+ tributaries and iron or horses: tribute from further and bigger neighbours), **republic** (a lawful town with a peaceable leader: an assembly, no tribute, fewer raids, happier), **horse lords** (riding herders: raid from far off). Gates count years by √pace. Not yet: bridges, the buildings drawn on the map (mill, harbour, aqueduct are effects only).
+7. **Era 7, medieval:** first pass ✓: heavy plough, crop rotation, windmill, castles (hold home ground), monasteries (nurse outbreaks, keep writings), guilds (more smiths count), the compass, printing; **plague** in cities of 100+; **Borough** (era 7); **feudal** lordship (a king with a castle and vassals, before money: vassals pay without grudge) and **crown** (law + money + writing: officials). Not yet: manors as structures, charters, scholars as a craft.
+8. **Era 8, early modern:** first pass ✓: gunpowder (castles stop counting for much once anyone has it), ocean ships and the compass (trade reaches far), banking (more trade, specialists kept on less surplus), science (faster invention, less illness), standing armies, manufactories (more smiths), enclosure (better crops, the commons hedged: unhappy field hands); **Capital** (era 8); **absolute** monarchy (a crown or empire with an army: no say, a little unhappy). The **reformation** (printing in a temple or monastery town: the readers split off, coldly) and **scholars** (a specialist kept by schools and monasteries). Not yet: colonies over the sea (needs boats in the movement code), newspapers.
+   Growth past the 400 cap's share: towns draw in the small hamlets round them (synoecism), friends willingly, a king's weak neighbours by force; without it no band on a full island reached the 60–100 people cities need.
+9. **Next: the cap raise** (`docs/SCALE.md`, stages 0 and A), then the content tracks in §7, in the order given there.
+
+## 7. What comes next: content as the world grows
+
+The eras are the spine; what makes later history worth watching is the world changing under it. Each track below follows the same three rules (§1): a cause you can point at, nothing guaranteed, and eras as labels. Tracks run alongside the eras rather than after them. **Cap** says which stage of `docs/SCALE.md` a track needs.
+
+### Track 1: The land remembers (humans change their environment). Cap: none
+
+- **Wood runs out where people are many.**
+  - Houses, firewood, kilns, smelting (charcoal), ships and castles all draw on the woods round home, which ecology already grows.
+  - Woods retreat from towns, and wood is fetched from further off (walking is the cost the sim already counts).
+  - Wood scarcity pushes peat, then coal where the island has it (era 9).
+- **Cleared slopes erode.** Silt runs into the rivers and floods grow worse (the flood and silt fields exist), and terraces hold the soil.
+- **Fields tire.**
+  - Fertility per field falls under the same crop year after year.
+  - Fallow, manure from the herd and rotation restore it.
+  - Irrigation in dry country salts the soil over centuries; abandoned salty fields stay bare.
+- **Game is hunted out.** Big game thins round towns (the fauna counts are real), hunters range further, and the chronicle records the last aurochs or bison of the island.
+- **Late:** marshes drained for fields; hedged fields (enclosure, built) visible as hedgerows.
+- **What you see:** the forest edge pulling back on the map, brown fallow, abandoned fields, hedges, scrub where a town fell.
+
+### Track 2: Settlements grow a shape (city building). Cap: A
+
+- **Rings round a town** by distance and work (von Thünen): gardens, fields, pasture, the woodlot. They emerge from where people choose to work, not from painting.
+- **Quarters:**
+  - smiths and potters at the downwind or water edge;
+  - the market at the road junction;
+  - the temple precinct at the old shrine;
+  - the ruler's hall or castle on the high ground.
+- **Walls:** the wall rings the core. Houses spill outside the gates (suburbs), and a later, larger wall takes them in.
+- **Roads:**
+  - roads between friendly towns become a network;
+  - bridges become structures (sim side: a big river is crossable there without swimming), as do fords;
+  - harbours with ships at the quay.
+- **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3).
+- **Ruins:** a sacked or abandoned town leaves ruins that a later people may reoccupy, building on top of them.
+
+### Track 3: Who has what (life inside a settlement). Cap: A
+
+- **Property:** fields, herds and houses belong to families (houses already carry an `owner`).
+- **Inheritance** is a tradition that drifts: all children share, or the eldest takes all.
+  - Shared land splinters.
+  - Eldest-takes-all leaves landless younger sons, who become soldiers, monks, migrants and colonists.
+- **Wealth gaps become estates:**
+  - who they are: nobles, priests, craftsmen, farmers, the unfree;
+  - mood factors by estate;
+  - unrest when the gap and hunger are both high;
+  - revolts, and reforms (law, an assembly) that end them.
+- **Succession:** dynasties (chief lines exist). A disputed death becomes a civil war, which is a split of the faction kind with armies.
+
+### Track 4: Between peoples. Cap: A
+
+- **Territory** drawn as a claimed area (from `range`), with borders. Rich spots (a tin lode, salt pans, a ford) become war aims.
+- **Diplomacy:**
+  - treaties, alliances, and marriages between ruling families (cross-band marriage exists);
+  - hostages, and vassals (tribute exists).
+- **War with armies:**
+  - campaigns that march;
+  - sieges where walls and castles buy time against a besieger's supplies;
+  - conquest (annexation, built for small neighbours), and rebellions of the conquered fed by grudges;
+  - empires that break apart when the centre weakens or the heir is a child.
+- **Trade goods and routes:**
+  - goods: ingots, salt, cloth, pots, grain;
+  - routes worn by traders and carts, and ships between harbours;
+  - prices from scarcity;
+  - towns that grow where routes cross.
+
+### Track 5: Knowledge as a living thing. Cap: none
+
+- **Archives:** records per settlement (built) can burn when a town is sacked, giving a dark age where knowledge is lost and must be found again.
+- **A knowledge map:** where each discovery is known. Ideas travel along trade routes with a delay.
+- **People behind ideas:** named inventors and scholars. Books become trade goods (with printing).
+- **Literacy:** the share of a band who can read, raised by schools and printing. It feeds invention, law and religion spreading.
+
+### Track 6: Faith and ideas. Cap: A
+
+- **Religions as things in the world:**
+  - founded by a prophet (a notable person, in a crisis: plague, conquest, famine);
+  - spread by missionaries and traders;
+  - holy sites that grow (standing stone → temple → cathedral) and festivals.
+- **Splits:** heresies, schisms (the reformation, built), and wars of religion.
+
+### Track 7: Hazards and turning points. Cap: none
+
+- **Climate:** famine years from climate swings (the wet/dry anomaly exists); a cold century.
+- **Fire** in dense thatched towns, leading to stone-building rules.
+- **Plague waves:** exist, and get better made.
+- **Strangers from over the sea** (eras 6–8): ships arrive from off the map to trade or raid, and bring something unknown. This is the island's only outside contact; optional, off by default.
+
+### Track 8: Legibility (the thinking is visible). Cap: none
+
+- **History view:**
+  - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
+  - population over the centuries as a graph.
+- **Family trees and dynasties** on the person card.
+- **Map overlays:** territory, faith, trade routes, the knowledge map, wealth.
+- **"What next" for a band:** to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
+
+### Track 9: Eras 9–12. Cap: B, then C
+
+- **Era 9:** as in §4. Coal or charcoal (track 1 feeds it), steam pumps, rail as the next road, factories, mass towns, pollution into the ecology. Branches: free market or state-led; reform or revolution.
+- **Eras 10–12** after stage C.
+
+### Track 10: The characters (toward the LLM and the mic). Cap: C helps
+
+- **Notables carry a memory digest:** rulers, founders, prophets, inventors and captains. It is built from their diary, their ties and the chronicle, and is what an LLM conversation will run on.
+- **Cohorts** (SCALE.md stage C) keep notables individual by design.
+- **Later, a "talk" button** on a notable's card. Their answers draw only on what they know (their knowledge bits, their diary, what reached their band).
+
+### Order (recommended)
+
+1. **SCALE.md stage 0 and stage A.** This unblocks cities, armies and estates.
+2. **Alongside, needing no cap:**
+   - track 1 (the land): the most visible, and straight from the vision;
+   - track 8's "what next" panel and history view: cheap, and makes everything else readable.
+3. **Track 4** (territory, diplomacy, war, trade routes) and **track 2** (town shape).
+4. **Track 3** (property, estates, succession), then **track 6** (faith).
+5. **SCALE.md stage B**, then **era 9** (track 9) with **track 7**'s hazards.
+6. **Track 5** throughout, as each system lands.
+7. **Stage C**, eras 10+, and **track 10**.
+

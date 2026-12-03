@@ -93,6 +93,32 @@ export const TECH: Discovery[] = [
   { key: 'irrigation', name: 'Irrigation', how: 'ditches led from the river to the fields: crops through a dry summer', start: false },
   { key: 'terraces', name: 'Terraces', how: 'walls built across a slope and the earth levelled behind them: fields on the hillside', start: false },
   { key: 'streets', name: 'Laid-out streets', how: 'houses set in rows along lanes that cross at the middle', start: false },
+  // the iron age and the classical world (docs/PROGRESSION.md era 6)
+  { key: 'iron', name: 'Iron', how: 'red ore from bog or hill roasted in a clay furnace and the bloom beaten out: a metal anyone can have', start: false },
+  { key: 'alphabet', name: 'The alphabet', how: 'a sign for each sound, not each word: few enough that anyone can learn to read', start: false },
+  { key: 'law', name: 'Written law', how: 'the customs written down, and a judge to say what they mean: quarrels settled by the law, not the fist', start: false },
+  { key: 'coinage', name: 'Coinage', how: 'metal pieces of a set weight, stamped by the ruler: anything can be bought with them', start: false },
+  { key: 'mill', name: 'The water mill', how: 'a wheel turned by the river grinding the grain: the day\'s grinding done by water', start: false },
+  { key: 'harbour', name: 'Harbours', how: 'a stone quay and a sheltered mooring: ships come and go in any weather', start: false },
+  { key: 'aqueduct', name: 'Aqueducts', how: 'clean water led from the hills in channels, and the filth carried away: fewer fevers in a crowded town', start: false },
+  { key: 'school', name: 'Schools', how: 'children taught their letters and numbers together, and men who argue about why things are as they are', start: false },
+  // the medieval world (docs/PROGRESSION.md era 7)
+  { key: 'heavyPlough', name: 'The heavy plough', how: 'an iron share and a mouldboard that turns the heavy clay, drawn by a team of oxen', start: false },
+  { key: 'rotation', name: 'Crop rotation', how: 'the fields worked in turn, one left to rest and grazed by the herd: the soil keeps its strength', start: false },
+  { key: 'windmill', name: 'The windmill', how: 'sails on a tower turning the millstone: flour where no river runs', start: false },
+  { key: 'castle', name: 'Castles', how: 'a stone keep and towers where a lord and his fighters hold the land round about', start: false },
+  { key: 'monastery', name: 'Monasteries', how: 'a house of those who give their lives to the gods: they copy the old writings and nurse the sick', start: false },
+  { key: 'guild', name: 'Guilds', how: 'the masters of each craft bound together: they train apprentices and keep the work good', start: false },
+  { key: 'compass', name: 'The compass', how: 'a needle of lodestone that always points one way: ships cross open sea out of sight of land', start: false },
+  { key: 'printing', name: 'Printing', how: 'letters cut in metal, inked and pressed: a hundred books in the time it took to copy one', start: false },
+  // the early modern world (docs/PROGRESSION.md era 8)
+  { key: 'gunpowder', name: 'Gunpowder', how: 'saltpetre from dung heaps, charcoal and sulphur ground together: a powder that bursts, and guns that bring down walls', start: false },
+  { key: 'oceanShips', name: 'Ocean ships', how: 'deep hulls, several masts and sails to beat against the wind: ships that cross any sea', start: false },
+  { key: 'banking', name: 'Banking', how: 'money lent at interest and paid by written order: a merchant can trade far beyond his own purse', start: false },
+  { key: 'science', name: 'Science', how: 'questions settled by measuring and trying, written down and printed for others to test', start: false },
+  { key: 'army', name: 'A standing army', how: 'soldiers paid all year from the taxes, drilled and armed by the crown', start: false },
+  { key: 'manufactory', name: 'Manufactories', how: 'many hands under one roof, each doing one step of the work, driven by the mill', start: false },
+  { key: 'enclosure', name: 'Enclosure', how: 'the common fields hedged into private holdings for sheep and better farming: more food, and families with no land', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;

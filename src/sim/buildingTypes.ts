@@ -68,6 +68,12 @@ export const BUILDINGS: BuildingType[] = [
   B({ id: 'market_stall', name: 'Market Stall', era: 4, category: 'trade', workers: ['villager'], jobs: 1, footprint: { w: 2, h: 1 }, cost: { wood: 8, hide: 4 }, buildDays: 2, note: 'Families trade surplus' }),
   B({ id: 'stone_wall', name: 'Stone Wall', era: 4, category: 'defense', workers: [], jobs: 0, footprint: { w: 1, h: 1 }, cost: { stone: 6 }, buildDays: 1, upgradesFrom: 'palisade', note: 'Wall segment' }),
   B({ id: 'stone_tower', name: 'Stone Tower', era: 4, category: 'defense', workers: ['hunter'], jobs: 2, footprint: { w: 2, h: 2 }, cost: { stone: 50 }, buildDays: 10, upgradesFrom: 'watchtower', note: 'Garrison and lookout' }),
+  // later eras (tech.ts): drawn in towns, cities and boroughs once the band knows them
+  B({ id: 'watermill', name: 'Water Mill', era: 4, category: 'food', workers: ['farmer'], jobs: 1, footprint: { w: 2, h: 2 }, cost: { wood: 30, stone: 20 }, buildDays: 10, note: 'A river wheel grinds the grain' }),
+  B({ id: 'windmill', name: 'Windmill', era: 4, category: 'food', workers: ['farmer'], jobs: 1, footprint: { w: 2, h: 2 }, cost: { wood: 30, stone: 25 }, buildDays: 12, note: 'Sails grind the grain where no river runs' }),
+  B({ id: 'castle', name: 'Castle', era: 4, category: 'defense', workers: ['hunter', 'leader'], jobs: 4, footprint: { w: 4, h: 3 }, cost: { stone: 160, wood: 30 }, buildDays: 40, upgradesFrom: 'stone_tower', note: 'A stone keep and towers: the lord holds the land from it' }),
+  B({ id: 'monastery', name: 'Monastery', era: 4, category: 'spiritual', workers: ['elder'], jobs: 3, footprint: { w: 4, h: 3 }, cost: { stone: 100, wood: 30 }, buildDays: 30, note: 'Monks copy the writings and nurse the sick' }),
+  B({ id: 'harbour', name: 'Harbour Quay', era: 4, category: 'trade', workers: ['villager'], jobs: 2, footprint: { w: 3, h: 2 }, cost: { stone: 60, wood: 30 }, buildDays: 20, note: 'A stone quay where ships tie up in any weather' }),
 ];
 
 export const BUILDING_BY_ID: Record<string, BuildingType> = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
