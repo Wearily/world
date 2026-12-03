@@ -85,3 +85,45 @@ describe('migration', () => {
     expect(tick - startTicks).toBeGreaterThan(0);
   }, 120000);
 });
+
+describe('traders', () => {
+  it('a trader carries flint to a friendly band short of it, and goods are conserved on the way', async () => {
+    const { TICKS_PER_DAY } = await import('../src/sim/clock');
+    const { createWeather, updateWeather } = await import('../src/sim/climate');
+    const { stepEcology } = await import('../src/sim/ecology');
+    const { stepFauna } = await import('../src/sim/fauna');
+    const { stepSociety } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) {
+      let at = { x: ca.x + 8, y: ca.y };
+      for (let k = 0; k < 64; k++) { const ang = k * 0.7, x = ca.x + Math.cos(ang) * 9, y = ca.y + Math.sin(ang) * 9; if (world.elevation[Math.floor(y) * world.width + Math.floor(x)] > 0.42 && _test.reachable(world, ca.x, ca.y, x, y)) { at = { x, y }; break; } }
+      s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: at.x, y: at.y, structures: [] }); b.camp = s.camps.length - 1;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { s.x[i] = at.x; s.y[i] = at.y; }
+    }
+    const cb = _test.campOf(s, b)!;
+    a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
+    ca.goods = { stone: 20, shells: 0, ochre: 0 };
+    cb.goods = { stone: 0, shells: 12, ochre: 0 };
+    expect(_test.sendTrader(s, a, b, ca, cb, 40)).toBe(true);
+    const trader = [...Array(s.n).keys()].find((i) => s.pack[i] >= 0)!;
+    expect(trader).toBeGreaterThanOrEqual(0);
+    const total = () => ca.goods!.stone + cb.goods!.stone + (s.pack[trader] === 0 ? s.packAmt[trader] : 0);
+    expect(total()).toBeCloseTo(20, 3);
+    let tick = 40 * TICKS_PER_DAY;
+    for (let k = 0; k < 4 * TICKS_PER_DAY && (s.pack[trader] >= 0 || s.visiting[trader] >= 0); k++) {
+      tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick);
+    }
+    expect(cb.goods!.stone).toBeGreaterThan(0); // the flint got there
+    expect(s.events.some((e) => /traded flint|good flint as a gift/.test(e.text))).toBe(true);
+    for (const g of [ca.goods!, cb.goods!]) for (const v of Object.values(g)) expect(Number.isFinite(v) && v >= 0).toBe(true);
+  }, 120000);
+});

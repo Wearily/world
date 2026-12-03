@@ -118,6 +118,7 @@ function societySnapshot(): SocietySnapshot | undefined {
       // on the march adults carry the camp: poles and rolled hides, or baskets
       (s.task[i] === Task.Travel && years >= 15 ? (s.uid[i] % 2 ? 32 : 16) : 0) |
       (dogs.has(s.band[i]) && years >= 15 && (s.hunterPref[i] > 0.5 || s.uid[i] % 4 === 0) ? 128 : 0);
+    if (s.pack[i] >= 0) out.flags[k] |= 112; // a trader's pack (food + wood + meat bits together)
     k++;
   }
   // the camp in use plus the last few abandoned ones (their traces)

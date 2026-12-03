@@ -173,6 +173,8 @@ export interface Society {
   marks: { kind: 'grave' | 'midden' | 'stone'; x: number; y: number; day: number; style: number; name: string }[];
   /** a visitor's host band (-1 = not visiting) and how long they have stayed (days) */
   visiting: Int32Array; visitT: Float32Array; visitDay: Int32Array;
+  /** a trader's pack: which good (index into GOOD_KEYS, -1 none) and how much, carried to a host band or home */
+  pack: Int8Array; packAmt: Float32Array;
   /** the day a person was last wounded in a fight between bands (-1 never) */
   wounded: Int32Array;
   /** the day a person last changed band of their own accord (defection), -1 never */
@@ -403,7 +405,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
-    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), wounded: new Int32Array(N).fill(-1), defected: new Int32Array(N).fill(-1),
+    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), defected: new Int32Array(N).fill(-1),
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -450,7 +452,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
   s.temper[i] = Math.max(-1, Math.min(1, (r() + r() - 1) * 1.1));
-  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1;
+  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -942,6 +944,7 @@ function pick(s: Society, band: number, r: () => number): number {
 function arriveVisit(s: Society, i: number, host: number, day: number) {
   const mine = s.band[i];
   const aff = s.bands[host].affinity[mine] ?? 0;
+  if (s.pack[i] >= 0 && aff > -0.3) tradeArrive(s, i, s.bands[host], day);
   if (aff > -0.1) {
     shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
@@ -1253,7 +1256,7 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       continue;
     }
     // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
-    if (d < 60 && aff > 0.1 && r() < 0.1) exchange(s, a, b, ca, cb, day);
+    if (d < 60 && aff > 0.1 && r() < 0.1) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -2329,6 +2332,69 @@ function goodsDaily(s: Society, w: WorldData) {
 /** Good flint to hand: hunting is a little surer with fine points than with whatever stone is near. */
 const flintFactor = (s: Society) => { const c = s.camps[s.camp]; return !c?.goods || c.goods.stone >= 0.5 ? 1 : 0.85; };
 
+const GOOD_KEYS: (keyof Goods)[] = ['stone', 'shells', 'ochre'];
+const GIFT_NAME: Record<keyof Goods, string> = { stone: 'good flint', shells: 'strings of shells', ochre: 'red ochre' };
+
+/**
+ * A trader: one adult of a band with plenty of a good walks it over to a friendly band that has
+ * little (a visit with a pack on the back), and carries home what the hosts can spare in return.
+ * Goods only change hands when the trader gets there, so they can be lost on the way.
+ */
+function sendTrader(s: Society, from: Band, to: Band, cf: Camp, ct: Camp, day: number): boolean {
+  const gf = goodsOf(cf), gt = goodsOf(ct);
+  const k = GOOD_KEYS.findIndex((g) => gf[g] >= 6 && gt[g] <= 2);
+  if (k < 0) return false;
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === from.id && s.pack[i] >= 0) return false; // one trader out at a time
+  let who = -1, best = -1;
+  for (let i = 0; i < s.n; i++) {
+    if (!s.alive[i] || s.band[i] !== from.id || s.age[i] < ADULT || s.age[i] > 50 * YEAR || s.pregnant[i] > 0 || s.visiting[i] >= 0) continue;
+    const t = s.task[i];
+    if (t === Task.Hunt || t === Task.Travel || t === Task.Flee || t === Task.Build || t === Task.Scout || s.energy[i] < 0.5 || s.health[i] < 0.6) continue;
+    const v = s.standing[i] + s.rng() * 0.3; // a known face trades best
+    if (v > best) { best = v; who = i; }
+  }
+  if (who < 0) return false;
+  const g = GOOD_KEYS[k], n = Math.min(5, gf[g] - 4);
+  gf[g] -= n;
+  s.pack[who] = k; s.packAmt[who] = n;
+  s.visiting[who] = to.id; s.visitT[who] = 0; s.visitDay[who] = day;
+  set(s, who, Task.Visit, `Taking ${GOOD_NAMES[g]} to ${to.name}`);
+  log(s, who, day, `Set off to ${to.name} with ${GIFT_NAME[g]} to trade.`);
+  return true;
+}
+
+/** The trader reaches the host fire: hand over the pack, take back what the hosts can spare. */
+function tradeArrive(s: Society, i: number, host: Band, day: number) {
+  const mine = s.bands[s.band[i]], hc = campOf(s, host), mc = mine && campOf(s, mine);
+  if (s.pack[i] < 0 || !hc || !mine) return;
+  const g = GOOD_KEYS[s.pack[i]], hg = goodsOf(hc);
+  hg[g] += s.packAmt[i];
+  s.pack[i] = -1; s.packAmt[i] = 0;
+  const back = mc ? GOOD_KEYS.findIndex((o) => o !== g && hg[o] >= 6 && goodsOf(mc)[o] <= 2) : -1;
+  if (back >= 0) {
+    const o = GOOD_KEYS[back], m = Math.min(5, hg[o] - 4);
+    hg[o] -= m; s.pack[i] = back; s.packAmt[i] = m;
+    shiftAffinity(s, mine.id, host.id, 0.03);
+    event(s, day, `${s.name[i]} of ${mine.name} traded ${GOOD_NAMES[g]} with ${host.name} for ${GOOD_NAMES[o]}.`);
+    log(s, i, day, `Traded our ${GOOD_NAMES[g]} with ${host.name} for ${GOOD_NAMES[o]}.`);
+  } else {
+    shiftAffinity(s, mine.id, host.id, g === 'stone' ? 0.04 : 0.06);
+    s.standing[i] += 0.02;
+    if (mine.leader !== undefined && mine.leader >= 0 && s.alive[mine.leader]) s.standing[mine.leader] += 0.01;
+    event(s, day, `${s.name[i]} of ${mine.name} brought ${host.name} ${GIFT_NAME[g]} as a gift.`);
+    log(s, i, day, `Gave ${host.name} ${GIFT_NAME[g]}.`);
+  }
+  feel(s, i, EMOTE.Share);
+}
+
+/** Home with a pack: what was traded for goes into the band's stock. */
+function unpack(s: Society, i: number, day: number) {
+  if (s.pack[i] < 0) return;
+  const c = campOf(s, s.bands[s.band[i]]);
+  if (c) { const g = GOOD_KEYS[s.pack[i]]; goodsOf(c)[g] += s.packAmt[i]; log(s, i, day, `Brought home ${GOOD_NAMES[g]}.`); }
+  s.pack[i] = -1; s.packAmt[i] = 0;
+}
+
 /**
  * Between two friendly bands within reach (called from bandDynamics): one with plenty of a good
  * gives it to one with little, and gets what it lacks in return if the other has any to spare;
@@ -2898,7 +2964,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       c.fire = s.embers; s.embers = 0;
       event(s, day, `${s.name[i]} kindled a fire from the embers they carried.`);
     }
-    if (walkHome(s, w, i, hx, hy, walk) < 0.3) { deposit(s, i, day); set(s, i, Task.Idle, 'Back at camp'); }
+    if (walkHome(s, w, i, hx, hy, walk) < 0.3) { deposit(s, i, day); unpack(s, i, day); set(s, i, Task.Idle, 'Back at camp'); }
   };
   switch (s.task[i]) {
     case Task.Idle:
@@ -3492,7 +3558,7 @@ export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n;
 
 /** Internals exposed for tests only. */
 export const _test = {
-  maybeSplit, stockRaid, campOf, useBand, farScore,
+  sendTrader, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
   forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {
