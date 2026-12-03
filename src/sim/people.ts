@@ -1103,8 +1103,11 @@ const hungerOf = hunger;
 function shiftAffinity(s: Society, a: number, b: number, d: number) {
   const A = s.bands[a], B = s.bands[b];
   if (!A || !B || a === b) return;
-  A.affinity[b] = Math.max(-1, Math.min(1, (A.affinity[b] ?? 0) + d));
-  B.affinity[a] = Math.max(-1, Math.min(1, (B.affinity[a] ?? 0) + d));
+  // goodwill has diminishing returns: one more visit means little between bands already close;
+  // a killing or a raid hurts whatever came before
+  const up = (x: number) => (d > 0 ? d * Math.min(1, 1.2 * (1 - x)) : d);
+  A.affinity[b] = Math.max(-1, Math.min(1, (A.affinity[b] ?? 0) + up(A.affinity[b] ?? 0)));
+  B.affinity[a] = Math.max(-1, Math.min(1, (B.affinity[a] ?? 0) + up(B.affinity[a] ?? 0)));
 }
 
 /** How the land near (x, y) feels given who camps there: near friends is good, near rivals is not. */
@@ -1158,7 +1161,7 @@ function bandRelations(s: Society, day: number) {
     const pressure = close ? Math.min(1, Math.max(0, ((a.stress ?? 0) + (b.stress ?? 0) - 0.3) / 0.9)) : 0;
     const envy = close && (hunger(s, a) > 0.3) !== (hunger(s, b) > 0.3) ? 0.15 : 0;
     const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0);
-    shiftAffinity(s, a.id, b.id, (target - ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2) * 0.012);
+    shiftAffinity(s, a.id, b.id, (target - ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2) * 0.025);
     if (!ca || !cb) continue;
     const d = dd;
     // crowding the same ground: the game thins and tempers fray
