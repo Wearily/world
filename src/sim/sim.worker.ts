@@ -7,7 +7,7 @@ import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
 import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
-import { HERD_NAMES, Task, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
+import { CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
 import { TASK_CANOE, type FaunaSnapshot, type FromSim, type NatureSnapshot, type SocietySnapshot, type ToSim, type WeatherSnapshot } from './protocol';
@@ -152,12 +152,13 @@ function sendPerson() {
   const years = s.age[i] / YEAR_DAYS;
   send({ type: 'person', person: {
     uid: selected, name: s.name[i], age: Math.floor(years), male: s.sex[i] === 1, alive: s.alive[i] === 1,
-    band: (b?.name ?? '') + (b?.chief && b.leader === i ? ' (chief)' : '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
+    band: (b?.name ?? '') + (b?.chief && b.leader === i ? ' (chief)' : '') + (s.craft[i] ? ` (${CRAFT_NAMES[s.craft[i]]})` : '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
     flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
     task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
     partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
     knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
+    mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
     x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
   } });
 }
@@ -172,7 +173,7 @@ function sendDetail() {
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
     const c = s.camps[b.camp];
     const herd = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
-    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', rule: b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', mood: bandMoodWords(s, b, day), crafts: (b.crafts ?? []).map((n, k) => (n ? `${n} ${CRAFT_NAMES[k]}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', '), rule: b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
   send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
   sentPaths = s.pathVersion;

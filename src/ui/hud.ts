@@ -86,7 +86,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.mood}/${x.crafts}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -213,6 +213,8 @@ export class Hud {
           b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
           b.builds ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Build ${b.builds}`) : el('div', {}),
           b.rule ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.rule) : el('div', {}),
+          b.mood ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Mood: ${b.mood}`) : el('div', {}),
+          b.crafts ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Specialists: ${b.crafts}`) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
           b.feud || b.captives || b.sick ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.sick ? `Sick with ${b.sick}` : '', b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);

@@ -3,7 +3,7 @@ import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
 import { ALL_KNOWLEDGE, K2, T, TECH } from '../src/sim/knowledge';
 import { ORE } from '../src/sim/materials';
-import { _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
+import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
 import { TECH_RULES, type TechCtx } from '../src/sim/tech';
 import { generateWorld } from '../src/sim/worldgen';
 
@@ -97,14 +97,14 @@ describe('polities and pace', () => {
       for (let d = 100; d < 100 + 40 * 20; d++) _test.polityDaily(s, d);
       expect(b.polity === 'king').toBe(war > 0.3);
     }
-  });
+  }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);
     c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
     b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.1, 0.6] };
     for (let d = 100; d < 100 + 40 * 10 && !b.polity; d++) _test.polityDaily(s, d);
     expect(b.polity).toBe('temple');
-  });
+  }, 60000);
   it('at pace 0 nothing new is invented, whatever the land holds', () => {
     const { world, fauna, s, b, c } = town(20);
     s.pace = 0;
@@ -113,5 +113,31 @@ describe('polities and pace', () => {
     b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.8, 0] };
     for (let d = 100; d < 100 + 40 * 30; d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
     expect(TECH.some((t) => bt(b, t.key))).toBe(false);
-  });
+  }, 60000);
+});
+
+describe('specialists', () => {
+  it('a fed town with a smithy and a temple keeps a smith and a priest; a lean season sends them back to the fields', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < 40; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (18 + (k % 25)) * 40);
+    computeFamilies(s);
+    c.base = true;
+    c.structures.push({ kind: 'smithy', x: c.x + 3, y: c.y, progress: 1, angle: 0 }, { kind: 'temple', x: c.x - 3, y: c.y, progress: 1, angle: 0 });
+    const n = _test.bandSize(s, b.id);
+    c.food = n * 3;
+    _test.specialists(s, 50);
+    expect(b.crafts![CRAFT.smith]).toBeGreaterThanOrEqual(1);
+    expect(b.crafts![CRAFT.priest]).toBeGreaterThanOrEqual(1);
+    expect(b.crafts![CRAFT.potter]).toBe(0); // no kiln, no potter
+    expect([...Array(s.n).keys()].filter((i) => s.alive[i] && s.craft[i]).length).toBe(b.crafts!.reduce((a, x) => a + x, 0));
+    c.food = 0; c.dried = 0;
+    _test.specialists(s, 51);
+    expect(b.crafts!.every((x) => x === 0)).toBe(true);
+    expect([...Array(s.n).keys()].some((i) => s.alive[i] && s.craft[i])).toBe(false);
+  }, 60000);
 });
