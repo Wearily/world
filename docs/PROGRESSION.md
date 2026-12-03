@@ -242,6 +242,9 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 3: Who has what (life inside a settlement). Cap: A
 
+**Built (first pass):** fields held by households (co-heirs share one), inheritance shared or to the eldest son (chiefs and kings turn to the eldest when there is less than a field per household; plenty turns it back), a married child given a field by parents with plenty, common land allotted to households with none, estates (high born, priest, craftsman, farmer, landless, unfree) with mood, landless younger sons taking up crafts and the cloister, marching first, and leaving to clear land of their own; risings (landless share × hunger) put down by a fierce ruler, heard where there is law or a mild one, or walking out; a chief's death contested by a rival as respected as the heir splits the band in a civil war. Not yet: food by holding (the store is still shared), wealth beyond land, assemblies born of risings.
+
+
 - **Property:** fields, herds and houses belong to families (houses already carry an `owner`).
 - **Inheritance** is a tradition that drifts: all children share, or the eldest takes all.
   - Shared land splinters.
