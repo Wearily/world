@@ -49,8 +49,8 @@ export class FarLayer {
           g.rect(x - 22, y - 14, 44, 28).fill(ripe > 0.6 ? 0xc8a850 : t.progress > 0 ? 0x7a9a48 : 0x8a6a48);
         } else if (t.kind === 'pen') {
           g.rect(x - 20, y - 10, 40, 20).stroke({ width: 3 * k, color: 0x6a4a2c });
-        } else if (t.kind === 'palisade' && t.progress > 0.5) {
-          g.circle(x, y, (t.radius ?? 6) * TILE).stroke({ width: 3 * k, color: 0x5e4027 });
+        } else if ((t.kind === 'palisade' || t.kind === 'wall') && t.progress > 0.5) {
+          g.circle(x, y, (t.radius ?? 6) * TILE).stroke({ width: (t.kind === 'wall' ? 5 : 3) * k, color: t.kind === 'wall' ? 0x8a857c : 0x5e4027 });
         }
       }
       if (!c.active && !c.structures.some((t) => t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse')) continue;
@@ -66,9 +66,10 @@ export class FarLayer {
           g.ellipse(x, y - 5 * k, 10 * k, 6 * k).fill(0x6f7a3a).stroke({ width: 2, color: OUTLINE });
         } else if (c.active && (t.kind === 'tent' || t.kind === 'leanto')) {
           g.poly([x - 7 * k, y, x + 7 * k, y, x, y - 11 * k]).fill(t.kind === 'tent' ? 0xb89a70 : 0x6a7a3a).stroke({ width: 2, color: OUTLINE });
-        } else if (t.kind === 'granary' || t.kind === 'kiln' || t.kind === 'well' || t.kind === 'shrine' || t.kind === 'smithy') {
-          const col = t.kind === 'granary' ? 0xd0ae62 : t.kind === 'kiln' ? 0xa8603a : t.kind === 'well' ? 0x4a7ab0 : t.kind === 'shrine' ? 0xe8e0cc : 0x8a8a92;
-          g.rect(x - 6 * k, y - 12 * k, 12 * k, 12 * k).fill(col).stroke({ width: 2, color: OUTLINE });
+        } else if (t.kind === 'granary' || t.kind === 'kiln' || t.kind === 'well' || t.kind === 'shrine' || t.kind === 'smithy' || t.kind === 'temple' || t.kind === 'market') {
+          const col = t.kind === 'granary' ? 0xd0ae62 : t.kind === 'kiln' ? 0xa8603a : t.kind === 'well' ? 0x4a7ab0 : t.kind === 'shrine' || t.kind === 'temple' ? 0xe8e0cc : t.kind === 'market' ? 0xc0442c : 0x8a8a92;
+          const big = t.kind === 'temple' ? 2 : 1;
+          g.rect(x - 6 * k * big, y - 12 * k * big, 12 * k * big, 12 * k * big).fill(col).stroke({ width: 2, color: OUTLINE });
         } else if (t.kind === 'hearth' && c.active && c.fire > 0) {
           g.circle(x, y - 2, 6 * k).fill(0xe8902a);
         }

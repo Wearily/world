@@ -210,7 +210,7 @@ export class Hud {
           b.leader ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Led by ${b.leader}`) : el('div', {}),
           b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
           b.builds ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Build ${b.builds}`) : el('div', {}),
-          el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
+          el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
           b.feud || b.captives || b.sick ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.sick ? `Sick with ${b.sick}` : '', b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);

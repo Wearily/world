@@ -23,7 +23,9 @@ import { type Culture, Layout, PLAN_NAMES, ROOF_NAMES, WALL_NAMES, chooseHouse, 
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
-import { ALL_KNOWLEDGE, K, K2, KNOWLEDGE, KNOWLEDGE2, START_KNOWLEDGE, kBit, kWord, knows } from './knowledge';
+import { ALL_KNOWLEDGE, K, K2, KNOWLEDGE, KNOWLEDGE2, KX, START_KNOWLEDGE, T, kBit, kWord, knows } from './knowledge';
+import { ORE, oreNear } from './materials';
+import { TECH_RULES, type TechCtx } from './tech';
 import { hash2, hashSeed, mulberry32 } from './rng';
 import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
@@ -56,11 +58,11 @@ export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, 
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness', 'wounds from a fight'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
 export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse' || k === 'house' || k === 'longhouse';
 /** what stays standing at a home when the band is away (and is taken up again when it returns) */
-const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade' || k === 'longhouse' || k === 'kiln' || k === 'well' || k === 'shrine' || k === 'smithy';
+const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade' || k === 'longhouse' || k === 'kiln' || k === 'well' || k === 'shrine' || k === 'smithy' || k === 'temple' || k === 'market' || k === 'wall';
 export interface Structure {
   kind: StructureKind; x: number; y: number; progress: number; angle: number;
   /** the family a shelter belongs to (its root person), -1 = shared */
@@ -76,6 +78,8 @@ export interface Camp {
   id: number;
   /** trade goods the band carries (flint, shells, ochre) and the sources in reach of this camp (bits) */
   goods?: Goods; src?: number;
+  /** what the ground holds within 10 tiles (materials.ts ORE bits) */
+  ore?: number;
   /** the band whose camp it is */
   band: number;
   x: number; y: number;
@@ -115,6 +119,10 @@ export interface Society {
   knows: Uint32Array;
   /** the second knowledge mask (KNOWLEDGE2: the hamlet era on) */
   knows2: Uint32Array;
+  /** further knowledge words (TECH on), KX per person */
+  kx: Uint32Array;
+  /** are there wild horses on the island (to be tamed for riding)? */
+  horsesWild?: boolean;
   look: Uint8Array; // skin (2 bits) | hair (3 bits) << 2 | long hair << 5
   hunterPref: Float32Array;
   partner: Int32Array; pregnant: Float32Array; mother: Int32Array;
@@ -233,6 +241,10 @@ export interface Band {
   immune?: number;
   /** what its adults were seen doing today (feeds the ways) */
   tally?: number[];
+  /** the TECH words its members know between them (refreshed daily) */
+  tech?: Uint32Array;
+  /** discoveries kept in its records (once it writes), by ALL_KNOWLEDGE index: not lost when the knower dies */
+  records?: number[];
 }
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
@@ -248,12 +260,14 @@ function keepBand(s: Society, b: Band) {
 }
 const member = (s: Society, j: number) => s.alive[j] === 1 && s.band[j] === s.cur;
 /** knowledge by index into ALL_KNOWLEDGE (either mask) */
-const kArr = (s: Society, k: number) => (kWord(k) ? s.knows2 : s.knows);
-const hasK = (s: Society, i: number, k: number) => (kArr(s, k)[i] & kBit(k)) !== 0;
-const giveK = (s: Society, i: number, k: number) => { kArr(s, k)[i] |= kBit(k); };
+const hasK = (s: Society, i: number, k: number) => { const w = kWord(k); return ((w === 0 ? s.knows[i] : w === 1 ? s.knows2[i] : s.kx[i * KX + w - 2]) & kBit(k)) !== 0; };
+const giveK = (s: Society, i: number, k: number) => { const w = kWord(k); if (w === 0) s.knows[i] |= kBit(k); else if (w === 1) s.knows2[i] |= kBit(k); else s.kx[i * KX + w - 2] |= kBit(k); };
+/** does person i know discovery k (index into ALL_KNOWLEDGE)? */
+export const personKnows = hasK;
+const kxDiff = (s: Society, a: number, b: number) => { for (let w = 0; w < KX; w++) if (s.kx[a * KX + w] & ~s.kx[b * KX + w]) return true; return false; };
 /** the first discovery `a` knows and `b` does not (-1 if none) */
 const firstGap = (s: Society, a: number, b: number) => {
-  if (!(s.knows[a] & ~s.knows[b]) && !(s.knows2[a] & ~s.knows2[b])) return -1;
+  if (!(s.knows[a] & ~s.knows[b]) && !(s.knows2[a] & ~s.knows2[b]) && !kxDiff(s, a, b)) return -1;
   for (let k = 0; k < ALL_KNOWLEDGE.length; k++) if (hasK(s, a, k) && !hasK(s, b, k)) return k;
   return -1;
 };
@@ -424,7 +438,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     energy: new Float32Array(N), thirst: new Float32Array(N), fatigue: new Float32Array(N), health: new Float32Array(N), cold: new Float32Array(N),
     task: new Uint8Array(N), taskT: new Float32Array(N), target: new Int32Array(N).fill(-1), why: new Array(N).fill(''),
     carryFood: new Float32Array(N), carryWood: new Float32Array(N), carryMeat: new Float32Array(N),
-    dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), look: new Uint8Array(N),
+    dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), kx: new Uint32Array(N * KX), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], eventsTotal: 0,
@@ -476,7 +490,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.x[i] = x; s.y[i] = y; s.tx[i] = x; s.ty[i] = y;
   s.energy[i] = 0.8; s.thirst[i] = r() * 0.3; s.fatigue[i] = r() * 0.3; s.health[i] = 1; s.cold[i] = 0;
   s.task[i] = Task.Idle; s.taskT[i] = 0; s.target[i] = -1; s.why[i] = '';
-  s.carryFood[i] = 0; s.carryWood[i] = 0; s.carryMeat[i] = 0; s.dir[i] = 0; s.moving[i] = 0; s.knows[i] = 0; s.knows2[i] = 0;
+  s.carryFood[i] = 0; s.carryWood[i] = 0; s.carryMeat[i] = 0; s.dir[i] = 0; s.moving[i] = 0; s.knows[i] = 0; s.knows2[i] = 0; s.kx.fill(0, i * KX, i * KX + KX);
   s.look[i] = Math.floor(r() * 4) | (Math.floor(r() * 5) << 2) | ((r() < 0.5 ? 1 : 0) << 5);
   // a tendency, not a rule: in most forager groups men did more of the big-game hunting
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
@@ -1044,8 +1058,10 @@ function endVisit(s: Society, i: number, day: number) {
 function noteKnowledge(s: Society, day: number) {
   for (const b of s.bands) {
     let m1 = 0, m2 = 0;
-    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { m1 |= s.knows[i]; m2 |= s.knows2[i]; }
-    for (let k = 0; k < ALL_KNOWLEDGE.length; k++) if ((kWord(k) ? m2 : m1) & kBit(k) && (b.known[k] ?? -1) < 0) b.known[k] = day;
+    const mx = new Uint32Array(KX);
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { m1 |= s.knows[i]; m2 |= s.knows2[i]; for (let w = 0; w < KX; w++) mx[w] |= s.kx[i * KX + w]; }
+    b.tech = mx;
+    for (let k = 0; k < ALL_KNOWLEDGE.length; k++) { const w = kWord(k); if ((w === 0 ? m1 : w === 1 ? m2 : mx[w - 2]) & kBit(k) && (b.known[k] ?? -1) < 0) b.known[k] = day; }
   }
 }
 
@@ -1273,9 +1289,9 @@ function strength(s: Society, b: Band): number {
     n += s.sex[i] === 1 ? 1 : 0.5;
     mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
-  n *= (mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1); // copper blades; a chief's men answer one call
+  n *= (bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; riders
   const c = campOf(s, b);
-  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
+  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
 
 /** An able man of the band if there is one (else any adult), for a fight. */
@@ -1386,7 +1402,8 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       continue;
     }
     // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
-    if (d < 60 && aff > 0.1 && r() < 0.1 * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
+    const reach = 60 * (bt(a, 'wheel') || bt(b, 'wheel') ? 1.4 : 1) * (bt(a, 'sail') || bt(b, 'sail') ? 1.5 : 1) * (bt(a, 'riding') || bt(b, 'riding') ? 1.3 : 1);
+    if (d < reach && aff > 0.1 && r() < 0.1 * (bt(a, 'market') || bt(b, 'market') ? 1.6 : 1) * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -1745,7 +1762,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily && day % 5 === 0) leaders(s, day);
   if (daily) ruins(s, day);
   if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); feuds(s, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
-  if (daily) { noteKnowledge(s, day); wearDaily(s); epidemics(s, day); cultureDaily(s); }
+  if (daily) { noteKnowledge(s, day); wearDaily(s); epidemics(s, day); cultureDaily(s); techDaily(s, w, fauna, day); records(s, day); }
   updatePresence(s);
 }
 
@@ -1763,7 +1780,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
-    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1); // pits, pots and kiln-fired jars keep food longer
+    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1) * (bt(s.bands[s.cur], 'salt') ? 0.75 : 1) * (bt(s.bands[s.cur], 'cheese') ? 0.85 : 1) * (bt(s.bands[s.cur], 'tally') ? 0.9 : 1); // pits, pots, kiln-fired jars, salt, cheese and a counted store keep food longer
     c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * cache * DAY);
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
@@ -2304,7 +2321,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
   // in spring, clear one more plot if there are hands for it (about one per three adults)
   // more plots when the wild food round a long-lived home has been stripped
   const ard = bandKnows2(s, K2.ard) && !!c.herd;
-  if (sowingTime(phase) && mine.length < Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
+  if (sowingTime(phase) && mine.length < Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0) + (bt(s.bands[s.cur], 'terraces') ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
     const r = s.rng;
     let bx = 0, by = 0, bestF = -1;
     for (let k = 0; k < 30; k++) {
@@ -2329,7 +2346,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
-      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1);
+      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1);
       c.food += crop;
       s.foodIn += crop;
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
@@ -2460,6 +2477,7 @@ function herdDaily(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, c: Camp
 /** What era a band is in (docs/SETTLEMENTS.md §1): 0 Band, 1 Camp (a base it comes back to), 2 Hamlet (houses or herds at a home). */
 export function bandEra(s: Society, b: Band): number {
   const c = s.camps[b.camp];
+  if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'temple' || t.kind === 'market' || t.kind === 'wall') && t.progress >= 1) && (bt(b, 'bronze') || bt(b, 'arsenic') || bt(b, 'writing'))) return 5;
   if (b.chief && c && c.left < 0) return 4;
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'longhouse' || t.kind === 'shrine' || t.kind === 'smithy') && t.progress >= 1)) return 3;
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
@@ -2715,6 +2733,99 @@ function resolveRaid(s: Society, a: Band, b: Band, day: number) {
   if (!ac) W.loot.food = 0;
 }
 
+// ── the later discoveries (tech.ts rules) and their buildings ─────────────────
+
+/** Every band, once a day: build the situation each rule looks at, roll each rule, raise what it unlocks. */
+function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
+  if (!ecoRef) return;
+  const r = s.rng;
+  // wild horses on the island (checked once a year: herds can die out)
+  if (s.horsesWild === undefined || day % DAYS_PER_YEAR === 0) { const h = SPECIES.findIndex((x) => x.key === 'horse'); let n = 0; for (let j = 0; j < fauna.n; j++) if (fauna.alive[j] && fauna.species[j] === h) n++; s.horsesWild = n > 0; }
+  const wildHorses = s.horsesWild;
+  for (const b of s.bands) {
+    const c = campOf(s, b);
+    const size = bandSize(s, b.id);
+    if (!c || !c.base || c.left >= 0 || size < 12 || !b.tech) continue;
+    // the people of the band, what they know between them
+    let m1 = 0, m2 = 0, who = -1;
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { m1 |= s.knows[i]; m2 |= s.knows2[i]; if (s.age[i] >= ADULT && (who < 0 || s.standing[i] > s.standing[who])) who = i; }
+    if (who < 0) continue;
+    const knowsKey = (key: string) => (key in K ? knows(m1, K[key]) : key in K2 ? (m2 & K2[key]) !== 0 : bt(b, key));
+    // only rules whose first requirement could possibly hold are worth building a context for
+    if (!(m2 & (K2.houses | K2.copper | K2.herding | K2.canoe | K2.milking | K2.palisade | K2.granary | K2.shrine)) && !knows(m1, K.pottery | K.sowing)) continue;
+    c.ore ??= oreNear(w.ore, w.width, w.height, c.x, c.y, 10);
+    let friendsOre = 0, friends = 0, tinFrom = '';
+    for (const o of s.bands) {
+      if (o.id === b.id || (b.affinity[o.id] ?? 0) < 0.2 || !bandSize(s, o.id)) continue;
+      const oc = campOf(s, o);
+      if (!oc || Math.hypot(oc.x - c.x, oc.y - c.y) > 60 * (bt(b, 'sail') ? 1.5 : 1)) continue;
+      friends++;
+      oc.ore ??= oreNear(w.ore, w.width, w.height, oc.x, oc.y, 10);
+      friendsOre |= oc.ore;
+      if (oc.ore & ORE.Tin && !tinFrom) tinFrom = o.name;
+    }
+    const land = landAround(w, ecoRef.trees, c.x, c.y);
+    const ti = tileOf(w, c.x, c.y);
+    const x: TechCtx = {
+      size, ways: (b.culture ??= newCulture()).ways, land, ore: c.ore, friendsOre, tinFrom, friends,
+      houses: c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1).length,
+      fields: c.structures.filter((t) => t.kind === 'field').length,
+      herdKey: c.herd && c.herd.n > 0 ? SPECIES[c.herd.species].key : null, herdN: c.herd?.n ?? 0,
+      chief: !!b.chief, store: (c.food + c.dried) / size, raided: (b.raided ?? -999) > day - 3 * DAYS_PER_YEAR || (b.grudge ?? []).some((g) => g >= 0.5),
+      wildHorses, coast: ti >= 0 && w.coast[ti] <= 6, river: land.water > 0.04,
+      has: (k) => c.structures.some((t) => t.kind === k && t.progress >= 1),
+      knows: knowsKey,
+    };
+    for (const rule of TECH_RULES) {
+      const p = rule.rate(x);
+      if (p > 0 && r() < p) learnT(s, who, rule.key, day, rule.how(x));
+    }
+    // what the knowledge raises
+    const place = (k: StructureKind, r0: number, r1: number, gap: number) => {
+      if (c.structures.some((t) => t.kind === k)) return;
+      const p = siteNear(s, w, c, r0, r1, gap);
+      if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 });
+    };
+    if (bt(b, 'temple') && size >= 40) place('temple', 2.5, 5, 2.5);
+    if (bt(b, 'market') && size >= 30) place('market', 3, 6, 2.2);
+    if (bt(b, 'walls') && !c.structures.some((t) => t.kind === 'wall')) {
+      const pal = c.structures.find((t) => t.kind === 'palisade');
+      let rad = 4;
+      for (const t of c.structures) if (t.kind !== 'field' && t.kind !== 'palisade') rad = Math.max(rad, Math.hypot(t.x - c.x, t.y - c.y) + 2);
+      if (pal) { pal.kind = 'wall'; pal.progress = 0; pal.radius = Math.min(12, Math.max(pal.radius ?? 6, rad)); }
+      else if (x.raided || x.ways[WAY.war] > 0.3) c.structures.push({ kind: 'wall', x: c.x, y: c.y, progress: 0, angle: w.windAngle, radius: Math.min(12, rad) });
+    }
+    if (bt(b, 'streets') && b.culture && b.culture.layout !== Layout.Street) {
+      b.culture.layout = Layout.Street;
+      const prev = s.cur; s.cur = b.id;
+      event(s, day, `From now on ${b.name} build along lanes, not round the old fire.`);
+      s.cur = prev;
+    }
+  }
+}
+
+/**
+ * Writing keeps what is known: once a band writes, every discovery any member holds goes into its
+ * records, and whoever lacks one can learn it there (slowly, from the few who read). Without
+ * writing, knowledge lives only in people and dies with the last who knew it.
+ */
+function records(s: Society, day: number) {
+  for (const b of s.bands) {
+    if (!bt(b, 'writing')) continue;
+    const rec = (b.records ??= []);
+    const kept = new Set(rec);
+    for (let k = 0; k < ALL_KNOWLEDGE.length; k++) if ((b.known[k] ?? -1) >= 0 && !kept.has(k)) {
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && hasK(s, i, k)) { rec.push(k); kept.add(k); break; }
+    }
+    if (!rec.length) continue;
+    for (let i = 0; i < s.n; i++) {
+      if (!s.alive[i] || s.band[i] !== b.id || s.age[i] < 12 * YEAR || s.rng() > 0.02) continue;
+      const k = rec[Math.floor(s.rng() * rec.length)];
+      if (!hasK(s, i, k)) { giveK(s, i, k); log(s, i, day, `Learned ${ALL_KNOWLEDGE[k].name.toLowerCase()} from the records.`); }
+    }
+  }
+}
+
 // ── culture: ways, house form, layout (docs/PROGRESSION.md §2–3) ─────────────
 
 /** samples of what adults are doing since the last daily update: [adults, fish, hunt, knap, tend] */
@@ -2806,6 +2917,18 @@ function houseSlot(s: Society, w: WorldData, b: Band, c: Camp, owner: number): {
       const aa = s.rng() * Math.PI * 2, d = 1.4 + s.rng() * 0.8;
       const x = yx + Math.cos(aa) * d, y = yy + Math.sin(aa) * d;
       if (free(x, y, 1.9)) return { x, y };
+    }
+    return null;
+  }
+  if (k.layout === Layout.Street) {
+    // a planned street: houses in rows on both sides of two lanes that cross at the centre
+    const a = k.rowAngle ?? 0;
+    for (let n = 0; n < 48; n++) {
+      const lane = n % 2, side = (n >> 1) % 2 ? 1 : -1, step = 1 + (n >> 2);
+      const along = (step % 2 ? 1 : -1) * (2 + 2.4 * Math.floor(step / 2));
+      const la = a + lane * Math.PI / 2;
+      const x = c.x + Math.cos(la) * along + Math.cos(la + Math.PI / 2) * side * 1.8, y = c.y + Math.sin(la) * along + Math.sin(la + Math.PI / 2) * side * 1.8;
+      if (free(x, y, 2)) return { x, y };
     }
     return null;
   }
@@ -2958,7 +3081,7 @@ function feuds(s: Society, day: number) {
     const odds = strength(s, a) / Math.max(0.5, strength(s, b));
     const rested = day - (a.lastRaid ?? -999) > 2 * DAYS_PER_YEAR;
     // revenge: a death owed (they will not take on a much stronger band lightly)
-    if (g >= 0.9 && d < 80 && rested && !a.move && r() < 0.008 * Math.min(2, g) * fierce * Math.min(1.2, odds) * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
+    if (g >= 0.9 && d < (bt(a, 'riding') ? 120 : 80) && rested && !a.move && r() < 0.008 * Math.min(2, g) * fierce * Math.min(1.2, odds) * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
     // plunder: a hungry settled band, a hostile neighbour with full stores or a herd
     const aff = a.affinity[b.id] ?? 0;
     if (aff < -0.3 && d < 60 && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && hunger(s, a) > 0.2 && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * fierce * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { launchRaid(s, a, b, 'pillage', day); continue; }
@@ -3762,7 +3885,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // a dugout: burnt and scraped out of a big trunk, by those who can make fire, on a lake or the sea
       if (!river && !frozen && !(s.knows2[i] & K2.canoe) && knows(s.knows[i], K.fireMaking) && hook && s.rng() < DL / 3000 * wayBias(s.bands[s.cur]?.culture, 'sea')) learn2(s, i, K2.canoe, day, 'burnt and scraped out a fallen trunk into a boat, and paddled out to where the fish were');
       const afloat = boatWater(w, s.x[i], s.y[i]);
-      const gear = (hook ? 1.7 : 1) * (river && knows(s.knows[i], K.fishWeir) ? 1.5 : 1) * (knows(s.knows[i], K.nets) ? 1.4 : 1) * (afloat ? 1.3 : 1);
+      const gear = (hook ? 1.7 : 1) * (river && knows(s.knows[i], K.fishWeir) ? 1.5 : 1) * (knows(s.knows[i], K.nets) ? 1.4 : 1) * (afloat ? (bt(s.bands[s.cur], 'sail') ? 1.6 : 1.3) : 1);
       if (s.rng() < eco.fish[ft] * 0.05 * gear * (frozen ? 0.7 : 1)) {
         const got = graze(eco, ft, 'fish', 0.04);
         if (got > 0) {
@@ -3821,7 +3944,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DL / 25) {
         learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
       }
-      const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
+      const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (bt(s.bands[s.cur], 'bronze') ? 0.85 : 1) * (bt(s.bands[s.cur], 'wheel') ? 0.8 : 1) * (st.kind === 'temple' ? 600 : st.kind === 'market' ? 200 : st.kind === 'wall' ? 700 : st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
         log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind === 'pen' ? 'pen for the herd' : st.kind}.`);
@@ -3972,6 +4095,23 @@ function learn(s: Society, i: number, bit: number, day: number, how: string) {
   log(s, i, day, `Discovered ${KNOWLEDGE[k].name.toLowerCase()}!`);
   feel(s, i, EMOTE.Idea, 0.6);
   event(s, day, `${s.name[i]} ${how}.`);
+}
+
+/** Does band b know this TECH key (any member, as of this morning)? */
+export const bt = (b: Band | undefined, key: string) => { if (!b?.tech) return false; const k = T[key]; return (b.tech[kWord(k) - 2] & kBit(k)) !== 0; };
+
+function learnT(s: Society, i: number, key: string, day: number, how: string) {
+  const k = T[key];
+  if (hasK(s, i, k)) return;
+  giveK(s, i, k);
+  s.discoveries++;
+  const b = s.bands[s.band[i]];
+  if (b?.tech) b.tech[kWord(k) - 2] |= kBit(k);
+  log(s, i, day, `Discovered ${ALL_KNOWLEDGE[k].name.toLowerCase()}!`);
+  feel(s, i, EMOTE.Idea, 0.6);
+  const prev = s.cur; s.cur = s.band[i];
+  event(s, day, `${s.name[i]} ${how}.`);
+  s.cur = prev;
 }
 
 function learn2(s: Society, i: number, bit: number, day: number, how: string) {
@@ -4208,7 +4348,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { bandSize, houseSlot, houseForm, cultureDaily, catchSickness, epidemics,
+export const _test = { bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

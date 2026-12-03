@@ -19,6 +19,7 @@
 //   7. temperature= climate base (per seed) + latitude − altitude lapse + noise
 //   8. biomes     = classifyLand / classifyOcean (biomes.ts)
 
+import { materials } from './materials';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
 import { BIOME_COUNT, Biome, classifyLand, classifyOcean } from './biomes';
 import { hash2, hashSeed, mulberry32 } from './rng';
@@ -64,6 +65,8 @@ export interface WorldData {
   floodSrc: Int32Array;
   /** mean flow through each tile (rain-weighted catchment), the yardstick for today's river level */
   discharge: Float32Array;
+  /** what the ground holds (materials.ts ORE bits: copper, tin, iron, coal, clay, salt) */
+  ore: Uint8Array;
   /** land tiles from the coast upward (iterate backwards to route water downstream) */
   drainOrder: Int32Array;
   stats: {
@@ -556,8 +559,10 @@ export function generateWorld(seed: string, width = DEFAULT_SIZE, height = width
   }
   for (let i = 0; i < N; i++) if (terrain[i] === 3) shelter[i] = 0; // no cave on a cliff face itself
 
+  const ore = materials({ width, height, seed, biome, terrain, river, coast, elevation, moisture, temperature });
+
   return {
-    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter, terrain,
+    seed, width, height, elevation, moisture, temperature, biome, river, flow, coast, windAngle, shelter, terrain, ore,
     floodplain: plain, floodSrc, discharge: acc, drainOrder: order.slice(0, orderLen),
     stats: { landFraction: land / N, riverTiles, lakeTiles, genMs: Math.round(performance.now() - t0), biomeCounts },
   };

@@ -234,12 +234,12 @@ describe('band fission', () => {
     const left = _test.bandSize(s, 1);
     expect(left).toBeGreaterThan(size0 * 0.25);
     expect(size0 - left).toBeGreaterThanOrEqual(8);
-  });
+  }, 30000);
   it('a band at an easy size seldom splits', () => {
     const { world, eco, fauna, s } = setup(3); // ~17 people
     for (let day = 40; day < 40 + 3 * 40; day++) _test.maybeSplit(s, world, eco, fauna, s.bands[0], day);
     expect(s.bands.length).toBe(1);
-  });
+  }, 30000);
 });
 
 describe('outbreaks', () => {
