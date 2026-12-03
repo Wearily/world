@@ -775,14 +775,19 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
  */
 function dailySocial(s: Society, day: number) {
   const r = s.rng;
+  // people deal with those at the same fire: their own band, or the band they are visiting
+  const at = (i: number) => (s.visiting[i] >= 0 ? s.visiting[i] : s.band[i]);
+  const fire = new Map<number, number[]>();
+  for (let i = 0; i < s.n; i++) if (s.alive[i]) { const k = at(i); let l = fire.get(k); if (!l) fire.set(k, (l = [])); l.push(i); }
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
     s.grief[i] = Math.max(0, s.grief[i] - 1);
     s.cheer[i] = Math.max(0, s.cheer[i] - 1);
     s.standing[i] *= 0.995;
+    const near = fire.get(at(i))!;
     if (s.health[i] < 0.75) {
-      for (let j = 0; j < s.n; j++) {
-        if (j === i || !s.alive[j] || s.age[j] < 10 * YEAR || op(s, j, i) < 0.3) continue;
+      for (const j of near) {
+        if (j === i || s.age[j] < 10 * YEAR || op(s, j, i) < 0.3) continue;
         s.health[i] = Math.min(1, s.health[i] + 0.15);
         bump(s, i, j, 0.08);
         log(s, i, day, `${s.name[j]} tended my wounds.`);
@@ -792,15 +797,15 @@ function dailySocial(s: Society, day: number) {
     // everyday rubbing along: a few dealings a day nudge people's views of each other; the
     // generous and the tight-fisted grate on one another
     if (s.age[i] > 12 * YEAR) for (let k = 0; k < 3; k++) {
-      const j = Math.floor(r() * s.n);
-      if (j === i || !s.alive[j] || s.age[j] < 12 * YEAR) continue;
+      const j = near[Math.floor(r() * near.length)];
+      if (j === i || s.age[j] < 12 * YEAR) continue;
       const clash = Math.abs(s.generosity[i] - s.generosity[j]);
       bump(s, i, j, (r() - 0.47) * 0.25 - clash * 0.04);
     }
     // a grudge flares up now and then
     if (s.age[i] > 12 * YEAR && r() < 0.05 * (1 + 2.5 * Math.max(0, 0.5 - s.mood[i]))) { // the miserable are quicker to take offence
-      for (let j = 0; j < s.n; j++) {
-        if (j === i || !s.alive[j] || s.age[j] < 12 * YEAR) continue;
+      for (const j of near) {
+        if (j === i || s.age[j] < 12 * YEAR) continue;
         if (op(s, i, j) < -0.25 && r() < 0.35) { quarrel(s, i, j, day, r() < 0.5 ? 'an old grudge' : 'an insult'); break; }
       }
     }
