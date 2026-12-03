@@ -9,6 +9,7 @@ import { hash2 } from '../sim/rng';
 import { TILE } from './constants';
 import { COL, Painter, hex } from './sprites/painter';
 import { animalFrames } from './sprites/animals';
+import { buildingTexture } from './sprites/buildings';
 
 // ── art ─────────────────────────────────────────────────────────────────────
 const tex = new Map<string, Texture>();
@@ -344,7 +345,18 @@ export function house(lived: boolean): Painter {
 }
 
 /** A raised granary: a small thatched store on four posts, out of the damp and the mice. */
-export function granary(): Painter {
+export /** A domed clay kiln with a dark firing mouth. */
+function kiln(): Painter {
+  const p = new Painter(16, 16);
+  for (let y = 3; y <= 13; y++) { const h = Math.sqrt(Math.max(0, 1 - ((13 - y) / 10.5) ** 2)) * 6.5; p.hline(Math.round(8 - h), Math.round(7 + h), y, y < 7 ? hex('#c07a4a') : y % 3 ? hex('#a8603a') : hex('#8a4a2a')); }
+  p.rect(6, 1, 4, 2, hex('#8a4a2a'));
+  p.ellipse(8, 11, 2, 2, hex('#2b1d16'));
+  p.hline(2, 13, 14, hex('#6a4a30'));
+  p.outline(COL.outline);
+  return p;
+}
+
+function granary(): Painter {
   const p = new Painter(18, 22);
   const post = hex('#5a3e26'), wall = hex('#a07a4a'), wallD = hex('#7e5c36'), thatch = hex('#c4a058'), thatchD = hex('#8a6c34');
   for (const x of [3, 14]) p.vline(x, 13, 20, post);
@@ -538,6 +550,16 @@ export class CampLayer {
           add(art(`field:${sown}:${g}:${stubble}`, () => field(st.progress === 0 && stubble ? 1 : sown, g, stubble)), px, py + 16, -1e6 + py - 1);
         } else if (st.kind === 'house') {
           add(art(`house:${c.active}`, () => house(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+        } else if (st.kind === 'longhouse' || st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy') {
+          // village buildings come from the building catalog art (stage follows the work done)
+          const id = st.kind === 'smithy' ? 'workshop' : st.kind;
+          const stage = (st.progress >= 1 ? 3 : st.progress > 0.6 ? 2 : st.progress > 0.2 ? 1 : 0) as 0 | 1 | 2 | 3;
+          const sp = add(buildingTexture(id, stage), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.5 + st.progress * 0.5);
+          if (st.kind === 'longhouse') sp.scale.set(0.7);
+          if (st.kind === 'smithy' && c.active && st.progress >= 1) { const f = add(art('flame:0', () => flame(0)), px + 6, py + 2, py + 9); f.scale.set(0.5); this.flames.push({ s: f, seed: c.id + 7 }); }
+        } else if (st.kind === 'kiln') {
+          add(art('kiln', kiln), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+          if (c.active && st.progress >= 1) { const f = add(art('flame:0', () => flame(0)), px, py + 4, py + 7); f.scale.set(0.45); this.flames.push({ s: f, seed: c.id + 3 }); }
         } else if (st.kind === 'granary') {
           add(art('granary', granary), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
         } else if (st.kind === 'pen') {

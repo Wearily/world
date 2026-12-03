@@ -85,3 +85,128 @@ describe('migration', () => {
     expect(tick - startTicks).toBeGreaterThan(0);
   }, 120000);
 });
+
+describe('traders', () => {
+  it('a trader carries flint to a friendly band short of it, and goods are conserved on the way', async () => {
+    const { TICKS_PER_DAY } = await import('../src/sim/clock');
+    const { createWeather, updateWeather } = await import('../src/sim/climate');
+    const { stepEcology } = await import('../src/sim/ecology');
+    const { stepFauna } = await import('../src/sim/fauna');
+    const { stepSociety } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) {
+      let at = { x: ca.x + 8, y: ca.y };
+      for (let k = 0; k < 64; k++) { const ang = k * 0.7, x = ca.x + Math.cos(ang) * 9, y = ca.y + Math.sin(ang) * 9; if (world.elevation[Math.floor(y) * world.width + Math.floor(x)] > 0.42 && _test.reachable(world, ca.x, ca.y, x, y)) { at = { x, y }; break; } }
+      s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: at.x, y: at.y, structures: [] }); b.camp = s.camps.length - 1;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { s.x[i] = at.x; s.y[i] = at.y; }
+    }
+    const cb = _test.campOf(s, b)!;
+    a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
+    ca.goods = { stone: 20, shells: 0, ochre: 0 };
+    cb.goods = { stone: 0, shells: 12, ochre: 0 };
+    expect(_test.sendTrader(s, a, b, ca, cb, 40)).toBe(true);
+    const trader = [...Array(s.n).keys()].find((i) => s.pack[i] >= 0)!;
+    expect(trader).toBeGreaterThanOrEqual(0);
+    const total = () => ca.goods!.stone + cb.goods!.stone + (s.pack[trader] === 0 ? s.packAmt[trader] : 0);
+    expect(total()).toBeCloseTo(20, 3);
+    let tick = 40 * TICKS_PER_DAY;
+    for (let k = 0; k < 4 * TICKS_PER_DAY && (s.pack[trader] >= 0 || s.visiting[trader] >= 0); k++) {
+      tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick);
+    }
+    expect(cb.goods!.stone).toBeGreaterThan(0); // the flint got there
+    expect(s.events.some((e) => /traded flint|good flint as a gift/.test(e.text))).toBe(true);
+    for (const g of [ca.goods!, cb.goods!]) for (const v of Object.values(g)) expect(Number.isFinite(v) && v >= 0).toBe(true);
+  }, 120000);
+});
+
+describe('feuds and raids', () => {
+  it('a raid takes plunder (conserved), leaves a grudge, and a blood price can end the feud', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 24; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (8 + k) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
+    const cb = _test.campOf(s, b)!;
+    ca.base = true; cb.base = true;
+    cb.food = 100; cb.dried = 20; cb.goods = { stone: 10, shells: 10, ochre: 0 };
+    ca.food = 10; ca.dried = 0; ca.goods = { stone: 0, shells: 0, ochre: 0 };
+    a.grudge = []; a.grudge[b.id] = 1.5;
+    const before = cb.food + cb.dried + ca.food;
+    expect(_test.launchRaid(s, a, b, 'revenge', 50)).toBe(true);
+    const W = a.war!;
+    expect(W.members.length).toBeGreaterThanOrEqual(2);
+    // they arrive: put them at the camp and strike
+    for (const i of W.members) { s.x[i] = cb.x + 1; s.y[i] = cb.y; }
+    _test.resolveRaid(s, a, b, 50);
+    expect(W.struck).toBe(true);
+    expect(cb.food + cb.dried + ca.food + W.loot.food).toBeCloseTo(before, 3);
+    expect(s.events.some((e) => /fell on the camp|driven off/.test(e.text))).toBe(true);
+    expect((b.grudge ?? [])[a.id]).toBeGreaterThan(0.3);
+    // home: plunder into the stores
+    for (const i of W.members) { s.x[i] = ca.x; s.y[i] = ca.y; }
+    _test.feuds(s, 52);
+    expect(a.war).toBeNull();
+    expect(ca.food + cb.food + cb.dried).toBeCloseTo(before, 3);
+    // peace: whoever owes more pays, and the grudges cool
+    ca.goods = { stone: 0, shells: 8, ochre: 0 }; cb.goods = { stone: 0, shells: 8, ochre: 0 };
+    const g0 = (b.grudge ?? [])[a.id] ?? 0;
+    _test.makePeace(s, a, b, ca, cb, 60);
+    expect(((b.grudge ?? [])[a.id] ?? 0) + (a.grudge?.[b.id] ?? 0)).toBeLessThan(g0 + 1.5 * 0.35 + 1e-6);
+    expect(s.events.some((e) => /blood price/.test(e.text))).toBe(true);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) { expect(Number.isFinite(s.health[i])).toBe(true); if (s.captive[i] >= 0) expect(s.band[i]).not.toBe(s.captive[i]); }
+  });
+});
+
+describe('the village era', () => {
+  it('a big settled home learns village crafts over the years, builds them, and can become a chiefdom', async () => {
+    const { K, K2 } = await import('../src/sim/knowledge');
+    const { bandEra } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < 36; k++) addPerson(s, c.x + (k % 6) * 0.3, c.y + 0.5, k % 2, (16 + (k % 25)) * 40);
+    computeFamilies(s);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) { s.knows[i] |= K.pottery; s.knows2[i] |= K2.houses | K2.herding; s.band[i] = b.id; }
+    c.base = true; c.founded = 0;
+    for (let k = 0; k < 5; k++) c.structures.push({ kind: 'house', x: c.x + (k - 2) * 2.5, y: c.y - 3, progress: 1, angle: 0 });
+    for (let k = 0; k < 4; k++) c.structures.push({ kind: 'field', x: c.x + (k - 2) * 3.5, y: c.y + 6, progress: 1, angle: 0, grow: 0 });
+    const bison = SPECIES.findIndex((x) => x.key === 'bison');
+    if (bison >= 0) c.herd = { species: bison, n: 8 };
+    s.marks.push({ kind: 'stone', x: c.x + 3, y: c.y + 3, day: 0, style: 0, name: b.name });
+    b.leader = [...Array(s.n).keys()].find((i) => s.alive[i] && s.age[i] > 25 * 40)!;
+    s.standing[b.leader] = 1;
+    _test.useBand(s, b);
+    let mask = 0, mask2 = 0;
+    const who = b.leader;
+    for (let d = 0; d < 40 * 30; d++) {
+      mask = 0; mask2 = 0;
+      for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { mask |= s.knows[i]; mask2 |= s.knows2[i]; }
+      _test.villageEra(s, world, fauna, c, b, mask, mask2, 30, who, 100 + d, 0.4, 100 + d);
+      for (const t of c.structures) if (t.progress < 1) t.progress = 1; // builders are not simulated here
+    }
+    for (const k of ['kiln', 'longhouse', 'weaving']) expect(mask2 & K2[k], k).toBeTruthy();
+    expect(c.structures.some((t) => t.kind === 'kiln')).toBe(true);
+    if (bison >= 0) expect(mask2 & K2.ard).toBeTruthy();
+    expect(bandEra(s, b)).toBeGreaterThanOrEqual(3);
+    expect(b.chief).toBe(true);
+    expect(bandEra(s, b)).toBe(4);
+  });
+});

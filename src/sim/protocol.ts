@@ -69,7 +69,7 @@ export interface SocietySnapshot {
   flags: Uint8Array;
   /** a feeling shown over the head (people.EMOTE), 0 = none */
   emote: Uint8Array;
-  /** the band's marker colour (bits 0–2, 0..7), so the player can tell bands apart; bit 4 shell necklace, bit 5 ochre paint */
+  /** the band's marker colour (bits 0–2, 0..7), so the player can tell bands apart; bit 4 shell necklace, bit 5 ochre paint, bit 6 a chief (feathered headdress) */
   band: Uint8Array;
   camps: CampSnapshot[];
 }
@@ -84,7 +84,7 @@ export interface CampSnapshot {
   food: number; wood: number; hides: number;
   /** raw and dried meat; someone roasting at the fire right now */
   meat: number; dried: number; cooking: boolean;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade'; grow?: number; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy'; grow?: number; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
   /** tame beasts kept here: species key (as in species.ts) and how many */
   herd?: { key: string; n: number };
 }
@@ -106,7 +106,7 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** graves and middens on the land */

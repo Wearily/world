@@ -16,7 +16,7 @@ const DIRS: Dir[] = ['down', 'up', 'right', 'left'];
 
 const sets = new Map<string, SpriteSet>();
 function setFor(look: number, flags: number, uid: number, band: number): SpriteSet {
-  const role: Role = flags & 4 ? 'elder' : flags & 2 ? 'villager' : flags & 8 ? 'hunter' : 'gatherer';
+  const role: Role = band & 64 ? 'leader' : flags & 4 ? 'elder' : flags & 2 ? 'villager' : flags & 8 ? 'hunter' : 'gatherer';
   const key = `${look}:${role}:${uid % 4}:${band}`;
   let s = sets.get(key);
   if (!s) {
@@ -41,7 +41,7 @@ function sweepSets(inUse: Set<SpriteSet>) {
 
 // ── carried loads (drawn over the person) ───────────────────────────────────
 const loads = new Map<string, Texture>();
-function load(kind: 'wood' | 'basket' | 'meat'): Texture {
+function load(kind: 'wood' | 'basket' | 'meat' | 'pack'): Texture {
   let t = loads.get(kind);
   if (t) return t;
   const p = new Painter(10, 7);
@@ -54,6 +54,11 @@ function load(kind: 'wood' | 'basket' | 'meat'): Texture {
     // a full basket on the back: roots and berries showing over the rim
     p.rect(2, 2, 6, 5, (x, y) => ((x + y) & 1 ? hex('#c49a55') : hex('#8e6a34')));
     for (const [x, c] of [[3, '#a0343c'], [4, '#6f8a44'], [5, '#a0343c'], [6, '#c8a060']] as const) p.set(x, 1, hex(c));
+  } else if (kind === 'pack') {
+    // a trader's hide bundle, tied with thong, a string of shells hanging off it
+    p.rect(2, 1, 7, 5, (x, y) => ((x * 3 + y) % 4 === 0 ? hex('#7a5a3a') : hex('#9a7a55')));
+    p.vline(5, 1, 5, hex('#4e3420'));
+    p.set(2, 6, hex('#ece4d2')); p.set(3, 6, hex('#c8b89a')); p.set(4, 6, hex('#ece4d2'));
   } else {
     // a haunch of meat over the shoulder
     p.ellipse(5, 3, 4, 2.2, hex('#9c3c30'));
@@ -253,13 +258,13 @@ export class PeopleLayer {
         p.dog.visible = true;
       }
       // what they carry: firewood, a full basket, or meat home from a kill
-      const kind = p.flags & 64 ? 'meat' : p.flags & 32 ? 'wood' : p.flags & 16 ? 'basket' : null;
+      const kind = (p.flags & 112) === 112 ? 'pack' : p.flags & 64 ? 'meat' : p.flags & 32 ? 'wood' : p.flags & 16 ? 'basket' : null;
       if (kind && !sleeping) {
         p.carry.texture = load(kind);
         p.carry.visible = true;
         // a basket rides at the hip, wood and meat across the shoulders
         const side = kind === 'wood' ? 0 : (p.dir === 3 ? -4 : 4) * (kind === 'meat' ? 0.75 : 1);
-        p.carry.position.set(Math.round(x + side), Math.round(y) - (kind === 'basket' ? 2 : kind === 'meat' ? 7 : child ? 7 : 9));
+        p.carry.position.set(Math.round(x + side), Math.round(y) - (kind === 'basket' ? 2 : kind === 'meat' || kind === 'pack' ? 7 : child ? 7 : 9));
         p.carry.zIndex = y + 0.1;
         p.carry.scale.set((child ? 0.75 : 1) * (kind === 'wood' ? 1 : 0.75));
       }

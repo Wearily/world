@@ -57,6 +57,15 @@ export const KNOWLEDGE2: Discovery[] = [
   { key: 'milking', name: 'Milking', how: 'drawing milk from penned ewes and cows, and keeping it in pots', start: false },
   { key: 'palisade', name: 'Palisades', how: 'a ring of sharpened stakes round the houses and the pen, with one way in', start: false },
   { key: 'monuments', name: 'Standing stones', how: 'a great stone raised over the graves of the ancestors: a place the bands come back to', start: false },
+  // the village era (later Neolithic and the Copper Age)
+  { key: 'kiln', name: 'Kilns', how: 'a domed oven of clay that fires pots harder than any hearth: jars that keep the damp and mice out', start: false },
+  { key: 'longhouse', name: 'Longhouses', how: 'a long hall of posts and thatch where a whole family line lives under one roof', start: false },
+  { key: 'ard', name: 'The ard', how: 'a forked branch dragged by a pair of oxen to scratch the fields open: more ground sown with less work', start: false },
+  { key: 'weaving', name: 'Spinning and weaving', how: 'twisting wool and flax into thread and weaving it on a loom: warm cloth', start: false },
+  { key: 'well', name: 'Wells', how: 'a shaft dug down to the water and lined with wood: water in the middle of the village', start: false },
+  { key: 'copper', name: 'Copper working', how: 'melting green stone in a hot fire until bright metal runs out: axes that hold an edge', start: false },
+  { key: 'shrine', name: 'Shrines', how: 'a ring of stones and a house for the spirits where the ancestors are honoured', start: false },
+  { key: 'chiefs', name: 'Chiefs', how: 'one family set over the others, its head followed by an heir; small neighbours bring gifts in tribute', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;
