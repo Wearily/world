@@ -184,7 +184,8 @@ describe('the village era', () => {
     const c = _test.campOf(s, b)!;
     for (let k = 0; k < 36; k++) addPerson(s, c.x + (k % 6) * 0.3, c.y + 0.5, k % 2, (16 + (k % 25)) * 40);
     computeFamilies(s);
-    for (let i = 0; i < s.n; i++) if (s.alive[i]) { s.knows[i] |= K.pottery; s.knows2[i] |= K2.houses | K2.herding; s.band[i] = b.id; }
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) { s.knows[i] |= K.pottery | K.sowing; s.knows2[i] |= K2.houses | K2.herding; s.band[i] = b.id; }
+    _test.noteKnowledge(s, 0); // they have known these since day 0: each later step waits on the one before
     c.base = true; c.founded = 0;
     for (let k = 0; k < 5; k++) c.structures.push({ kind: 'house', x: c.x + (k - 2) * 2.5, y: c.y - 3, progress: 1, angle: 0 });
     for (let k = 0; k < 4; k++) c.structures.push({ kind: 'field', x: c.x + (k - 2) * 3.5, y: c.y + 6, progress: 1, angle: 0, grow: 0 });
@@ -198,10 +199,11 @@ describe('the village era', () => {
     _test.useBand(s, b);
     let mask = 0, mask2 = 0;
     const who = b.leader;
-    for (let d = 0; d < 40 * 30; d++) {
+    for (let d = 40 * 10; d < 40 * 80; d++) {
       mask = 0; mask2 = 0;
       for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { mask |= s.knows[i]; mask2 |= s.knows2[i]; }
-      _test.villageEra(s, world, fauna, c, b, mask, mask2, 30, who, 100 + d, 0.4, 100 + d);
+      _test.noteKnowledge(s, d);
+      _test.villageEra(s, world, fauna, c, b, mask, mask2, 30, who, d, 0.4, d);
       for (const t of c.structures) if (t.progress < 1) t.progress = 1; // builders are not simulated here
     }
     for (const k of ['kiln', 'longhouse', 'weaving']) expect(mask2 & K2[k], k).toBeTruthy();

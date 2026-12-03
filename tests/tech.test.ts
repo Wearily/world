@@ -10,7 +10,7 @@ import { generateWorld } from '../src/sim/worldgen';
 const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({
   size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
   ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false,
-  wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), ...over,
+  wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), years: (k) => (known.includes(k) ? 100 : -1), ...over,
 });
 const rate = (key: string, x: TechCtx) => TECH_RULES.find((r) => r.key === key)!.rate(x);
 
@@ -25,6 +25,13 @@ describe('tech rules', () => {
     expect(rate('bronze', ctx({ ore: ORE.Tin }, ['copper']))).toBeGreaterThan(rate('bronze', ctx({ friendsOre: ORE.Tin }, ['copper'])));
     expect(rate('bronze', ctx({ friendsOre: ORE.Tin, tinFrom: 'X' }, ['copper']))).toBeGreaterThan(0);
     expect(rate('arsenic', ctx({ friendsOre: ORE.Tin }, ['copper']))).toBe(0);
+  });
+  it('an invention must be lived with before the next builds on it', () => {
+    const young = (y: number) => ctx({ years: (k) => (k === 'tally' || k === 'copper' ? y : 100), ore: ORE.Tin }, ['tally', 'copper', 'granary', 'shrine']);
+    expect(rate('writing', young(10))).toBe(0);
+    expect(rate('writing', young(45))).toBeGreaterThan(0);
+    expect(rate('bronze', young(5))).toBe(0);
+    expect(rate('bronze', young(25))).toBeGreaterThan(0);
   });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
@@ -62,7 +69,7 @@ describe('tech in the sim', () => {
     for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper | K2.houses;
     c.ore = ORE.Tin | ORE.Copper;
     b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.8, 0] };
-    for (let d = 100; d < 100 + 40 * 30 && !bt(b, 'bronze'); d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
+    for (let d = 100; d < 100 + 40 * 80 && !bt(b, 'bronze'); d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
     expect(bt(b, 'bronze')).toBe(true);
     // writing: one person knows tally, the band writes; they die; the knowledge survives in the records
     const ppl = [...Array(s.n).keys()].filter((i) => s.alive[i]);
