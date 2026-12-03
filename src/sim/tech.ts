@@ -17,6 +17,8 @@ export interface TechCtx {
   tinFrom: string;
   friends: number;
   houses: number; fields: number; herdKey: string | null; herdN: number;
+  /** draught beasts: a cattle herd, or oxen kept beside another herd */
+  oxen: boolean;
   chief: boolean; store: number; raided: boolean;
   /** no raid on or by the band, nor feud, for ten years */
   peace: boolean;
@@ -60,7 +62,7 @@ export const TECH_RULES: TechRule[] = [
   },
   {
     key: 'wheel',
-    rate: (x) => SLOW * (!aged(x, 'ard', 20) || !x.knows('ard') || x.knows('wheel') || x.herdKey !== 'bison' || x.land.flat < 0.35 || x.land.timber < 0.08 ? 0 : 1 / 250),
+    rate: (x) => SLOW * (!aged(x, 'ard', 20) || !x.knows('ard') || x.knows('wheel') || !(x.oxen || x.knows('riding')) || x.land.flat < 0.35 || x.land.timber < 0.08 ? 0 : 1 / 250),
     how: () => 'cut wheels from a trunk, set them on an axle under a box and yoked the oxen to it: a cart',
   },
   {
@@ -178,7 +180,7 @@ export const TECH_RULES: TechRule[] = [
   {
     // heavy clay needs an iron share, a mouldboard and a big team: worth it only with many fields on the flat
     key: 'heavyPlough',
-    rate: (x) => SLOW * (x.knows('heavyPlough') || !aged(x, 'iron', 30) || !x.knows('ard') || x.fields < 6 || x.land.flat < 0.35 || !(x.herdKey === 'bison' || x.knows('riding')) ? 0 : 1 / 400),
+    rate: (x) => SLOW * (x.knows('heavyPlough') || !aged(x, 'iron', 30) || !x.knows('ard') || x.fields < 6 || x.land.flat < 0.35 || !(x.oxen || x.knows('riding')) ? 0 : 1 / 400),
     how: () => 'fitted an iron share and a board that turns the sod to a big plough, and yoked eight oxen to it: the heavy clay of the valley can be farmed',
   },
   {

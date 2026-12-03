@@ -104,6 +104,8 @@ export interface Camp {
   base?: boolean;
   /** tame beasts kept at this home (one kind), and how well fed they have been lately (0..1) */
   herd?: { species: number; n: number; fed?: number };
+  /** a yoke of oxen kept to pull the ard and the cart beside a herd of another kind (raised from a calf or traded) */
+  oxen?: boolean;
 }
 
 export interface LogEntry { day: number; text: string }
@@ -595,6 +597,7 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
   if (prev) {
     prev.left = day; prev.fire = 0;
     if (prev.herd) { c.herd = prev.herd; prev.herd = undefined; }
+    if (prev.oxen) { c.oxen = true; prev.oxen = undefined; }
     // a camp lived in for a while leaves a midden of bones, shells and ash
     if (day - prev.founded >= 6) {
       // one heap per place: coming back to a spot adds to the old midden (and freshens it)
@@ -2572,7 +2575,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
   const mine = c.structures.filter((t) => t.kind === 'field');
   // in spring, clear one more plot if there are hands for it (about one per three adults)
   // more plots when the wild food round a long-lived home has been stripped
-  const ard = bandKnows2(s, K2.ard) && !!c.herd;
+  const ard = bandKnows2(s, K2.ard) && (!!c.herd || !!c.oxen);
   if (sowingTime(phase) && mine.length < Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0) + (bt(s.bands[s.cur], 'terraces') ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
     const r = s.rng;
     let bx = 0, by = 0, bestF = -1;
@@ -2659,7 +2662,11 @@ function tameYoung(s: Society, i: number, species: number, day: number) {
   const sp = SPECIES[species];
   if (!c || !c.base || !TAMEABLE.has(sp.key)) return;
   const herding = (bandMask2Now & K2.herding) !== 0;
-  if (c.herd && c.herd.species !== species) return; // one kind of beast per home
+  if (c.herd && c.herd.species !== species) {
+    // one kind of herd per home, but a bison calf can be raised to pull the plough beside it
+    if (sp.key === 'bison' && herding && !c.oxen && c.structures.some((t) => t.kind === 'field') && s.rng() < 0.3) { c.oxen = true; log(s, i, day, 'Brought home a bison calf to raise as an ox for the plough.'); event(s, day, `${s.name[i]} brought home a bison calf; it will grow into an ox to pull the plough.`); }
+    return;
+  }
   if (c.herd && c.herd.n >= 8) return; // enough to breed from: they need no more from the wild
   if (!herding && !c.structures.some((t) => t.kind === 'field')) return; // only people who stay put can keep beasts
   if (s.rng() > (herding ? 0.45 : 0.15)) return;
@@ -3033,6 +3040,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
       houses: c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1).length,
       fields: c.structures.filter((t) => t.kind === 'field').length,
       herdKey: c.herd && c.herd.n > 0 ? SPECIES[c.herd.species].key : null, herdN: c.herd?.n ?? 0,
+      oxen: (!!c.herd && c.herd.n > 0 && SPECIES[c.herd.species].key === 'bison') || !!c.oxen,
       chief: !!b.chief, store: (c.food + c.dried) / size, raided: (b.raided ?? -999) > day - 3 * DAYS_PER_YEAR || (b.grudge ?? []).some((g) => g >= 0.5),
       wildHorses, coast: ti >= 0 && w.coast[ti] <= 6, river: land.water > 0.04,
       has: (k) => c.structures.some((t) => t.kind === k && t.progress >= 1),
@@ -3848,7 +3856,19 @@ function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, ma
   // longhouses: a big village of many families
   if (!(mask2 & K2.longhouse) && aged('houses', 10) && houses >= 4 && size >= 24 && r() < s.pace / 200) learnIt(K2.longhouse, 'raised a long hall on rows of posts, where a whole family line could live under one roof');
   // the ard: cattle in the pen and many fields to work
-  const cattle = c.herd && SPECIES[c.herd.species].key === 'bison';
+  const cattle = (c.herd && SPECIES[c.herd.species].key === 'bison') || c.oxen || bt(b, 'riding');
+  // no cattle of their own: a farming home trades for a yoke of oxen from friends who keep cattle
+  if (!cattle && mask2 & K2.herding && c.structures.filter((t) => t.kind === 'field').length >= 3 && r() < 1 / 200) {
+    for (const o of s.bands) {
+      if (o.id === b.id || (b.affinity[o.id] ?? 0) < 0.3 || !bandSize(s, o.id)) continue;
+      const oc = campOf(s, o);
+      if (!oc || Math.hypot(oc.x - c.x, oc.y - c.y) > 60 || !(oc.oxen || (oc.herd && oc.herd.n >= 6 && SPECIES[oc.herd.species].key === 'bison'))) continue;
+      c.oxen = true;
+      if (oc.herd && SPECIES[oc.herd.species].key === 'bison' && oc.herd.n >= 6) oc.herd.n -= 2;
+      event(s, day, `${b.name} traded for a yoke of oxen from ${o.name}, to pull the plough.`);
+      break;
+    }
+  }
   if (!(mask2 & K2.ard) && cattle && aged('sowing', 15) && c.structures.filter((t) => t.kind === 'field').length >= 3 && r() < s.pace * wayBias(b.culture, 'field') / 150) learnIt(K2.ard, 'yoked two oxen to a forked branch and dragged it through the field: the ground opened with half the work');
   // spinning and weaving: fibre from the flocks or the flax in the fields
   if (!(mask2 & K2.weaving) && (c.herd || c.structures.some((t) => t.kind === 'field')) && houses >= 2 && r() < s.pace * Math.max(wayBias(b.culture, 'herd'), wayBias(b.culture, 'field')) / 220) learnIt(K2.weaving, 'spun fibre into thread on a weighted stick and wove it on a frame of poles: cloth');

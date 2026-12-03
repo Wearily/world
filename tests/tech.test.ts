@@ -9,7 +9,7 @@ import { generateWorld } from '../src/sim/worldgen';
 
 const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({ crafts: 4,
   size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
-  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false, peace: true, polity: '',
+  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, oxen: true, chief: true, store: 8, raided: false, peace: true, polity: '',
   wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), years: (k) => (known.includes(k) ? 100 : -1), ...over,
 });
 const rate = (key: string, x: TechCtx) => TECH_RULES.find((r) => r.key === key)!.rate(x);
@@ -69,7 +69,9 @@ describe('tech rules', () => {
   });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
-    expect(rate('wheel', ctx({ herdKey: 'goat' }, ['ard']))).toBe(0);
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: false }, ['ard']))).toBe(0);
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: true }, ['ard']))).toBeGreaterThan(0); // oxen kept beside the goats
+    expect(rate('wheel', ctx({ herdKey: 'goat', oxen: false }, ['ard', 'riding']))).toBeGreaterThan(0); // horses pull carts
     expect(rate('sail', ctx({ coast: false }, ['canoe', 'weaving']))).toBe(0);
     expect(rate('irrigation', ctx({ land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 } }, ['sowing']))).toBe(0);
     for (const r of TECH_RULES) { const p = r.rate(ctx({ ore: 63, friendsOre: 63, tinFrom: 'X' }, ['copper', 'herding', 'ard', 'canoe', 'weaving', 'pottery', 'milking', 'sowing', 'granary', 'tally', 'shrine', 'palisade', 'chiefs'])); expect(p >= 0 && p < 0.05).toBe(true); }
