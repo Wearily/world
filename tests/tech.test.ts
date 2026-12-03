@@ -7,7 +7,7 @@ import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, settleIn }
 import { TECH_RULES, type TechCtx } from '../src/sim/tech';
 import { generateWorld } from '../src/sim/worldgen';
 
-const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({
+const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({ crafts: 4,
   size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
   ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false, peace: true, polity: '',
   wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), years: (k) => (known.includes(k) ? 100 : -1), ...over,
@@ -46,6 +46,17 @@ describe('tech rules', () => {
     expect(rate('mill', ctx({ river: false }, ['wheel', 'grinding']))).toBe(0);
     expect(rate('harbour', ctx({}, ['sail']))).toBeGreaterThan(0);
     expect(rate('harbour', ctx({ coast: false }, ['sail']))).toBe(0);
+  });
+  it('medieval farming, castles, monasteries and printing come from what came before', () => {
+    expect(rate('heavyPlough', ctx({ fields: 8 }, ['iron', 'ard']))).toBeGreaterThan(0);
+    expect(rate('heavyPlough', ctx({ fields: 2 }, ['iron', 'ard']))).toBe(0);
+    expect(rate('windmill', ctx({ fields: 8 }, ['wheel', 'grinding', 'mill']))).toBe(0); // a river mill already grinds
+    expect(rate('windmill', ctx({ fields: 8, river: false }, ['wheel', 'grinding']))).toBeGreaterThan(0);
+    expect(rate('castle', ctx({}, ['walls']))).toBe(0); // no iron
+    expect(rate('castle', ctx({ raided: true }, ['walls', 'iron']))).toBeGreaterThan(0);
+    expect(rate('guild', ctx({ crafts: 1 }, ['coinage']))).toBe(0);
+    expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage']))).toBe(0); // no metal for the type
+    expect(rate('printing', ctx({}, ['alphabet', 'school', 'coinage', 'iron']))).toBeGreaterThan(0);
   });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
@@ -134,6 +145,17 @@ describe('polities and pace', () => {
     if (t.b.leader !== undefined && t.b.leader >= 0) t.s.temper[t.b.leader] = -0.5; // a fierce ruler would not hand power to an assembly
     for (let d = 100; d < 100 + 40 * 50 && !t.b.polity; d++) _test.polityDaily(t.s, d);
     expect(t.b.polity).toBe('republic');
+  }, 60000);
+  it('a king with a castle and vassals grants land for service; with law, money and writing he rules through officials', () => {
+    const { s, b } = town(90);
+    b.chief = true; b.polity = 'king'; b.tributaries = 2;
+    b.culture = { ways: [0, 0, 0.3, 0, 0.5, 0, 0.3, 0] };
+    setT(b, 'castle');
+    for (let d = 100; d < 100 + 40 * 50 && (b.polity as string) === 'king'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('feudal');
+    setT(b, 'law'); setT(b, 'coinage'); setT(b, 'writing');
+    for (let d = 2200; d < 2200 + 40 * 50 && (b.polity as string) === 'feudal'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('crown');
   }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);

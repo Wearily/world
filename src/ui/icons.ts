@@ -277,6 +277,43 @@ const DRAW: Record<string, (p: Painter) => void> = {
     p.rect(1, 3, 5, 7, paper); p.rect(6, 3, 5, 7, paper); p.vline(6, 3, 10, C('#c8b890')); p.hline(1, 11, 10, woodD);
     for (const y of [5, 7]) { p.hline(2, 4, y, ink); p.hline(7, 9, y, ink); } p.line(9, 0, 11, 4, woodD);
   },
+  heavyPlough: (p) => { // a heavy wheeled plough with an iron share turning a furrow
+    p.rect(0, 9, 12, 3, C('#7a5c3e')); p.hline(0, 11, 9, C('#5a4028'));
+    p.line(1, 3, 8, 7, woodD); p.line(1, 4, 8, 8, wood); p.ellipse(2.5, 8, 1.6, 1.6, woodD); p.set(2, 8, woodL);
+    p.line(8, 7, 11, 9, C('#8a909a')); p.line(9, 7, 11, 8, C('#c8ccd4')); p.vline(6, 2, 6, woodD);
+  },
+  rotation: (p) => { // three strips: green crop, golden crop, fallow grazed by a beast
+    p.rect(0, 0, 4, 12, C('#6f8a44')); p.rect(4, 0, 4, 12, gold); p.rect(8, 0, 4, 12, C('#8a7a52'));
+    for (const y of [2, 5, 8]) { p.set(1, y, C('#8aa850')); p.set(5, y + 1, ochre); }
+    p.rect(9, 6, 3, 2, paper); p.set(9, 8, ink); p.set(11, 8, ink); p.set(8, 6, paper);
+  },
+  windmill: (p) => { // a tower with four sails
+    p.rect(4, 6, 4, 6, stone); p.hline(4, 7, 6, stoneD); p.rect(5, 9, 2, 3, woodD);
+    p.line(6, 5, 1, 0, woodD); p.line(6, 5, 11, 0, woodD); p.line(6, 5, 1, 10, woodD); p.line(6, 5, 11, 10, woodD);
+    pts(p, [[2, 1], [3, 2], [10, 1], [9, 2], [2, 9], [3, 8], [10, 9], [9, 8]], paper); p.set(6, 5, ink);
+  },
+  castle: (p) => { // a stone keep with crenellations and a gate
+    p.rect(1, 4, 10, 8, stone); for (const x of [1, 3, 5, 7, 9]) p.rect(x, 2, 1, 2, stone);
+    p.rect(4, 0, 4, 4, stone); p.set(4, 0, C('#c2bcb2')); p.set(6, 0, C('#c2bcb2'));
+    p.rect(5, 8, 2, 4, ink); p.set(3, 6, ink); p.set(8, 6, ink); p.hline(0, 11, 11, stoneD); p.set(6, 1, red);
+  },
+  monastery: (p) => { // a cloister roof with a bell tower and a cross-window
+    p.rect(1, 6, 10, 6, paper); for (let y = 0; y < 3; y++) p.hline(1 - y + 2, 10 + y - 2, 5 - y + 0, C('#8a4a2a'));
+    p.rect(8, 0, 3, 6, paper); p.hline(8, 10, 0, C('#8a4a2a')); p.set(9, 2, gold);
+    p.rect(4, 8, 2, 4, woodD); p.set(2, 8, ink); p.vline(7, 7, 9, ink); p.hline(6, 8, 8, ink);
+  },
+  guild: (p) => { // a hanging guild sign: hammer and key crossed
+    p.hline(0, 11, 1, woodD); p.vline(3, 1, 3, ink); p.vline(9, 1, 3, ink); p.rect(1, 3, 10, 8, woodL); p.rect(2, 4, 8, 6, wood);
+    p.line(3, 9, 8, 5, C('#c8ccd4')); p.rect(7, 4, 2, 2, C('#8a909a')); p.line(3, 5, 8, 9, gold); p.set(3, 5, gold); p.set(2, 5, gold);
+  },
+  compass: (p) => { // a needle in a round case
+    p.ellipse(6, 6, 5, 5, woodD); p.ellipse(6, 6, 4, 4, paper); p.line(6, 2, 6, 6, red); p.line(6, 6, 6, 10, ink);
+    p.set(5, 5, red); p.set(7, 5, red); p.set(5, 7, ink); p.set(7, 7, ink); p.set(2, 6, stoneD); p.set(10, 6, stoneD);
+  },
+  printing: (p) => { // a press: a screw and a platen over a printed page
+    p.vline(1, 0, 11, woodD); p.vline(10, 0, 11, woodD); p.hline(1, 10, 0, woodD); p.vline(6, 1, 4, C('#8a909a'));
+    p.rect(3, 4, 6, 1, wood); p.rect(2, 7, 8, 4, paper); for (const y of [8, 9, 10]) p.hline(3, 8, y, y % 2 ? ink : C('#6a6a6a'));
+  },
   herbs: (p) => grid(p, [ // a bundle of healing leaves tied with cord, and a bowl
     '....l.l.....',
     '...lLlLl....',
@@ -430,6 +467,7 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   houses: 'houses', herding: 'herding', granary: 'granary', milking: 'milking', palisade: 'palisade', monuments: 'monuments',
   kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs', herbs: 'herbs', canoe: 'canoe', bronze: 'bronze', arsenic: 'arsenic', wheel: 'wheel', riding: 'riding', sail: 'sail', salt: 'salt', cheese: 'cheese', brewing: 'brewing', tally: 'tally', writing: 'writing', temple: 'temple', market: 'market', walls: 'walls', irrigation: 'irrigation', terraces: 'terraces', streets: 'streets',
   iron: 'iron', alphabet: 'alphabet', law: 'law', coinage: 'coinage', mill: 'mill', harbour: 'harbour', aqueduct: 'aqueduct', school: 'school',
+  heavyPlough: 'heavyPlough', rotation: 'rotation', windmill: 'windmill', castle: 'castle', monastery: 'monastery', guild: 'guild', compass: 'compass', printing: 'printing',
 };
 
 const cache = new Map<string, string>();

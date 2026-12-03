@@ -102,6 +102,15 @@ export const TECH: Discovery[] = [
   { key: 'harbour', name: 'Harbours', how: 'a stone quay and a sheltered mooring: ships come and go in any weather', start: false },
   { key: 'aqueduct', name: 'Aqueducts', how: 'clean water led from the hills in channels, and the filth carried away: fewer fevers in a crowded town', start: false },
   { key: 'school', name: 'Schools', how: 'children taught their letters and numbers together, and men who argue about why things are as they are', start: false },
+  // the medieval world (docs/PROGRESSION.md era 7)
+  { key: 'heavyPlough', name: 'The heavy plough', how: 'an iron share and a mouldboard that turns the heavy clay, drawn by a team of oxen', start: false },
+  { key: 'rotation', name: 'Crop rotation', how: 'the fields worked in turn, one left to rest and grazed by the herd: the soil keeps its strength', start: false },
+  { key: 'windmill', name: 'The windmill', how: 'sails on a tower turning the millstone: flour where no river runs', start: false },
+  { key: 'castle', name: 'Castles', how: 'a stone keep and towers where a lord and his fighters hold the land round about', start: false },
+  { key: 'monastery', name: 'Monasteries', how: 'a house of those who give their lives to the gods: they copy the old writings and nurse the sick', start: false },
+  { key: 'guild', name: 'Guilds', how: 'the masters of each craft bound together: they train apprentices and keep the work good', start: false },
+  { key: 'compass', name: 'The compass', how: 'a needle of lodestone that always points one way: ships cross open sea out of sight of land', start: false },
+  { key: 'printing', name: 'Printing', how: 'letters cut in metal, inked and pressed: a hundred books in the time it took to copy one', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;

@@ -22,6 +22,8 @@ export interface TechCtx {
   peace: boolean;
   /** who rules: a polity name or '' */
   polity: string;
+  /** specialists the band keeps (smiths, potters, priests, traders) */
+  crafts: number;
   wildHorses: boolean; coast: boolean; river: boolean;
   has: (kind: string) => boolean;
   knows: (key: string) => boolean;
@@ -171,5 +173,49 @@ export const TECH_RULES: TechRule[] = [
     key: 'school',
     rate: (x) => SLOW * (x.knows('school') || !aged(x, 'alphabet', 15) || x.size < 60 || x.store < 2 || !x.peace ? 0 : 1 / 450),
     how: () => 'set the children to learn their letters and numbers together under a master; the elders argue about why the world is as it is',
+  },
+  // ── era 7: the medieval world ──
+  {
+    // heavy clay needs an iron share, a mouldboard and a big team: worth it only with many fields on the flat
+    key: 'heavyPlough',
+    rate: (x) => SLOW * (x.knows('heavyPlough') || !aged(x, 'iron', 30) || !x.knows('ard') || x.fields < 6 || x.land.flat < 0.35 || !(x.herdKey === 'bison' || x.knows('riding')) ? 0 : 1 / 400),
+    how: () => 'fitted an iron share and a board that turns the sod to a big plough, and yoked eight oxen to it: the heavy clay of the valley can be farmed',
+  },
+  {
+    // the herd's dung keeps a resting field fertile; a farming people with many fields and beasts learns to rotate them
+    key: 'rotation',
+    rate: (x) => SLOW * (x.knows('rotation') || !(aged(x, 'heavyPlough', 10) || aged(x, 'ard', 60)) || x.fields < 8 || x.herdN < 6 ? 0 : bias(x, 'field') / 450),
+    how: () => 'worked the fields in turn, one sown in autumn, one in spring and one left to the herd: the soil no longer tires',
+  },
+  {
+    key: 'windmill',
+    rate: (x) => SLOW * (x.knows('windmill') || !aged(x, 'wheel', 30) || !x.knows('grinding') || x.fields < 6 || (x.river && x.knows('mill')) || !(x.land.flat > 0.4 || x.coast) ? 0 : 1 / 400),
+    how: () => 'built a tower with four great sails that turn in the wind and grind the grain: flour without a river',
+  },
+  {
+    key: 'castle',
+    rate: (x) => SLOW * (x.knows('castle') || !aged(x, 'walls', 40) || !x.knows('iron') || !x.chief || !(x.ways[W.war] > 0.3 || x.raided) || x.land.stone < 0.1 ? 0 : bias(x, 'war') / 450),
+    how: () => 'raised a keep of stone on the height with towers and a ditch: the lord and his fighters hold the land from it',
+  },
+  {
+    key: 'monastery',
+    rate: (x) => SLOW * (x.knows('monastery') || !aged(x, 'temple', 40) || !(x.knows('alphabet') || aged(x, 'writing', 60)) || x.ways[W.faith] < 0.35 ? 0 : bias(x, 'faith') / 450),
+    how: () => 'some gave up house and family to live apart and serve the gods: they copy the old writings and take in the sick',
+  },
+  {
+    key: 'guild',
+    rate: (x) => SLOW * (x.knows('guild') || !aged(x, 'coinage', 20) || x.crafts < 3 || x.size < 70 ? 0 : bias(x, 'craft') / 450),
+    how: () => 'the masters of each craft swore an oath together: who may work, how apprentices are trained, what is a fair price',
+  },
+  {
+    // a lodestone needle: needs iron to magnetise and sailors who go far enough to need it
+    key: 'compass',
+    rate: (x) => SLOW * (x.knows('compass') || !aged(x, 'harbour', 20) || !x.knows('iron') || x.ways[W.sea] < 0.3 ? 0 : bias(x, 'sea') / 450),
+    how: () => 'floated a needle rubbed on lodestone in a bowl of water: it points the same way whatever the sky, and the ships sail out of sight of land',
+  },
+  {
+    key: 'printing',
+    rate: (x) => SLOW * (x.knows('printing') || !aged(x, 'alphabet', 60) || !aged(x, 'school', 30) || !x.knows('coinage') || !(x.knows('iron') || x.knows('bronze')) ? 0 : 1 / 600),
+    how: () => 'cast each letter in metal, set them in a frame, inked them and pressed paper on them: the same page, again and again',
   },
 ];
