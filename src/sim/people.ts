@@ -1492,6 +1492,36 @@ function maybeMerge(s: Society, b: Band, day: number) {
   event(s, day, `Too few to go on alone, the last ${size} of ${b.name} went to live with ${to.name}.`);
 }
 
+/**
+ * Synoecism: a town draws in the small hamlets round it. Friends come for the market, the walls and the
+ * work; a king's town swallows weak neighbours. This is how towns grow past what their own births give
+ * (and, on a full island, the only way). At most one band moves in per town per year.
+ */
+function drawIntoTowns(s: Society, live: Band[], day: number) {
+  const r = s.rng;
+  for (const a of live) {
+    const ac = campOf(s, a), era = bandEra(s, a);
+    if (era < 5 || !ac || ac.left >= 0) continue;
+    const na = bandSize(s, a.id), room = COMFORT[Math.min(8, era)] * 0.9 - na;
+    const reach = 50 * (bt(a, 'wheel') ? 1.3 : 1) * (bt(a, 'riding') ? 1.2 : 1);
+    let best: Band | null = null, bestScore = 0;
+    for (const b of live) {
+      const bc = campOf(s, b);
+      if (b.id === a.id || b.chief || b.polity || !bc || bandEra(s, b) >= 4) continue;
+      const nb = bandSize(s, b.id), aff = b.affinity[a.id] ?? 0, d = Math.hypot(ac.x - bc.x, ac.y - bc.y);
+      if (nb > 30 || nb > room || d > reach || grudgeOf(b, a.id) >= 0.5) continue;
+      const annex = royal(a) && nb <= na * 0.3 && d <= reach * 0.8;
+      if (aff < 0.35 && !annex) continue;
+      const score = (aff + (annex ? 0.3 : 0)) * (1 - d / (reach + 1));
+      if (score > bestScore) { bestScore = score; best = b; }
+    }
+    if (!best || r() > 0.15) continue;
+    const b = best, nb = bandSize(s, b.id), willing = (b.affinity[a.id] ?? 0) >= 0.35;
+    joinBand(s, b, a, day, willing ? `We left our hamlet and went to live in the town of ${a.name}.` : `The ${royal(a) ? 'king' : 'lords'} of ${a.name} took our land; we were brought to live in their town.`);
+    event(s, day, willing ? `The ${nb} of ${b.name} left their hamlet and came to live in the town of ${a.name}: there is a market, work for many hands, and walls.` : `${a.name} took the land of ${b.name}; its ${nb} people were brought to live in the town, under its ${royal(a) ? 'king' : 'rulers'}.`);
+  }
+}
+
 /** Everyone in band `from` goes to live with band `to` (merger, fusion); its camp is left. */
 function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
   for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === from.id) {
@@ -1500,6 +1530,8 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
   }
   const c = campOf(s, from), tc = campOf(s, to);
   if (c && tc) { tc.food += c.food * 0.5; tc.dried += c.dried; tc.meat += c.meat * 0.5; c.food = c.dried = c.meat = 0; if (c.goods) { const g = goodsOf(tc); g.stone += c.goods.stone; g.shells += c.goods.shells; g.ochre += c.goods.ochre; c.goods = undefined; } }
+  if (c && tc && c.herd && (!tc.herd || tc.herd.species === c.herd.species)) { tc.herd = tc.herd ?? { species: c.herd.species, n: 0 }; tc.herd.n += c.herd.n; c.herd = undefined; }
+  if (c && tc && c.oxen) { tc.oxen = true; c.oxen = undefined; }
   if (c) { c.left = day; c.fire = 0; }
   from.move = null;
   if (s.cur === from.id) s.move = null;
@@ -3441,6 +3473,7 @@ function feuds(s: Society, day: number) {
       else { shiftAffinity(s, a.id, b.id, 0.03); event(s, day, `${b.name} brought gifts of food to the ${empire ? 'emperor' : king ? 'king' : 'chief'} of ${a.name}, and were feasted.`); }
     }
   }
+  if (day % DAYS_PER_YEAR === 27) drawIntoTowns(s, live, day);
   // war and peace between pairs
   for (const a of live) for (const b of live) {
     if (a.id === b.id) continue;
@@ -4783,7 +4816,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { polityDaily, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { polityDaily, drawIntoTowns, bandEra, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

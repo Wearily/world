@@ -89,7 +89,7 @@ describe('tech in the sim', () => {
     for (let k = 0; k < 20; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
     computeFamilies(s);
     c.base = true;
-    return { world, fauna, s, b, c };
+    return { world, eco, fauna, s, b, c };
   };
   it('knowledge beyond the first two masks is stored, taught and found per person', () => {
     const { s } = village();
@@ -129,7 +129,7 @@ describe('polities and pace', () => {
     for (let k = 0; k < n; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
     computeFamilies(s);
     c.base = true;
-    return { world, fauna, s, b, c };
+    return { world, eco, fauna, s, b, c };
   };
   it('a warlike chiefdom with metal becomes a kingdom; a peaceful one does not', () => {
     for (const war of [0.6, 0.05]) {
@@ -167,6 +167,24 @@ describe('polities and pace', () => {
     setT(b, 'law'); setT(b, 'coinage'); setT(b, 'writing');
     for (let d = 2200; d < 2200 + 40 * 50 && (b.polity as string) === 'feudal'; d++) _test.polityDaily(s, d);
     expect(b.polity).toBe('crown');
+  }, 60000);
+  it('a town draws in a friendly hamlet nearby; a hamlet with a grudge stays away', () => {
+    for (const grudge of [false, true]) {
+      const { world, eco, fauna, s, b, c } = town(40);
+      _test.maybeSplit(s, world, eco, fauna, b, 40, true);
+      expect(s.bands.length).toBe(2);
+      const h = s.bands[1];
+      if (h.camp === b.camp) { s.camps.push({ ...structuredClone(c), id: s.camps.length, x: c.x + 20, structures: [], herd: undefined }); h.camp = s.camps.length - 1; }
+      c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
+      setT(b, 'writing');
+      expect(_test.bandEra(s, b)).toBe(5);
+      h.affinity[b.id] = 0.6; b.affinity[h.id] = 0.6;
+      if (grudge) (h.grudge ??= [])[b.id] = 0.8;
+      const before = _test.bandSize(s, b.id) + _test.bandSize(s, h.id);
+      for (let y = 0; y < 60 && _test.bandSize(s, h.id); y++) _test.drawIntoTowns(s, s.bands, 27 + 40 * y);
+      expect(_test.bandSize(s, h.id) === 0).toBe(!grudge);
+      expect(_test.bandSize(s, b.id) + _test.bandSize(s, h.id)).toBe(before);
+    }
   }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);
