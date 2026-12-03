@@ -4129,7 +4129,9 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // a guest drinks at the host's well
       const hostC = s.visiting[i] >= 0 ? s.camps[s.bands[s.visiting[i]]?.camp ?? -1] : undefined;
       const well = (hostC ?? c)?.structures.find((t) => t.kind === 'well' && t.progress >= 1) ?? c?.structures.find((t) => t.kind === 'well' && t.progress >= 1);
-      if (well && Math.hypot(well.x - s.x[i], well.y - s.y[i]) < 14) {
+      // the well when it is nearer than open water and can be walked to (not across a river or a cliff)
+      const wd = ti >= 0 ? fauna.waterDist[ti] : 99;
+      if (well && wd > 1 && Math.hypot(well.x - s.x[i], well.y - s.y[i]) < Math.min(14, wd) && s.taskT[i] < 20 * DAY_SCALE) {
         if (step(s, w, i, well.x + 0.6, well.y + 0.5, walk) < 0.5) { s.thirst[i] = Math.max(0, s.thirst[i] - 0.08); if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank at the well'); }
         break;
       }
