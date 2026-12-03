@@ -3755,7 +3755,7 @@ function diplomacyDaily(s: Society, w: WorldData, day: number) {
 // throne, or when its army is away; old grudges make them readier.
 
 const walledCamp = (c: Camp) => c.structures.some((t) => (t.kind === 'wall' || t.kind === 'palisade' || t.kind === 'castle') && t.progress >= 1);
-const CAMPAIGN_DAYS = 24;
+const CAMPAIGN_DAYS = 30;
 
 /** Allies of b camped near enough to come to its aid, and what they would add. */
 function backing(s: Society, b: Band, cb: Camp): { help: number; names: string[] } {
@@ -3870,15 +3870,13 @@ function siegeDay(s: Society, a: Band, day: number) {
   const prev = s.cur; s.cur = a.id;
   const done = (text: string) => { W.struck = true; for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war'); event(s, day, text); };
   if (!b || !bc || !bandSize(s, b.id)) { done(`The army of ${a.name} came home: there was no one left to besiege.`); s.cur = prev; return; }
-  W.supply = (W.supply ?? 0) - 1;
-  if (W.supply > 0) for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) s.energy[i] = Math.max(s.energy[i], 0.55);
   // no one gets out to the fields or the woods: the store is what they have
   bc.food *= 0.9; bc.dried *= 0.95;
   const nb = bandSize(s, b.id), left = bc.food + bc.dried + bc.meat;
   const r = s.rng;
   if (left < nb * 0.6 && r() < 0.35) { event(s, day, `${b.name} were starving behind their walls and opened the gates to ${a.name}.`); submit(s, a, b, day); }
   else if (r() < 0.06) battle(s, a, b, day, true);
-  else if (W.supply <= 0 || day - W.siege > 30) done(`${a.name} lifted the siege of ${b.name}: their food was gone and the walls still stood.`);
+  else if ((W.supply ?? 0) <= 0 || day - W.siege > 30) done(`${a.name} lifted the siege of ${b.name}: their food was gone and the walls still stood.`);
   s.cur = prev;
 }
 
@@ -3890,7 +3888,10 @@ function campaign(s: Society, w: WorldData, a: Band, day: number) {
   const r = s.rng;
   const reach = 90 * (bt(a, 'riding') ? 1.3 : 1) * (bt(a, 'wheel') ? 1.15 : 1);
   ca.ore ??= oreNear(w.ore, w.width, w.height, ca.x, ca.y, 10);
-  const sa = strength(s, a) * 0.6; // about half the men march
+  // the army that would march: about half the able men (two thirds with a standing army), armed as they are
+  let men = 0, m1 = 0, m2 = 0;
+  for (const i of members(s, a.id)) { if (s.sex[i] === 1 && s.age[i] >= 16 * YEAR && s.age[i] < ELDER && s.health[i] > 0.6) men++; m1 |= s.knows[i]; m2 |= s.knows2[i]; }
+  const sa = Math.min(40, Math.ceil(men * (bt(a, 'army') ? 0.66 : 0.5))) * arms(a, m1, m2, ca);
   let best: Band | null = null, bestScore = 0, why = '';
   for (const b of s.bands) {
     if (b.id === a.id || b.overlord === a.id || a.allies?.includes(b.id) || (a.league !== undefined && a.league === b.league)) continue;
@@ -3905,7 +3906,7 @@ function campaign(s: Society, w: WorldData, a: Band, day: number) {
     const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1);
     if (motive < 0.4) continue;
     const odds = sa / Math.max(0.5, strength(s, b) + backing(s, b, cb).help);
-    if (odds < 1.3) continue;
+    if (odds < 1.5) continue;
     const score = motive * Math.min(3, odds) * (1 - d / (reach * 1.2));
     if (score > bestScore) { bestScore = score; best = b; why = g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
   }
@@ -4176,8 +4177,12 @@ function feuds(s: Society, day: number) {
     if (!W) continue;
     const alive = W.members.filter((i) => s.alive[i] && s.band[i] === a.id);
     if (!alive.length || !ac) { a.war = null; continue; }
-    if (W.kind === 'conquest' && W.siege !== undefined && !W.struck) { siegeDay(s, a, day); continue; }
-    if (!W.struck && (day - W.start > (W.kind === 'conquest' ? 14 : 10) || !campOf(s, s.bands[W.target]))) {
+    if (W.kind === 'conquest' && !W.struck) {
+      W.supply = (W.supply ?? 0) - 1;
+      if (W.supply > 0) for (const i of alive) s.energy[i] = Math.max(s.energy[i], 0.55);
+      if (W.siege !== undefined) { siegeDay(s, a, day); continue; }
+    }
+    if (!W.struck && (day - W.start > (W.kind === 'conquest' ? 20 : 10) || !campOf(s, s.bands[W.target]))) {
       for (const i of alive) set(s, i, Task.Return, 'The raid came to nothing');
       event(s, day, `The war party of ${a.name} came home without a fight.`);
       a.war = null; continue;
@@ -5367,8 +5372,9 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (W.kind === 'conquest') {
         // an army rings the camp, outside the walls
         const [px, py] = armyPost(W, i, tc);
-        if (Math.hypot(px - s.x[i], py - s.y[i]) > 1.2 && Math.hypot(tc.x - s.x[i], tc.y - s.y[i]) > 4) step(s, w, i, px, py, WALK);
-        else armyArrives(s, s.bands[s.band[i]], s.bands[W.target], day);
+        const dc = Math.hypot(tc.x - s.x[i], tc.y - s.y[i]);
+        if (dc > 7) step(s, w, i, dc > 12 ? tc.x : px, dc > 12 ? tc.y : py, WALK); // march on the camp, then spread out round it
+        else { if (Math.hypot(px - s.x[i], py - s.y[i]) > 1.2 && W.siege === undefined) step(s, w, i, px, py, WALK); armyArrives(s, s.bands[s.band[i]], s.bands[W.target], day); }
         break;
       }
       // the party gathers on the way, then goes in together
