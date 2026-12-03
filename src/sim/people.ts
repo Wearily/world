@@ -80,6 +80,8 @@ export interface Camp {
   goods?: Goods; src?: number;
   /** what the ground holds within 10 tiles (materials.ts ORE bits) */
   ore?: number;
+  /** what the ground holds within a few days' walk (30 tiles) */
+  oreFar?: number;
   /** the band whose camp it is */
   band: number;
   x: number; y: number;
@@ -3857,7 +3859,22 @@ function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, ma
   if (mask2 & K2.well && far >= 2) place('well', 1.5, 3.5, 1.6);
   // copper: kilns and green stone from the hills
   c.src ??= campSources(w, c.x, c.y);
-  if (!(mask2 & K2.copper) && mask2 & K2.kiln && aged('kiln', 15) && c.src & SRC_STONE && r() < s.pace * wayBias(b.culture, 'craft') / 260) learnIt(K2.copper, 'heated green stone from the hills in a kiln with bellows until bright metal ran out of it');
+  // copper: kilns and green stone, from the hills by home, from hills within a few days' walk, or carried
+  // over by a friendly band that has it near (the ore map, not just any rock: lowland farmers fetch or trade it)
+  if (!(mask2 & K2.copper) && mask2 & K2.kiln && aged('kiln', 15)) {
+    c.ore ??= oreNear(w.ore, w.width, w.height, c.x, c.y, 10);
+    c.oreFar ??= oreNear(w.ore, w.width, w.height, c.x, c.y, 30);
+    let from = '';
+    if (!(c.ore & ORE.Copper) && !(c.oreFar & ORE.Copper)) for (const o of s.bands) {
+      if (o.id === b.id || (b.affinity[o.id] ?? 0) < 0.2 || !bandSize(s, o.id)) continue;
+      const oc = campOf(s, o);
+      if (!oc || Math.hypot(oc.x - c.x, oc.y - c.y) > 60) continue;
+      oc.ore ??= oreNear(w.ore, w.width, w.height, oc.x, oc.y, 10);
+      if (oc.ore & ORE.Copper) { from = o.name; break; }
+    }
+    const near = c.ore & ORE.Copper ? 1 : c.oreFar & ORE.Copper ? 0.6 : from ? 0.4 : 0;
+    if (near > 0 && r() < near * s.pace * wayBias(b.culture, 'craft') / 260) learnIt(K2.copper, c.ore & ORE.Copper ? 'heated green stone from the hills in a kiln with bellows until bright metal ran out of it' : from ? `heated green stone traded from ${from} in a kiln with bellows until bright metal ran out of it` : 'fetched green stone from the far hills and heated it in a kiln with bellows until bright metal ran out of it');
+  }
   if (mask2 & K2.copper) place('smithy', 3, 6.5, 2.2);
   // a shrine: where the ancestors' stone stands and many live
   if (!(mask2 & K2.shrine) && aged('houses', 15) && size >= 28 && stoneNear(s, c.x, c.y, 20) && r() < s.pace * wayBias(b.culture, 'faith') / 200) learnIt(K2.shrine, 'set a ring of stones round a house for the spirits, where offerings are left for the ancestors');
