@@ -285,11 +285,17 @@ export interface Band {
   mood?: number;
   /** how many of its people work at each craft (by CRAFT index; refreshed daily) */
   crafts?: number[];
+  /** bands sworn to stand together (docs/PROGRESSION.md §7, track 4): no raids between them, a wrong to one is a wrong to both */
+  allies?: number[];
+  /** the band it was conquered by and now pays tribute to (a vassal), and since when */
+  overlord?: number; vassalSince?: number;
+  /** the day its present ruler took over (a new ruler is when vassals rebel) */
+  reignFrom?: number;
 }
 export type Polity = 'king' | 'temple' | 'league' | 'empire' | 'republic' | 'riders' | 'feudal' | 'crown' | 'absolute';
 /** a war king's line: a kingdom, an empire grown from one, a feudal lordship or a crown ruling through officials */
 const royal = (b: Band) => b.polity === 'king' || b.polity === 'empire' || b.polity === 'feudal' || b.polity === 'crown' || b.polity === 'absolute';
-export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
+export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage' | 'conquest'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number }; /** a campaign: the day the siege began, days of food carried */ siege?: number; supply?: number }
 
 /** Make band b the current context (its camp, move, memory…) for the code that follows. */
 function useBand(s: Society, b: Band) {
@@ -1655,9 +1661,14 @@ function strength(s: Society, b: Band): number {
     n += s.sex[i] === 1 ? 1 : 0.5;
     mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
-  n *= (bt(b, 'gunpowder') ? 1.35 : 1) * (bt(b, 'army') ? 1.3 : 1) * (bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'manufactory') ? 10 : bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; a king's war band; riders
   const c = campOf(s, b);
-  return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? (s.bands.some((o) => bt(o, 'gunpowder')) ? 1.1 : 1.4) : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
+  return n * arms(b, mask, mask2) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? (s.bands.some((o) => bt(o, 'gunpowder')) ? 1.1 : 1.4) : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
+}
+
+/** What one fighter of the band is worth away from home: weapons, a war band's discipline, bows and dogs. */
+function arms(b: Band, mask: number, mask2: number): number {
+  return (bt(b, 'gunpowder') ? 1.35 : 1) * (bt(b, 'army') ? 1.3 : 1) * (bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'manufactory') ? 10 : bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1) // metal blades; a chief's men answer one call; a king's war band; riders
+    * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1);
 }
 
 /** An able man of the band if there is one (else any adult), for a fight. */
@@ -2147,7 +2158,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) lastOfKind(s, fauna, day);
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
-  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); }
+  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
   updatePresence(s);
 }
 
@@ -2434,7 +2445,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
     if (s.thirst[i] > 0.5 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty, on a raid'); return; }
     if (t === Task.Drink) return;
-    if (!war.struck) { set(s, i, Task.Raid, `On a raid against ${s.bands[war.target]?.name}`); return; }
+    if (!war.struck) { set(s, i, Task.Raid, war.kind === 'conquest' ? (war.siege !== undefined ? `Besieging ${s.bands[war.target]?.name}` : `On campaign against ${s.bands[war.target]?.name}`) : `On a raid against ${s.bands[war.target]?.name}`); return; }
   }
   // scouts: far from home, they sleep where night finds them and drink where they can
   if (s.task[i] === Task.Scout || (adult && scouting(s, i))) {
@@ -3257,6 +3268,7 @@ function resolveRaid(s: Society, a: Band, b: Band, day: number) {
     }
     b.raided = day;
     addGrudge(s, b, a.id, W.kind === 'pillage' ? 0.6 : 0.4);
+    for (const al of alliesOf(s, b)) if (al.id !== a.id) { addGrudge(s, al, a.id, 0.3); shiftAffinity(s, al.id, a.id, -0.1); }
     if (a.grudge?.[b.id]) a.grudge[b.id] *= 0.35; // blood for blood: the debt is felt paid
     shiftAffinity(s, a.id, b.id, -0.3);
     event(s, day, `At first light ${a.name} fell on the camp of ${b.name}${names.length ? `; ${names.join(' and ')} ${names.length > 1 ? 'were' : 'was'} struck down` : ''}. They carried off ${Math.round(food)} loads of food${W.loot.beasts ? ` and ${W.loot.beasts} beasts` : ''}${taken ? `, and took ${taken} captive` : ''}.`);
@@ -3434,6 +3446,316 @@ function polityDaily(s: Society, day: number) {
     // league members warm to each other
     if (b.league !== undefined) for (const o of s.bands) if (o.id < b.id && o.league === b.league && bandSize(s, o.id)) shiftAffinity(s, b.id, o.id, 0.02);
   }
+}
+
+// ── alliances (docs/PROGRESSION.md §7, track 4) ──────────────────────────────
+//
+// Settled neighbours who like each other and fear the same enemy swear to stand together, and the
+// leading families seal it with a marriage when they have a son and a daughter to give. Allies do
+// not raid each other, take a raid on one as a wrong to both, and a raider counts the strength of
+// allies camped nearby before falling on a band. An alliance lasts while the two still trust each
+// other: when feeling cools or a grudge grows between them, it is over.
+
+/** The living bands a band is allied with. */
+function alliesOf(s: Society, b: Band): Band[] {
+  if (!b.allies?.length) return [];
+  return b.allies.map((k) => s.bands[k]).filter((o) => o && bandSize(s, o.id) > 0);
+}
+
+function unally(a: Band, b: Band) {
+  a.allies = a.allies?.filter((k) => k !== b.id); b.allies = b.allies?.filter((k) => k !== a.id);
+  if (!a.allies?.length) a.allies = undefined;
+  if (!b.allies?.length) b.allies = undefined;
+}
+
+/** Unmarried young adults of the leader's family (the leader's children and siblings, or the leader). */
+function leaderKin(s: Society, b: Band): number[] {
+  const L = b.leader ?? -1;
+  if (L < 0 || !s.alive[L] || s.band[L] !== b.id) return [];
+  const out: number[] = [];
+  for (const j of members(s, b.id)) {
+    if (s.partner[j] >= 0 || s.captive[j] >= 0 || s.age[j] < ADULT || s.age[j] > 35 * YEAR) continue;
+    if (j === L || s.mother[j] === L || (s.partner[L] >= 0 && s.mother[j] === s.partner[L]) || (s.mother[L] >= 0 && s.mother[j] === s.mother[L])) out.push(j);
+  }
+  return out;
+}
+
+/** A marriage between the leading families: the bride goes to the groom's people. Returns '' if none. */
+function sealMarriage(s: Society, a: Band, b: Band, day: number): string {
+  const ka = leaderKin(s, a), kb = leaderKin(s, b);
+  for (const i of ka) for (const j of kb) {
+    if (s.sex[i] === s.sex[j] || Math.abs(s.age[i] - s.age[j]) > 12 * YEAR) continue;
+    const wife = s.sex[i] === 0 ? i : j, husband = wife === i ? j : i;
+    const from = s.band[wife], to = s.band[husband];
+    for (const k of members(s, from)) if (k === wife || (s.mother[k] === wife && s.age[k] < ADULT)) { s.band[k] = to; s.visiting[k] = -1; set(s, k, Task.Return, `Going to live with ${s.bands[to].name}`); }
+    rosterChanged(s);
+    s.partner[wife] = husband; s.partner[husband] = wife;
+    log(s, wife, day, `Married ${s.name[husband]} of ${s.bands[to].name} to seal the alliance, and went to live with his people.`);
+    log(s, husband, day, `Married ${s.name[wife]} of ${s.bands[from].name} to seal the alliance.`);
+    feel(s, wife, EMOTE.Love, 1); feel(s, husband, EMOTE.Love, 1);
+    return `${s.name[wife]} of ${s.bands[from].name} married ${s.name[husband]} of ${s.bands[to].name} to seal it`;
+  }
+  return '';
+}
+
+/**
+ * Once a season per band: vassals rebel or stay, rulers send armies, alliances are sworn against a
+ * common enemy and end when trust fails.
+ */
+function diplomacyDaily(s: Society, w: WorldData, day: number) {
+  const r = s.rng;
+  for (const a of s.bands) {
+    if (day % DAYS_PER_SEASON !== (a.id * 3 + 5) % DAYS_PER_SEASON) continue;
+    const na = bandSize(s, a.id);
+    const say = (text: string) => { const prev = s.cur; s.cur = a.id; event(s, day, text); s.cur = prev; };
+    if (na) { rebellion(s, a, day); campaign(s, w, a, day); }
+    // trust fails: the alliance is over (or the ally is gone)
+    for (const k of [...(a.allies ?? [])]) {
+      const b = s.bands[k];
+      if (!b || !bandSize(s, k) || !na) { if (b) unally(a, b); else a.allies = a.allies?.filter((x) => x !== k); continue; }
+      if (Math.min(a.affinity[k] ?? 0, b.affinity[a.id] ?? 0) < 0.15 || grudgeOf(a, k) >= 0.5 || grudgeOf(b, a.id) >= 0.5) {
+        unally(a, b);
+        say(`The alliance between ${a.name} and ${b.name} is over: they no longer trust each other.`);
+      } else shiftAffinity(s, a.id, k, 0.015);
+    }
+    const ca = campOf(s, a);
+    if (!ca || !ca.base || na < 8 || bandEra(s, a) < 2 || (a.allies?.length ?? 0) >= 3 || r() > 0.25) continue;
+    // whom a band fears: one it holds a grudge against or hates, or a strong king nearby
+    const sa = strength(s, a);
+    const fears = (x: Band, o: Band, cx: Camp) => grudgeOf(x, o.id) >= 0.4 || (x.affinity[o.id] ?? 0) < -0.3 || (royal(o) && !!cx && strength(s, o) > strength(s, x));
+    let best: Band | null = null, enemy: Band | null = null, bestScore = 0;
+    for (const b of s.bands) {
+      if (b.id === a.id || a.allies?.includes(b.id)) continue;
+      const cb = campOf(s, b), nb = bandSize(s, b.id);
+      if (!cb || !cb.base || nb < 8 || bandEra(s, b) < 2 || (b.allies?.length ?? 0) >= 3) continue;
+      if ((a.affinity[b.id] ?? 0) < 0.45 || (b.affinity[a.id] ?? 0) < 0.45) continue;
+      const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+      if (d > 100 * (bt(a, 'sail') ? 1.5 : 1)) continue;
+      for (const x of s.bands) {
+        if (x.id === a.id || x.id === b.id || !bandSize(s, x.id)) continue;
+        const cx = campOf(s, x);
+        if (!cx || Math.hypot(cx.x - ca.x, cx.y - ca.y) > 120) continue;
+        // a shared enemy: feared by one, distrusted by the other
+        if (!fears(a, x, cx) || !(fears(b, x, cx) || (b.affinity[x.id] ?? 0) < 0 || grudgeOf(b, x.id) > 0.2)) continue;
+        const score = (a.affinity[b.id] ?? 0) * (1 - d / 160) * (1 + strength(s, x) / Math.max(1, sa));
+        if (score > bestScore) { bestScore = score; best = b; enemy = x; }
+      }
+    }
+    if (!best || !enemy) continue;
+    (a.allies ??= []).push(best.id); (best.allies ??= []).push(a.id);
+    shiftAffinity(s, a.id, best.id, 0.05);
+    const wed = sealMarriage(s, a, best, day);
+    say(`${a.name} and ${best.name} swore to stand together against ${enemy.name}${wed ? `; ${wed}` : ', and exchanged gifts'}.`);
+  }
+}
+
+// ── campaigns, sieges and vassals (docs/PROGRESSION.md §7, track 4) ──────────
+//
+// A ruler with a war band (a king and what grows from one, or horse lords) can do more than raid: an
+// army of half the able men marches on a neighbour with food for three weeks. An open village fights
+// at once; a walled one is besieged: no one gets out to the fields, so its store runs down while the
+// army eats through what it carried, and it either starves into surrender, is stormed, or outlasts
+// them. A beaten people becomes a vassal (tiny ones are taken into the town) and sends tribute every
+// harvest. Vassals throw off their overlord when it weakens, when a new ruler has just come to the
+// throne, or when its army is away; old grudges make them readier.
+
+const walledCamp = (c: Camp) => c.structures.some((t) => (t.kind === 'wall' || t.kind === 'palisade' || t.kind === 'castle') && t.progress >= 1);
+const CAMPAIGN_DAYS = 24;
+
+/** Allies of b camped near enough to come to its aid, and what they would add. */
+function backing(s: Society, b: Band, cb: Camp): { help: number; names: string[] } {
+  let help = 0;
+  const names: string[] = [];
+  for (const al of alliesOf(s, b)) { const c2 = campOf(s, al); if (c2 && Math.hypot(c2.x - cb.x, c2.y - cb.y) < 50) { help += 0.5 * strength(s, al); names.push(al.name); } }
+  return { help, names };
+}
+
+function launchCampaign(s: Society, a: Band, b: Band, day: number, why: string): boolean {
+  const ac = campOf(s, a);
+  if (!ac || a.war || a.move || (a.party && a.party.members.length)) return false;
+  const able: number[] = [];
+  for (const i of members(s, a.id)) if (s.sex[i] === 1 && s.age[i] >= 16 * YEAR && s.age[i] < ELDER && s.health[i] > 0.6 && s.captive[i] < 0 && s.visiting[i] < 0 && s.pack[i] < 0) able.push(i);
+  able.sort((x, y) => s.standing[y] - s.standing[x]);
+  const men = able.slice(0, Math.min(40, Math.ceil(able.length * (bt(a, 'army') ? 0.66 : 0.5))));
+  const need = men.length * 0.4 * CAMPAIGN_DAYS;
+  if (men.length < 6 || ac.food + ac.dried < need + bandSize(s, a.id) * 2) return false;
+  const fromFood = Math.min(ac.food, need);
+  ac.food -= fromFood; ac.dried -= need - fromFood;
+  a.war = { members: men, target: b.id, kind: 'conquest', start: day, struck: false, loot: { food: 0, goods: { stone: 0, shells: 0, ochre: 0 }, beasts: 0, species: -1 }, supply: CAMPAIGN_DAYS };
+  a.lastRaid = day;
+  markWay(a.culture, 'war', 0.2);
+  const lead = men[0];
+  for (const i of men) { s.visiting[i] = -1; set(s, i, Task.Raid, `On campaign against ${b.name}`); log(s, i, day, `Marched with the army of ${a.name} against ${b.name}.`); }
+  const prev = s.cur; s.cur = a.id;
+  event(s, day, `${a.leaderName ?? s.name[lead]} of ${a.name} sent an army of ${men.length} against ${b.name}${why}.`);
+  s.cur = prev;
+  return true;
+}
+
+/** Where a soldier stands round the camp under attack (outside the walls). */
+function armyPost(W: War, i: number, tc: Camp): [number, number] {
+  const k = Math.max(0, W.members.indexOf(i)), ang = (k / Math.max(1, W.members.length)) * Math.PI * 2;
+  return [tc.x + Math.cos(ang) * 5, tc.y + Math.sin(ang) * 5];
+}
+
+/** The army is before the camp: an open village fights at once; behind walls, a siege. */
+function armyArrives(s: Society, a: Band, b: Band, day: number) {
+  const W = a.war, bc = campOf(s, b);
+  if (!W || W.struck || W.siege !== undefined || !bc) return;
+  const alive = W.members.filter((i) => s.alive[i] && s.band[i] === a.id);
+  const here = alive.filter((i) => Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 9);
+  if (here.length < alive.length * 0.6 && day - W.start < 8) return; // wait for the stragglers
+  const prev = s.cur; s.cur = a.id;
+  if (walledCamp(bc)) { W.siege = day; event(s, day, `The army of ${a.name} laid siege to ${b.name}; the gates were shut.`); }
+  else battle(s, a, b, day, false);
+  s.cur = prev;
+}
+
+/** A pitched fight (or the storming of the walls): bigger, better armed armies usually win; both bleed. */
+function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
+  const W = a.war, bc = campOf(s, b);
+  if (!W || !bc) return;
+  const r = s.rng;
+  const here = W.members.filter((i) => s.alive[i] && s.band[i] === a.id && Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 12);
+  let m1 = 0, m2 = 0;
+  for (const i of here) { m1 |= s.knows[i]; m2 |= s.knows2[i]; }
+  const att = here.length * arms(a, m1, m2);
+  const { help, names } = backing(s, b, bc);
+  const def = strength(s, b) + help;
+  const won = r() < att ** 1.5 / Math.max(0.1, att ** 1.5 + def ** 1.5);
+  const hurt = (who: number, by: number) => { s.health[who] -= 0.45 + r() * 0.75; s.wounded[who] = day; s.woundedBy[who] = by; feel(s, who, EMOTE.Hurt, 1); };
+  const theirs = Math.max(1, Math.round(def * (won ? 0.18 : 0.06)));
+  for (let k = 0; k < theirs; k++) { const v = fighter(s, b.id, r); if (v >= 0) hurt(v, a.id); }
+  const ours = Math.max(1, Math.round(here.length * (won ? 0.06 : 0.2)));
+  for (let k = 0; k < ours && here.length; k++) hurt(here[Math.floor(r() * here.length)], b.id);
+  W.struck = true;
+  for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war');
+  const aid = names.length ? `, though ${names.join(' and ')} came to their aid` : '';
+  if (won) {
+    for (const i of here) { s.standing[i] += 0.05; glad(s, i, GLAD.feast, 2); }
+    event(s, day, storm ? `${a.name} stormed the walls of ${b.name}${aid}.` : `${a.name} beat ${b.name} in battle before their homes${aid}.`);
+    submit(s, a, b, day);
+  } else {
+    event(s, day, storm ? `${a.name} tried to storm the walls of ${b.name} and were thrown back${aid}.` : `${b.name} met the army of ${a.name} and drove it off${aid}.`);
+    shiftAffinity(s, a.id, b.id, -0.2);
+    for (const i of members(s, b.id)) if (s.age[i] >= ADULT) s.standing[i] += 0.01;
+  }
+}
+
+/** The beaten people submit: plunder for the army, then tribute every year (a tiny one is taken in). */
+function submit(s: Society, a: Band, b: Band, day: number) {
+  const W = a.war, bc = campOf(s, b);
+  if (!W || !bc) return;
+  W.struck = true;
+  const take = 0.3;
+  W.loot.food += (bc.food + bc.dried) * take; bc.food *= 1 - take; bc.dried *= 1 - take;
+  const gb = goodsOf(bc);
+  for (const k of GOOD_KEYS) { const m = gb[k] * 0.3; gb[k] -= m; W.loot.goods[k] += m; }
+  for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war');
+  addGrudge(s, b, a.id, 0.5);
+  shiftAffinity(s, a.id, b.id, -0.15);
+  const nb = bandSize(s, b.id), na = bandSize(s, a.id);
+  if (nb <= 30 && nb <= na * 0.35 && bandEra(s, b) < 4) {
+    event(s, day, `${a.name} took the land of ${b.name}; its ${nb} people were brought to live under ${a.leaderName ?? 'their rulers'}.`);
+    joinBand(s, b, a, day, `Conquered by ${a.name}; we were brought to live in their town.`);
+    return;
+  }
+  b.overlord = a.id; b.vassalSince = day;
+  unally(a, b);
+  // its own vassals now answer to the conqueror
+  for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
+  event(s, day, `${b.name} submitted to ${a.name} and will send tribute every harvest.`);
+}
+
+/** A siege day: the walls hold, the store runs down, the army eats what it carried. */
+function siegeDay(s: Society, a: Band, day: number) {
+  const W = a.war;
+  if (!W || W.kind !== 'conquest' || W.siege === undefined || W.struck) return;
+  const b = s.bands[W.target], bc = b && campOf(s, b);
+  const prev = s.cur; s.cur = a.id;
+  const done = (text: string) => { W.struck = true; for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war'); event(s, day, text); };
+  if (!b || !bc || !bandSize(s, b.id)) { done(`The army of ${a.name} came home: there was no one left to besiege.`); s.cur = prev; return; }
+  W.supply = (W.supply ?? 0) - 1;
+  if (W.supply > 0) for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) s.energy[i] = Math.max(s.energy[i], 0.55);
+  // no one gets out to the fields or the woods: the store is what they have
+  bc.food *= 0.9; bc.dried *= 0.95;
+  const nb = bandSize(s, b.id), left = bc.food + bc.dried + bc.meat;
+  const r = s.rng;
+  if (left < nb * 0.6 && r() < 0.35) { event(s, day, `${b.name} were starving behind their walls and opened the gates to ${a.name}.`); submit(s, a, b, day); }
+  else if (r() < 0.06) battle(s, a, b, day, true);
+  else if (W.supply <= 0 || day - W.siege > 30) done(`${a.name} lifted the siege of ${b.name}: their food was gone and the walls still stood.`);
+  s.cur = prev;
+}
+
+/** A ruler with a war band looks for a neighbour to bring under: a grudge, an enemy, or ore it lacks. */
+function campaign(s: Society, w: WorldData, a: Band, day: number) {
+  const ca = campOf(s, a), na = bandSize(s, a.id);
+  if (!ca || !ca.base || ca.left >= 0 || a.war || a.overlord !== undefined || na < 40 || (!royal(a) && a.polity !== 'riders')) return;
+  if (day - (a.lastRaid ?? -999) < 3 * DAYS_PER_YEAR || hunger(s, a) > 0.3) return;
+  const r = s.rng;
+  const reach = 90 * (bt(a, 'riding') ? 1.3 : 1) * (bt(a, 'wheel') ? 1.15 : 1);
+  ca.ore ??= oreNear(w.ore, w.width, w.height, ca.x, ca.y, 10);
+  const sa = strength(s, a) * 0.6; // about half the men march
+  let best: Band | null = null, bestScore = 0, why = '';
+  for (const b of s.bands) {
+    if (b.id === a.id || b.overlord === a.id || a.allies?.includes(b.id) || (a.league !== undefined && a.league === b.league)) continue;
+    const cb = campOf(s, b), nb = bandSize(s, b.id);
+    if (!cb || nb < 8 || !cb.base) continue;
+    const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+    if (d > reach) continue;
+    const aff = a.affinity[b.id] ?? 0, g = grudgeOf(a, b.id);
+    if (aff > 0.3) continue;
+    cb.ore ??= oreNear(w.ore, w.width, w.height, cb.x, cb.y, 10);
+    const ore = (cb.ore & ORE.Tin && !(ca.ore & ORE.Tin)) ? 'tin' : (cb.ore & ORE.Copper && !(ca.ore & ORE.Copper)) ? 'copper' : (cb.ore & ORE.Iron && !(ca.ore & ORE.Iron) && bt(a, 'iron')) ? 'iron' : '';
+    const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1);
+    if (motive < 0.4) continue;
+    const odds = sa / Math.max(0.5, strength(s, b) + backing(s, b, cb).help);
+    if (odds < 1.3) continue;
+    const score = motive * Math.min(3, odds) * (1 - d / (reach * 1.2));
+    if (score > bestScore) { bestScore = score; best = b; why = g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
+  }
+  if (!best) return;
+  const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, a));
+  if (r() < 0.25 * fierce) launchCampaign(s, a, best, day, why);
+}
+
+/** A band's place among the others, for the Bands view: allies, overlord, vassals, a war on. */
+export function bandTies(s: Society, b: Band): string {
+  const name = (k: number) => s.bands[k]?.name ?? '?';
+  const out: string[] = [];
+  const allies = (b.allies ?? []).filter((k) => bandSize(s, k) > 0);
+  if (allies.length) out.push(`Allied with ${allies.map(name).join(', ')}`);
+  if (b.overlord !== undefined) out.push(`Vassal of ${name(b.overlord)}`);
+  const vassals = s.bands.filter((o) => o.overlord === b.id && bandSize(s, o.id) > 0);
+  if (vassals.length) out.push(`Overlord of ${vassals.map((o) => o.name).join(', ')}`);
+  const W = b.war;
+  if (W && W.kind === 'conquest' && !W.struck) out.push(W.siege !== undefined ? `Besieging ${name(W.target)}` : `Army marching on ${name(W.target)}`);
+  for (const o of s.bands) if (o.war && o.war.kind === 'conquest' && !o.war.struck && o.war.target === b.id) out.push(o.war.siege !== undefined ? `Besieged by ${o.name}` : `${o.name} march on them`);
+  return out.join(' • ');
+}
+
+/** A vassal weighs throwing off its overlord: readier when it is angry, strong, and the overlord is not. */
+function rebellion(s: Society, b: Band, day: number) {
+  if (b.overlord === undefined) return;
+  const o = s.bands[b.overlord];
+  const say = (text: string) => { const prev = s.cur; s.cur = b.id; event(s, day, text); s.cur = prev; };
+  if (!o || !bandSize(s, o.id)) { b.overlord = undefined; say(`${b.name} owe tribute to no one now: ${o?.name ?? 'their overlord'} are no more.`); return; }
+  const cb = campOf(s, b);
+  if (!cb) return;
+  const sb = strength(s, b) + backing(s, b, cb).help, so = strength(s, o) * (o.war ? 0.6 : 1);
+  const angry = grudgeOf(b, o.id) + Math.max(0, -(b.affinity[o.id] ?? 0));
+  const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR;
+  const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, b));
+  const p = 0.15 * (angry > 0.3 ? 1 : 0.25) * Math.min(2, sb / Math.max(0.5, so)) * (newRuler ? 2.5 : 1) * fierce;
+  if (sb < so * 0.5 || s.rng() > p) {
+    // long loyalty softens the yoke
+    if (day - (b.vassalSince ?? day) > 20 * DAYS_PER_YEAR) shiftAffinity(s, b.id, o.id, 0.01);
+    return;
+  }
+  b.overlord = undefined; b.vassalSince = undefined;
+  addGrudge(s, o, b.id, 0.6);
+  shiftAffinity(s, b.id, o.id, -0.2);
+  say(`${b.name} threw off the rule of ${o.name}${newRuler ? `, with a new ruler hardly on the throne there` : o.war ? ' while its army was away' : ''}, and send no more tribute.`);
 }
 
 /**
@@ -3651,12 +3973,13 @@ function feuds(s: Society, day: number) {
     if (!W) continue;
     const alive = W.members.filter((i) => s.alive[i] && s.band[i] === a.id);
     if (!alive.length || !ac) { a.war = null; continue; }
-    if (!W.struck && (day - W.start > 10 || !campOf(s, s.bands[W.target]))) {
+    if (W.kind === 'conquest' && W.siege !== undefined && !W.struck) { siegeDay(s, a, day); continue; }
+    if (!W.struck && (day - W.start > (W.kind === 'conquest' ? 14 : 10) || !campOf(s, s.bands[W.target]))) {
       for (const i of alive) set(s, i, Task.Return, 'The raid came to nothing');
       event(s, day, `The war party of ${a.name} came home without a fight.`);
       a.war = null; continue;
     }
-    if (W.struck && (alive.some((i) => Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) < 4) || day - W.start > 14)) {
+    if (W.struck && (alive.some((i) => Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) < 4) || day - W.start > (W.kind === 'conquest' ? 50 : 14))) {
       ac.food += W.loot.food;
       const g = goodsOf(ac);
       for (const k of GOOD_KEYS) g[k] = Math.min(GOOD_CAP[k] * 1.5, g[k] + W.loot.goods[k]);
@@ -3694,13 +4017,24 @@ function feuds(s: Society, day: number) {
   // tribute: once a year after harvest, small neighbours bring a chief gifts (friends willingly, the weak out of fear)
   if (day % DAYS_PER_YEAR === 26) for (const a of live) {
     const ac = campOf(s, a);
-    if (!a.chief || !ac) continue;
+    if ((!a.chief && !live.some((b) => b.overlord === a.id)) || !ac) continue;
     const na = bandSize(s, a.id), king = royal(a), empire = a.polity === 'empire' || a.polity === 'crown' || a.polity === 'absolute' || bt(a, 'army'), lord = a.polity === 'feudal';
     if (a.polity === 'republic') continue; // the assembly takes no tribute
     a.tributaries = 0;
     for (const b of live) {
       const bc = campOf(s, b);
-      if (b.id === a.id || b.chief || !bc || Math.hypot(ac.x - bc.x, ac.y - bc.y) > (empire ? 150 : king ? 100 : 60)) continue;
+      if (b.id === a.id || !bc) continue;
+      if (b.overlord === a.id) {
+        a.tributaries++;
+        const food = Math.min(bc.food * 0.15, bandSize(s, b.id) * 1.5);
+        bc.food -= food; ac.food += food;
+        const gb = goodsOf(bc), ga = goodsOf(ac);
+        for (const k of GOOD_KEYS) { const m = gb[k] * 0.15; gb[k] -= m; ga[k] += m; }
+        addGrudge(s, b, a.id, 0.05);
+        event(s, day, `${b.name} sent their tribute to ${a.name}, as vassals must.`);
+        continue;
+      }
+      if (b.overlord !== undefined || b.chief || Math.hypot(ac.x - bc.x, ac.y - bc.y) > (empire ? 150 : king ? 100 : 60)) continue;
       const nb = bandSize(s, b.id), aff = b.affinity[a.id] ?? 0;
       if (nb > na * (empire ? 0.95 : king ? 0.8 : 0.6) || (aff < 0.2 && nb > na * (empire ? 0.75 : king ? 0.6 : 0.4))) continue;
       a.tributaries++;
@@ -3714,7 +4048,9 @@ function feuds(s: Society, day: number) {
     }
   }
   if (day % DAYS_PER_YEAR === 27) drawIntoTowns(s, live, day);
-  // war and peace between pairs
+  // war and peace between pairs; allies camped near a band would come to its aid
+  const backed = new Float32Array(s.bands.length);
+  for (const b of live) { const cb = campOf(s, b); if (cb && b.allies?.length) backed[b.id] = backing(s, b, cb).help; }
   for (const a of live) for (const b of live) {
     if (a.id === b.id) continue;
     const ca = campOf(s, a), cb = campOf(s, b);
@@ -3722,9 +4058,10 @@ function feuds(s: Society, day: number) {
     const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
     const g = grudgeOf(a, b.id);
     const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, a));
-    const odds = strength(s, a) / Math.max(0.5, strength(s, b));
+    const odds = strength(s, a) / Math.max(0.5, strength(s, b) + backed[b.id]);
     const rested = day - (a.lastRaid ?? -999) > 2 * DAYS_PER_YEAR;
     if (a.league !== undefined && a.league === b.league) continue; // sworn to the market peace
+    if (a.allies?.includes(b.id) || a.overlord === b.id || b.overlord === a.id) continue; // sworn allies; a vassal and its lord (a vassal rebels instead)
     const king = royal(a), priests = a.polity === 'temple' ? 0.6 : a.polity === 'republic' ? 0.8 : 1;
     // horse lords strike from far off
     const far = a.polity === 'riders' ? 1.6 : 1;
@@ -3808,10 +4145,10 @@ function leaders(s: Society, day: number) {
       // a chief's heir: their eldest grown child in the band, or a younger brother or sister
       let heir = -1;
       for (const i of members(s, b.id)) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 18 * YEAR && (s.mother[i] === cur || (s.mother[i] >= 0 && s.partner[s.mother[i]] === cur) || (s.mother[cur] >= 0 && s.mother[i] === s.mother[cur] && i !== cur)) && (heir < 0 || s.age[i] > s.age[heir])) heir = i;
-      if (heir >= 0) { best = heir; event(s, day, `${s.name[heir]} succeeded ${b.leaderName ?? 'the old chief'} as chief of ${b.name}.`); b.leader = heir; b.leaderName = s.name[heir]; s.standing[heir] = Math.max(s.standing[heir], 0.5); continue; }
+      if (heir >= 0) { best = heir; event(s, day, `${s.name[heir]} succeeded ${b.leaderName ?? 'the old chief'} as chief of ${b.name}.`); b.leader = heir; b.leaderName = s.name[heir]; b.reignFrom = day; s.standing[heir] = Math.max(s.standing[heir], 0.5); continue; }
     }
     if (gone) {
-      b.leader = best;
+      b.leader = best; b.reignFrom = day;
       const who = `${s.name[best]}, ${temperWord(s, best)}`;
       if (cur >= 0 && b.leaderName) event(s, day, `With ${b.leaderName} gone, ${b.name} now look to ${who}.`);
       else event(s, day, `${b.name} look to ${who}, when there is something to decide.`);
@@ -4817,6 +5154,13 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const tc = W && !W.struck ? campOf(s, s.bands[W.target]) : undefined;
       if (!W || !tc) { set(s, i, Task.Return, 'Home from the raid'); break; }
       const k = W.members.indexOf(i);
+      if (W.kind === 'conquest') {
+        // an army rings the camp, outside the walls
+        const [px, py] = armyPost(W, i, tc);
+        if (Math.hypot(px - s.x[i], py - s.y[i]) > 1.2 && Math.hypot(tc.x - s.x[i], tc.y - s.y[i]) > 4) step(s, w, i, px, py, WALK);
+        else armyArrives(s, s.bands[s.band[i]], s.bands[W.target], day);
+        break;
+      }
       // the party gathers on the way, then goes in together
       if (Math.hypot(tc.x - s.x[i], tc.y - s.y[i]) > 2.5) step(s, w, i, tc.x + (k % 3 - 1) * 0.7, tc.y + 0.5 + (k >> 1) * 0.4, WALK);
       else resolveRaid(s, s.bands[s.band[i]], s.bands[W.target], day);
@@ -5130,7 +5474,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

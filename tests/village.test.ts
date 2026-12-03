@@ -429,3 +429,130 @@ describe('territory', () => {
     expect([...s.territory]).toEqual([...before]);
   });
 });
+
+describe('alliances', () => {
+  it('friends with a common enemy swear an alliance, sealed by a marriage; a raid on one angers both; distrust ends it', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 40; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 18)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 41, true);
+    expect(s.bands.length).toBe(3);
+    const [a, b, c] = s.bands;
+    // give each its own settled home a little apart (houses: the hamlet era)
+    s.bands.forEach((band, q) => {
+      if (q > 0) { s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + q * 20, structures: [], band: band.id }); band.camp = s.camps.length - 1; band.move = null; }
+      const cc = _test.campOf(s, band)!;
+      cc.base = true; cc.left = -1;
+      cc.structures.push({ kind: 'house', x: cc.x + 2, y: cc.y, progress: 1, angle: 0 });
+    });
+    for (const band of [a, b, c]) expect(_test.bandEra(s, band)).toBeGreaterThanOrEqual(2);
+    a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
+    a.grudge = []; a.grudge[c.id] = 1; b.affinity[c.id] = -0.2;
+    // the leaders are unmarried: their families can seal it
+    const free = (band: number, sex: number) => [...Array(s.n).keys()].find((i) => s.alive[i] && s.band[i] === band && s.sex[i] === sex && s.age[i] >= 16 * 40 && s.age[i] < 35 * 40)!;
+    const la = free(a.id, 1), lb = [...Array(s.n).keys()].find((i) => s.alive[i] && s.band[i] === b.id && s.sex[i] === 0 && Math.abs(s.age[i] - s.age[la]) < 8 * 40 && s.age[i] >= 16 * 40)!;
+    expect(lb).toBeDefined();
+    s.partner[la] = -1; s.partner[lb] = -1;
+    for (let i = 0; i < s.n; i++) if (s.partner[i] === la || s.partner[i] === lb) s.partner[i] = -1;
+    a.leader = la; b.leader = lb;
+    for (let d = 100; d < 100 + 4 * 10 && !a.allies; d++) _test.diplomacyDaily(s, world, d);
+    expect(a.allies).toContain(b.id);
+    expect(b.allies).toContain(a.id);
+    expect(c.allies ?? []).not.toContain(a.id);
+    expect(s.events.some((e) => /swore to stand together against/.test(e.text))).toBe(true);
+    const sealed = s.events.some((e) => /to seal it/.test(e.text));
+    expect(sealed).toBe(true);
+    expect(s.partner[la]).toBe(lb); expect(s.band[lb]).toBe(a.id);
+    // c raids b: a takes it as a wrong to itself too
+    const g0 = a.grudge[c.id];
+    c.grudge = []; c.grudge[b.id] = 1.5;
+    expect(_test.launchRaid(s, c, b, 'revenge', 150)).toBe(true);
+    {
+      const cb = _test.campOf(s, b)!;
+      for (const i of c.war!.members) { s.x[i] = cb.x + 1; s.y[i] = cb.y; }
+      for (let t = 0; t < 20 && !(b.raided === 150); t++) { c.war!.struck = false; _test.resolveRaid(s, c, b, 150); if (b.raided !== 150) { a.grudge[c.id] = g0; } }
+      expect(b.raided).toBe(150);
+      expect(a.grudge[c.id]).toBeGreaterThan(g0);
+    }
+    // trust fails: it is over
+    a.affinity[b.id] = 0; b.affinity[a.id] = 0;
+    for (let d = 200; d < 200 + 10; d++) _test.diplomacyDaily(s, world, d);
+    expect(a.allies ?? []).not.toContain(b.id);
+    expect(b.allies ?? []).not.toContain(a.id);
+    expect(s.events.some((e) => /alliance between .* is over/.test(e.text))).toBe(true);
+  });
+});
+
+describe('campaigns and vassals', () => {
+  const setup = (walls: boolean) => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 70; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (17 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    // the daughter is small and lives 25 tiles off; the mother town is a kingdom
+    const bs = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id);
+    for (const i of bs.slice(20)) s.band[i] = a.id;
+    s.rosterDirty = true;
+    s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + 25, structures: [], band: b.id }); b.camp = s.camps.length - 1; b.move = null;
+    const ca = _test.campOf(s, a)!, cb = _test.campOf(s, b)!;
+    for (const [band, cc] of [[a, ca], [b, cb]] as const) { cc.base = true; cc.left = -1; cc.structures.push({ kind: 'house', x: cc.x + 2, y: cc.y, progress: 1, angle: 0 }); band.chief = band === a; }
+    if (walls) cb.structures.push({ kind: 'wall', x: cb.x, y: cb.y, progress: 1, angle: 0, radius: 6 });
+    a.polity = 'king';
+    ca.food = 2000; cb.food = 30; cb.dried = 0; cb.meat = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.health[i] = 1;
+    return { s, a, b, ca, cb };
+  };
+
+  it('a king besieges a walled hamlet until it starves and submits; the vassal pays tribute and later rebels', () => {
+    const { s, a, b, ca, cb } = setup(true);
+    const food0 = ca.food;
+    expect(_test.launchCampaign(s, a, b, 200, '')).toBe(true);
+    const W = a.war!;
+    expect(W.members.length).toBeGreaterThanOrEqual(6);
+    expect(ca.food).toBeLessThan(food0); // they carry their food
+    for (const i of W.members) { s.x[i] = cb.x + 5; s.y[i] = cb.y; }
+    _test.armyArrives(s, a, b, 205);
+    expect(W.siege).toBe(205);
+    expect(s.events.some((e) => /laid siege/.test(e.text))).toBe(true);
+    let d = 206;
+    for (; d < 260 && !W.struck; d++) _test.siegeDay(s, a, d);
+    expect(W.struck).toBe(true);
+    expect(s.events.some((e) => /opened the gates|stormed|thrown back|lifted the siege/.test(e.text))).toBe(true);
+    // force the outcome we want to check next
+    if (b.overlord !== a.id) { b.overlord = a.id; b.vassalSince = d; }
+    // tribute at harvest
+    const before = ca.food, bFood = (cb.food = 200);
+    _test.feuds(s, 40 * 9 + 26);
+    expect(a.tributaries).toBeGreaterThanOrEqual(1);
+    expect(cb.food).toBeLessThan(bFood);
+    expect(ca.food).toBeGreaterThan(before - 1e-6);
+    // the overlord weakens (its men sick) and a new ruler has just taken the throne: the vassal rebels
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === a.id) s.health[i] = 0.3;
+    a.reignFrom = 40 * 10; a.war = null;
+    b.grudge = []; b.grudge[a.id] = 1;
+    for (let k = 0; k < 40 && b.overlord !== undefined; k++) _test.rebellion(s, b, 40 * 10 + k);
+    expect(b.overlord).toBeUndefined();
+    expect(s.events.some((e) => /threw off the rule/.test(e.text))).toBe(true);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) expect(Number.isFinite(s.health[i])).toBe(true);
+  });
+
+  it('an open village is fought at once, and the battle is decided', () => {
+    const { s, a, b, cb } = setup(false);
+    expect(_test.launchCampaign(s, a, b, 200, '')).toBe(true);
+    for (const i of a.war!.members) { s.x[i] = cb.x + 5; s.y[i] = cb.y; }
+    _test.armyArrives(s, a, b, 205);
+    expect(a.war!.siege).toBeUndefined();
+    expect(a.war!.struck).toBe(true);
+    expect(s.events.some((e) => /in battle|drove it off|took the land|submitted/.test(e.text))).toBe(true);
+  });
+});

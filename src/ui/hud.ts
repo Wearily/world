@@ -90,7 +90,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}:${d.annals?.length}`; }
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.ties}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -253,6 +253,7 @@ export class Hud {
           b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
           b.builds ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Build ${b.builds}`) : el('div', {}),
           b.rule ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.rule) : el('div', {}),
+          b.ties ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.ties) : el('div', {}),
           b.mood ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Mood: ${b.mood}`) : el('div', {}),
           b.crafts ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Specialists: ${b.crafts}`) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${ERA_LABELS[b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),

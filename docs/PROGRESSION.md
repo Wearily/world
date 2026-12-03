@@ -257,9 +257,9 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 - **Territory** drawn as a claimed area (from `range`), with borders (built: T). Rich spots (a tin lode, salt pans, a ford) become war aims.
 - **Diplomacy:**
-  - treaties, alliances, and marriages between ruling families (cross-band marriage exists);
+  - treaties, alliances, and marriages between ruling families (built: alliances against a common enemy, sealed by a marriage of the leading families; allies don't raid each other, share a wrong, and a raider counts allies camped nearby; an alliance ends when trust fails);
   - hostages, and vassals (tribute exists).
-- **War with armies:**
+- **War with armies** (built: a king or horse lords send half their men with three weeks' food; an open village fights at once, a walled one is besieged until it starves, is stormed, or outlasts the army; the beaten become vassals paying tribute every harvest, tiny ones are taken in; vassals rebel when the overlord weakens, its army is away, or a new ruler has just taken the throne):
   - campaigns that march;
   - sieges where walls and castles buy time against a besieger's supplies;
   - conquest (annexation, built for small neighbours), and rebellions of the conquered fed by grudges;
