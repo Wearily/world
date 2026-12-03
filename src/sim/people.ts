@@ -46,10 +46,10 @@ const MEAT = 0.06;
 
 export const Task = {
   Idle: 0, Sleep: 1, Eat: 2, Drink: 3, Gather: 4, Hunt: 5, Scavenge: 6, Wood: 7, Tend: 8, Build: 9,
-  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19, Visit: 20,
+  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19, Visit: 20, Scout: 21,
 } as const;
 export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gathering', 'hunting', 'scavenging', 'fetching firewood',
-  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band'];
+  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band', 'scouting far country'];
 /** Emotes shown over people's heads: 1 love, 2 anger, 3 talking, 4 grief, 5 sharing, 6 hurt feelings */
 export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, Hungry: 7, Sick: 8, Idea: 9, Baby: 10 } as const;
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
@@ -179,7 +179,7 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[] }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -192,6 +192,13 @@ export interface Band {
   known: number[];
   camp: number; move: Society['move']; home: Society['home']; forage: number; embers: number;
   tradition: Society['tradition']; places: Place[];
+  /** the land it knows (cells of RC tiles: 0 unknown, 1 heard of, 2 seen, 3 walked) */
+  range: Uint8Array;
+  /** pressure to leave (0..1, remembered over a season), scouts out, their last word, when last sent */
+  stress?: number;
+  party?: { members: number[]; tx: number; ty: number; start: number; bx: number; by: number; best: number; back: boolean; dir: string } | null;
+  report?: { x: number; y: number; score: number; day: number } | null;
+  scouted?: number;
   /** the day the band's herd was last raided (stock theft), and beasts lost to predators since */
   raided?: number; losses?: number;
 }
@@ -789,6 +796,7 @@ function feast(s: Society, day: number) {
   const food = hc ? hc.food + hc.dried + hc.meat : 0;
   const people = g.bands.reduce((n, id) => n + bandSize(s, id), 0);
   const rich = food > people * 0.5;
+  for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a] && s.bands[b]) tellLand(s.bands[a], s.bands[b]);
   for (const a of g.bands) for (const b of g.bands) if (a < b) shiftAffinity(s, a, b, (rich ? 0.15 : 0.06) + (g.stone ? 0.06 : 0));
   if (rich && hc) {
     const share = Math.min(food * 0.5, people * 0.2);
@@ -907,6 +915,8 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
 }
 
 function endVisit(s: Society, i: number, day: number) {
+  const host = s.bands[s.visiting[i]], mine = s.bands[s.band[i]];
+  if (host && mine && host !== mine) tellLand(host, mine);
   if (s.visiting[i] >= 0) log(s, i, day, `Came home from visiting ${s.bands[s.visiting[i]]?.name ?? 'another band'}.`);
   s.visiting[i] = -1; s.visitT[i] = 0;
   set(s, i, Task.Return, 'Home from a visit');
@@ -1009,9 +1019,10 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   for (let k = 0; k < 120; k++) {
     const a = r() * Math.PI * 2, d = 25 + r() * 25;
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
-    if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
+    if (landAt(b, x, y) < 2 || !reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
     const ti = tileOf(w, x, y);
-    const sc = siteScore(s, w, eco, fauna, x, y, ti >= 0 ? w.shelter[ti] : 0, 0.2);
+    // free land they know: the daughter band settles clear of the other bands' ground
+    const sc = siteScore(s, w, eco, fauna, x, y, ti >= 0 ? w.shelter[ti] : 0, 0.2) + neighbours(s, x, y) * 0.5;
     if (sc > best) { best = sc; bx = x; by = y; bsh = ti >= 0 ? w.shelter[ti] : 0; }
   }
   if (best <= 0) return;
@@ -1027,6 +1038,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     // customs carry over, with a little drift (a new band does some things its own way)
     tradition: { ...b.tradition, ...(r() < 0.3 ? { talkItOut: !b.tradition.talkItOut } : r() < 0.3 ? { kinFirst: !b.tradition.kinFirst } : {}) },
     places: b.places.map((p) => ({ ...p })),
+    range: b.range.slice(),
   };
   if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
@@ -1068,6 +1080,8 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
   if (s.cur === from.id) s.move = null;
   // what they knew of the land comes with them
   for (const p of from.places) if (!to.places.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 6)) to.places.push({ ...p });
+  for (let k = 0; k < to.range.length; k++) to.range[k] = Math.max(to.range[k], from.range[k]);
+  from.party = null;
 }
 
 // ── territory, help and defection between bands ──────────────────────────────
@@ -1522,7 +1536,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // hides go hard and rot unless worked; clothing, bags and covers use them up
     c.hides = Math.max(0, c.hides - (c.hides * 0.01 + (bandKnows(s, K.sewnClothing) ? crowd * 0.01 : 0)) * DAY);
   }
-  if (daily) snareRound(s, fauna, day);
+  if (daily) { snareRound(s, fauna, day); rangeDaily(s, w, eco, fauna, day, phase); trekDaily(s, w, eco); }
   if (daily) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
@@ -1703,7 +1717,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     if (s.energy[i] < 0.4 && c && c.food > 0.05) { const take = Math.min(c.food, 0.3); c.food -= take; s.energy[i] += take; s.foodEaten += take; }
     if (s.thirst[i] > 0.6 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty on the way'); return; }
     if (t === Task.Drink && s.thirst[i] > 0.05) return;
-    if (t !== Task.Flee) set(s, i, Task.Travel, 'The band is moving camp');
+    // a trek of many days: they stop at dusk and sleep on the trail
+    if (s.move.long && night && (s.fatigue[i] > 0.2 || t === Task.Sleep)) { set(s, i, Task.Sleep, 'Sleeping on the trail'); return; }
+    if (t !== Task.Flee) set(s, i, Task.Travel, s.move.long ? 'On the long walk to new country' : 'The band is moving camp');
     return;
   }
   if (s.age[i] < 2 * YEAR) { set(s, i, Task.Play, 'A baby, carried by its mother'); return; }
@@ -1745,6 +1761,15 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     if (night && s.fatigue[i] > 0.25) { set(s, i, Task.Sleep, 'Sleeping out, visiting'); return; }
     if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
     if (t !== Task.Visit && t !== Task.Eat && t !== Task.Drink) { set(s, i, Task.Visit, `Visiting ${s.bands[s.visiting[i]]?.name}`); return; }
+  }
+  // scouts: far from home, they sleep where night finds them and drink where they can
+  if (s.task[i] === Task.Scout || (adult && scouting(s, i))) {
+    if (night && s.fatigue[i] > 0.25) { set(s, i, Task.Sleep, 'Sleeping out, scouting'); return; }
+    if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
+    if (s.thirst[i] > 0.5 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty, scouting'); return; }
+    if (t === Task.Drink) return;
+    if (scouting(s, i)) { set(s, i, Task.Scout, `Scouting the country to the ${s.bands[s.band[i]].party!.dir}`); return; }
+    set(s, i, Task.Return, 'Home from scouting');
   }
   // foragers out working keep at it into the dusk; idle hands turn in early
   const working = t === Task.Gather || t === Task.Hunt || t === Task.Fish || t === Task.Wood || t === Task.Scavenge;
@@ -2085,7 +2110,7 @@ function tameYoung(s: Society, i: number, species: number, day: number) {
   if (c.herd && c.herd.species !== species) return; // one kind of beast per home
   if (c.herd && c.herd.n >= 8) return; // enough to breed from: they need no more from the wild
   if (!herding && !c.structures.some((t) => t.kind === 'field')) return; // only people who stay put can keep beasts
-  if (s.rng() > (herding ? 0.3 : 0.06)) return;
+  if (s.rng() > (herding ? 0.45 : 0.15)) return;
   c.herd = c.herd ?? { species, n: 0 };
   c.herd.n++;
   if (!herding) learn2(s, i, K2.herding, day, `brought home a young ${sp.name.toLowerCase()} whose mother was killed; it grew up by the fire, tame`);
@@ -2156,6 +2181,207 @@ export function bandEra(s: Society, b: Band): number {
   if (c && c.left < 0 && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pen') && t.progress >= 1)) return 2;
   if ((c && c.base) || s.camps.some((o) => o.band === b.id && o.base)) return 1;
   return 0;
+}
+
+// ── the land a band knows, scouts, and long treks (migration) ─────────────────
+//
+// Real foragers move camp often but short (a day's walk), inside a home range they know in detail;
+// what they know beyond it comes from long hunting trips, visits and talk. Long moves into new
+// country are rare and come from pressure: a range stripped of food, hungry seasons, a hostile
+// neighbour. They don't walk blind: a few young men go out for a week or so first, and the band
+// follows only if the scouts come back with word of something clearly better. Farmers move
+// whole villages only after disaster; they spread by daughter hamlets founded on free land nearby.
+
+/** Size (tiles) of one cell of a band's mental map. */
+const RC = 16;
+let rangeCols = 40, landCells = 0;
+/** 0 unknown, 1 heard of (from other bands), 2 seen, 3 walked. */
+export function newRange(w: WorldData): Uint8Array {
+  rangeCols = Math.ceil(w.width / RC);
+  return new Uint8Array(rangeCols * Math.ceil(w.height / RC));
+}
+const cellOf = (x: number, y: number) => Math.floor(y / RC) * rangeCols + Math.floor(x / RC);
+const landAt = (b: Band, x: number, y: number) => (x < 0 || y < 0 || x >= rangeCols * RC ? 0 : b.range[cellOf(x, y)] ?? 0);
+
+/** Mark the ground round (x, y) as walked, and the cells about it as seen. */
+function walkLand(b: Band, x: number, y: number) {
+  const cx = Math.floor(x / RC), cy = Math.floor(y / RC), rows = b.range.length / rangeCols;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const X = cx + dx, Y = cy + dy;
+    if (X < 0 || Y < 0 || X >= rangeCols || Y >= rows) continue;
+    const k = Y * rangeCols + X, v = dx === 0 && dy === 0 ? 3 : 2;
+    if (b.range[k] < v) b.range[k] = v;
+  }
+}
+
+/** Talk at the fire: what one band has seen, the other has now heard of. */
+function tellLand(from: Band, to: Band) {
+  for (let k = 0; k < to.range.length; k++) if (from.range[k] >= 2 && to.range[k] === 0) to.range[k] = 1;
+}
+
+/** Share of the island's land a band has seen or walked (0..1), for the UI. */
+export function landKnownShare(w: WorldData, b: Band): number {
+  if (!landCells) {
+    const rows = Math.ceil(w.height / RC);
+    for (let Y = 0; Y < rows; Y++) for (let X = 0; X < rangeCols; X++) {
+      const i = Math.min(w.height - 1, Y * RC + RC / 2) * w.width + Math.min(w.width - 1, X * RC + RC / 2);
+      if (w.elevation[i] >= SEA_LEVEL) landCells++;
+    }
+  }
+  let n = 0;
+  for (let k = 0; k < b.range.length; k++) if (b.range[k] >= 2) n++;
+  return Math.min(1, n / Math.max(1, landCells));
+}
+
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+const compass = (dx: number, dy: number) => COMPASS[((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+
+/** How good a far place looks to someone standing there (camp, game, and who else is about). */
+function farScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: number, y: number): number {
+  const ti = tileOf(w, x, y);
+  const sc = siteScore(s, w, eco, fauna, x, y, ti >= 0 ? w.shelter[ti] : 0, 0.2);
+  if (sc < 0) return -1;
+  let game = 0;
+  near(fauna, x, y, 10, (j) => { const sp = SPECIES[fauna.species[j]]; if (sp.mass >= 20 && sp.mass < 900 && !sp.prey.length) game++; });
+  return sc + Math.min(0.6, game * 0.06) + neighbours(s, x, y);
+}
+
+/**
+ * Once a day per band: the land its people walk becomes known; hard times build up as pressure;
+ * under pressure (or now and then from plain curiosity) a pair of young men go out scouting.
+ */
+function rangeDaily(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number, phase: number) {
+  const b = s.bands[s.cur], c = s.camps[s.camp];
+  if (!b) return;
+  for (let i = 0; i < s.n; i++) if (member(s, i)) walkLand(b, s.x[i], s.y[i]);
+  if (!c) return;
+  const r = s.rng;
+  const size = bandSize(s, b.id);
+  // pressure: hunger, a stripped range, enemies close by (remembered over about a season)
+  let energy = 0;
+  for (let i = 0; i < s.n; i++) if (member(s, i)) energy += s.energy[i];
+  energy /= Math.max(1, size);
+  const perHead = (c.food + c.dried + c.meat) / Math.max(1, size);
+  const hunger = clamp01((1.2 - perHead) / 1.2) * (energy < 0.5 ? 1 : 0.5);
+  const stripped = clamp01((0.4 - s.forage) / 0.3);
+  let enemies = 0;
+  for (const o of s.bands) {
+    if (o.id === b.id || bandSize(s, o.id) === 0 || (b.affinity[o.id] ?? 0) > -0.25) continue;
+    const oc = campOf(s, o);
+    if (oc && Math.hypot(oc.x - c.x, oc.y - c.y) < 40) enemies = 1;
+  }
+  const p = Math.min(1, 0.45 * hunger + 0.6 * stripped + 0.4 * enemies);
+  b.stress = (b.stress ?? 0) * 0.95 + p * 0.05;
+  if (b.party) { partyDaily(s, w, eco, fauna, b, c, day); return; }
+  // send scouts: in the walking months, if there are young men to spare
+  if (s.move || phase < 0.05 || phase > 0.6 || day - (b.scouted ?? -999) < DAYS_PER_YEAR) return;
+  const farmers = c.structures.some((t) => t.kind === 'house' || t.kind === 'field');
+  const want = b.stress > (farmers ? 0.6 : 0.3) ? 1 / 6 : 1 / 600; // now and then, just to see what is over the hills
+  if (r() > want) return;
+  const able = [...Array(s.n).keys()].filter((i) => member(s, i) && s.sex[i] === 1 && s.age[i] >= 16 * YEAR && s.age[i] < 45 * YEAR && s.health[i] > 0.7 && s.energy[i] > 0.5 && s.visiting[i] < 0);
+  if (able.length < 3) return; // someone must stay to hunt for the rest
+  // which way: away from enemies, toward country they don't know (or have only heard of)
+  let best = -Infinity, tx = 0, ty = 0;
+  for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * Math.PI * 2 + r() * 0.2, d = 50 + r() * 45;
+    const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+    const ti = tileOf(w, x, y);
+    if (ti < 0 || w.elevation[ti] < SEA_LEVEL || !reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
+    let fresh = 0;
+    for (let f = 0.3; f <= 1; f += 0.233) { const v = landAt(b, c.x + Math.cos(a) * d * f, c.y + Math.sin(a) * d * f); fresh += v === 0 ? 1 : v === 1 ? 0.8 : v === 2 ? 0.3 : 0; }
+    const sc = fresh + neighbours(s, x, y) * 1.5 + r() * 0.5;
+    if (sc > best) { best = sc; tx = x; ty = y; }
+  }
+  if (best === -Infinity) { b.scouted = day; return; }
+  able.sort((i, j) => s.age[i] - s.age[j]);
+  const members = able.slice(0, 2);
+  b.party = { members, tx, ty, start: day, bx: 0, by: 0, best: -1, back: false, dir: compass(tx - c.x, ty - c.y) };
+  b.scouted = day;
+  const why = b.stress > 0.4 ? (enemies ? 'enemies press on their ground' : hunger > stripped ? 'they have gone hungry too often here' : 'the land round them is stripped') : 'they wanted to see what lies beyond the hills';
+  event(s, day, `${s.name[members[0]]} and ${s.name[members[1]]} set off ${b.party.dir} to scout far country: ${why}.`);
+  for (const i of members) { set(s, i, Task.Scout, `Scouting the country to the ${b.party.dir}`); log(s, i, day, `Set off ${b.party.dir} with ${s.name[members.find((j) => j !== i)!]} to scout far country.`); }
+}
+
+/** The scouts, once a day: they look the country over, live off it, and turn for home after a week. */
+function partyDaily(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, c: Camp, day: number) {
+  const P = b.party!;
+  P.members = P.members.filter((i) => s.alive[i] && s.band[i] === b.id);
+  if (!P.members.length) {
+    event(s, day, `The scouts who went ${P.dir} never came back.`);
+    b.party = null;
+    return;
+  }
+  for (const i of P.members) {
+    // they hunt and gather as they go
+    s.energy[i] = Math.min(1, s.energy[i] + 0.2);
+    // the best camp ground they see on the way (and a few steps either side)
+    for (let k = 0; k < 4; k++) {
+      const x = s.x[i] + (k ? (s.rng() - 0.5) * 12 : 0), y = s.y[i] + (k ? (s.rng() - 0.5) * 12 : 0);
+      if (Math.hypot(x - c.x, y - c.y) < 30) continue; // this is just the home range
+      const sc = farScore(s, w, eco, fauna, x, y);
+      if (sc > P.best) { P.best = sc; P.bx = x; P.by = y; }
+    }
+  }
+  const lead = P.members[0];
+  if (!P.back && (Math.hypot(s.x[lead] - P.tx, s.y[lead] - P.ty) < 3 || day - P.start > 7)) P.back = true;
+  const home = P.members.every((i) => Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 4);
+  if ((P.back && home) || day - P.start > 22) {
+    const here = farScore(s, w, eco, fauna, c.x, c.y);
+    const good = P.best > here + 0.25;
+    b.report = good ? { x: P.bx, y: P.by, score: P.best, day } : null;
+    const days = day - P.start;
+    event(s, day, good ? `The scouts came back after ${days} days to the ${P.dir}: they found good country there, with water and game.`
+      : `The scouts came back after ${days} days to the ${P.dir}: they found nothing better than what they have.`);
+    for (const i of P.members) { set(s, i, Task.Return, 'Home from scouting'); log(s, i, day, good ? 'Came home from scouting with word of good land.' : 'Came home from scouting; the far country is no better.'); if (s.rng() < 0.5) feel(s, i, EMOTE.Talk); }
+    b.party = null;
+  }
+}
+
+/** True if person i is out scouting for their band. */
+const scouting = (s: Society, i: number) => !!s.bands[s.band[i]]?.party?.members.includes(i);
+
+/**
+ * The council's last question: leave the country altogether? Only under pressure, only toward
+ * land the scouts have seen, never into the cold months; a farming hamlet only after disaster.
+ */
+function considerTrek(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, c: Camp, day: number, phase: number, localBest: number): boolean {
+  const b = s.bands[s.cur];
+  const rep = b?.report;
+  if (!b || !rep || day - rep.day > DAYS_PER_YEAR * 1.5) return false;
+  if (phase < 0.05 || phase > 0.55) return false; // they'd be caught by winter on the road
+  const farmers = c.structures.some((t) => (t.kind === 'house' || t.kind === 'field') && t.progress >= 1);
+  const st = b.stress ?? 0;
+  if (st < (farmers ? 0.7 : 0.15)) return false;
+  // with newborns or the sick, they wait if they can
+  const weak = [...Array(s.n).keys()].filter((i) => member(s, i) && (s.health[i] < 0.4 || s.age[i] < 0.25 * YEAR)).length;
+  if (weak > 1 && (b.stress ?? 0) < 0.6) return false;
+  const now = farScore(s, w, eco, fauna, rep.x, rep.y); // the place may have changed since
+  // the worse things are here, the less it takes to go: under real pressure a little better will
+  // do; with only a thin range, the far country must be much better
+  const need = farmers ? 0.5 : st >= 0.35 ? 0.25 : 0.6;
+  if (now < localBest + need) { if (now < rep.score * 0.6) b.report = null; return false; }
+  if (!reachable(w, c.x, c.y, rep.x, rep.y, START_KNOWLEDGE)) { b.report = null; return false; }
+  const ti = tileOf(w, rep.x, rep.y);
+  const dist = Math.hypot(rep.x - c.x, rep.y - c.y);
+  const ember = c.fire > 0 && [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
+  s.move = { x: rep.x, y: rep.y, shelter: ti >= 0 ? w.shelter[ti] : 0, ember, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [], long: true, dist };
+  const dir = compass(rep.x - c.x, rep.y - c.y);
+  const days = Math.max(2, Math.round(dist / 16));
+  event(s, day, `The band agreed to leave their country and go ${dir}, ${days} days' walk, to the land the scouts found.`);
+  for (let i = 0; i < s.n; i++) if (member(s, i)) { log(s, i, day, `We leave this country tomorrow for the land to the ${dir}.`); if (s.age[i] >= ADULT && s.rng() < 0.5) feel(s, i, s.rng() < 0.3 ? EMOTE.Grief : EMOTE.Talk); }
+  b.report = null;
+  b.stress = (b.stress ?? 0) * 0.5;
+  return true;
+}
+
+/** On a long trek, once a day: they forage along the way (it is never enough). */
+function trekDaily(s: Society, w: WorldData, eco: Ecology) {
+  const m = s.move, c = s.camps[s.camp];
+  if (!m?.long || !m.started || !c) return;
+  let n = 0, sx = 0, sy = 0;
+  for (let i = 0; i < s.n; i++) if (member(s, i)) { n++; sx += s.x[i]; sy += s.y[i]; }
+  if (!n) return;
+  c.food += n * 0.25 * Math.min(1, siteFood(w, eco, sx / n, sy / n, s.rng));
 }
 
 // ── village life: standing stones, stock raids, palisades ───────────────────
@@ -2421,7 +2647,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     }
     case Task.Return: home(); break;
     case Task.Sleep: {
-      if (!c || s.visiting[i] >= 0) break; // visitors sleep where they are
+      if (!c || s.visiting[i] >= 0 || s.move?.started || scouting(s, i)) break; // visitors, scouts and trekkers sleep where they are
       const [hx, hy] = campSpot(s, i);
       walkHome(s, w, i, hx, hy, WALK);
       // a couple sharing their family's shelter at night: children come of it
@@ -2696,6 +2922,13 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       }
       break;
     }
+    case Task.Scout: {
+      const P = s.bands[s.band[i]]?.party;
+      if (!P || !c) { set(s, i, Task.Return, ''); break; }
+      if (P.back) walkHome(s, w, i, c.x + 1, c.y + 1, WALK);
+      else step(s, w, i, P.tx + (P.members.indexOf(i) ? 0.8 : 0), P.ty, WALK);
+      break;
+    }
     case Task.Flee: {
       // run away from the danger, then make for camp
       const ax = s.x[i] - s.tx[i], ay = s.y[i] - s.ty[i], dd = Math.hypot(ax, ay) || 1;
@@ -2815,6 +3048,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const consider = (x: number, y: number, sh: number) => {
     const d = Math.hypot(x - c.x, y - c.y);
     if (d < 8 || d > 32) return;
+    if (landAt(s.bands[s.cur], x, y) < 2) return; // they camp only on ground they know
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) return;
     const sc = siteScore(s, w, eco, fauna, x, y, sh, cold) - d * 0.006 + neighbours(s, x, y);
     if (sc > best) { best = sc; bx = x; by = y; bsh = sh; remembered = null; }
@@ -2853,6 +3087,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   // a tended home with pots and stores is worth staying at: some bands stop moving at all
   const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1) * (c.structures.some((t) => t.kind === 'house') ? 2 : 1) * (c.herd ? 1.3 : 1);
   const margin = hungry || crowded || flooded ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
+  if (!flooded && considerTrek(s, w, eco, fauna, c, day, phase, Math.max(best, current))) return;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
   const reason = remembered && oldBase(s, bx, by) ? 'winter is coming and their pit houses wait for them'
@@ -2881,7 +3116,7 @@ function arrive(s: Society, w: WorldData, day: number) {
   }
   if (!m.started) return;
   if (there < alive * 0.7) {
-    if (day - m.since < 3) return;
+    if (day - m.since < (m.long ? 4 + Math.ceil((m.dist ?? 0) / 12) : 3)) return;
     // the move dragged on: make camp where most of the band is
     let sx = 0, sy = 0;
     for (let i = 0; i < s.n; i++) if (member(s, i)) { sx += s.x[i]; sy += s.y[i]; }
@@ -2893,7 +3128,7 @@ function arrive(s: Society, w: WorldData, day: number) {
   computeFamilies(s);
   planShelters(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
-  event(s, day, `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
+  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country.` : `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
   s.move = null;
   for (let i = 0; i < s.n; i++) if (member(s, i)) set(s, i, Task.Return, 'Arrived; settling in');
 }
@@ -2903,7 +3138,9 @@ export function settleIn(s: Society, w: WorldData) {
   // the founding people's customs: how they bury, share and settle quarrels
   const r = s.rng;
   s.tradition = { burial: (r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0) as 0 | 1 | 2, kinFirst: r() < 0.35, talkItOut: r() < 0.65, residence: (r() < 0.45 ? 0 : r() < 0.4 ? 1 : 2) as 0 | 1 | 2 };
-  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), known: ALL_KNOWLEDGE.map(() => -1), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places }];
+  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), known: ALL_KNOWLEDGE.map(() => -1), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places, range: newRange(w) }];
+  // the country they walked in from: known, about a day's walk round the first camp
+  if (s.camps[s.camp]) for (let dy = -40; dy <= 40; dy += 8) for (let dx = -40; dx <= 40; dx += 8) if (dx * dx + dy * dy <= 1600) walkLand(s.bands[0], s.camps[s.camp].x + dx, s.camps[s.camp].y + dy);
   s.band.fill(0); s.cur = 0;
   // everyone starts knowing everyone: mothers and children, partners close; the rest friendly
   for (let i = 0; i < s.n; i++) for (let j = 0; j < s.n; j++) {
@@ -2947,4 +3184,14 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { maybeSplit, stockRaid, campOf, useBand };
+export const _test = {
+  maybeSplit, stockRaid, campOf, useBand, farScore,
+  reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
+  /** run the trek decision for band 0 as if the council sat today (spring) */
+  forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {
+    useBand(s, s.bands[0]);
+    const ok = considerTrek(s, w, eco, fauna, s.camps[s.camp], day, 0.2, 0);
+    keepBand(s, s.bands[0]);
+    return ok;
+  },
+};

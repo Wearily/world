@@ -27,6 +27,35 @@ const DRAW: Record<string, (p: Painter) => void> = {
   grinding: (p) => { p.ellipse(6, 8, 5, 2.5, stone); p.ellipse(6, 7, 4, 1.4, C('#c2bcb2')); p.ellipse(7, 5, 2.2, 1.3, stoneD); pts(p, [[3, 8], [9, 8], [5, 9]], C('#e8dcb0')); },
   pottery: (p) => { for (let y = 2; y <= 10; y++) { const h = y < 4 ? 2 : y < 6 ? 3 + (y - 4) : y < 9 ? 4 : 3; p.hline(6 - h, 5 + h, y, y % 3 === 0 ? C('#8a4a2a') : C('#b06a3c')); } p.hline(4, 7, 2, C('#8a4a2a')); },
   tending: (p) => { p.hline(1, 10, 10, C('#7a5c3e')); p.hline(2, 9, 9, C('#5a4430')); for (const x of [3, 6, 9]) { p.line(x, 9, x, 5, moss); p.set(x - 1, 5, mossD); p.set(x + 1, 4, moss); p.set(x, 4, mossD); } },
+  sowing: (p) => { // a hand scattering seed over furrows
+    for (const y of [8, 10]) { p.hline(1, 10, y, C('#7a5c3e')); p.hline(1, 10, y + 1, C('#5a4430')); }
+    p.rect(1, 2, 3, 2, hide); p.rect(4, 3, 2, 1, hide); pts(p, [[6, 5], [8, 4], [7, 6], [9, 6], [10, 5]], gold);
+  },
+  houses: (p) => { // a roundhouse: daub wall, conical thatch, dark door
+    for (let y = 1; y <= 6; y++) { const h = Math.round((y - 1) * 0.95); p.hline(6 - h, 5 + h, y, y % 2 ? gold : ochre); }
+    p.rect(1, 7, 10, 4, C('#e0cfa8')); p.hline(1, 10, 10, C('#bfa982')); p.rect(5, 8, 2, 3, ink);
+  },
+  herding: (p) => { // a goat behind a fence rail
+    p.ellipse(5, 6, 3.5, 2, C('#e8e0d0')); p.rect(8, 3, 2, 3, C('#e8e0d0')); p.set(8, 2, woodD); p.set(10, 2, woodD);
+    p.vline(3, 8, 9, stoneD); p.vline(7, 8, 9, stoneD); p.hline(0, 11, 10, woodL); p.vline(1, 8, 11, woodD); p.vline(10, 8, 11, woodD);
+  },
+  granary: (p) => { // a little thatched store on four posts
+    for (let y = 1; y <= 4; y++) { const h = y + 1; p.hline(6 - h, 5 + h, y, y % 2 ? gold : ochre); }
+    p.rect(2, 5, 8, 3, woodL); p.hline(2, 9, 7, wood); for (const x of [2, 4, 7, 9]) p.vline(x, 8, 11, woodD);
+  },
+  milking: (p) => { // a pot brimming with milk
+    for (let y = 4; y <= 10; y++) { const h = y < 6 ? 3 : y < 9 ? 4 : 3; p.hline(6 - h, 5 + h, y, y % 3 === 0 ? C('#8a4a2a') : C('#b06a3c')); }
+    p.hline(3, 8, 4, C('#f6f2e8')); p.hline(4, 7, 3, C('#f6f2e8')); p.set(9, 5, C('#f6f2e8')); p.set(9, 6, C('#f6f2e8'));
+  },
+  palisade: (p) => { // sharpened stakes side by side, lashed
+    for (let x = 1; x <= 10; x += 2) { p.set(x, 1 + (x % 4 === 1 ? 0 : 1), woodL); p.vline(x, 2 + (x % 4 === 1 ? 0 : 1), 10, x % 4 === 1 ? wood : woodD); p.vline(x + 1, 3, 10, wood); }
+    p.hline(1, 11, 6, C('#3a2616')); p.hline(0, 11, 11, C('#7a5c3e'));
+  },
+  monuments: (p) => { // a standing stone with lichen, over the ground
+    p.hline(1, 10, 11, C('#7e7858')); p.hline(2, 9, 10, C('#6e6a50'));
+    for (let y = 1; y <= 10; y++) { const l = y < 3 ? 5 : 4, r = y < 3 ? 6 : 7; p.hline(l, r, y, stone); p.set(r, y, stoneD); }
+    pts(p, [[5, 4], [6, 7], [5, 8]], C('#8a9a6a'));
+  },
   // needs
   food: (p) => { p.ellipse(6, 7, 4, 3, red); p.set(5, 5, redL); p.vline(6, 1, 3, moss); p.set(7, 2, moss); },
   water: (p) => { for (let y = 2; y < 11; y++) { const w = Math.max(0, Math.round((y - 2) * 0.6)); p.hline(6 - w, 6 + w, y, sky); } p.set(5, 7, skyL); },
@@ -107,7 +136,8 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   snowshoes: 'snowshoes', leanTo: 'leanTo', hideTent: 'hideTent', drying: 'drying',
   diggingStick: 'diggingStick', baskets: 'baskets', cordage: 'cordage', snares: 'snares', fishWeir: 'fishWeir',
   nets: 'nets', sewnClothing: 'sewnClothing', caching: 'caching', cookingRoots: 'cookingRoots', ochre: 'ochre',
-  bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending',
+  bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending', sowing: 'sowing',
+  houses: 'houses', herding: 'herding', granary: 'granary', milking: 'milking', palisade: 'palisade', monuments: 'monuments',
 };
 
 const cache = new Map<string, string>();

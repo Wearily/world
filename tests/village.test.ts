@@ -39,3 +39,49 @@ describe('stock raids', () => {
     expect(s.events.some((e) => /drove off/.test(e.text))).toBe(true);
   });
 });
+
+describe('migration', () => {
+  it('a band under pressure with word of good land treks there over several days', async () => {
+    const { TICKS_PER_DAY } = await import('../src/sim/clock');
+    const { createWeather, updateWeather } = await import('../src/sim/climate');
+    const { stepEcology } = await import('../src/sim/ecology');
+    const { stepFauna } = await import('../src/sim/fauna');
+    const { stepSociety, landKnownShare, livingCount } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    expect(landKnownShare(world, b)).toBeGreaterThan(0);
+    // the start of a spring: let them settle in a few days first
+    let tick = 0;
+    const run = (days: number) => { for (let k = 0; k < days * TICKS_PER_DAY; k++) { tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick); } };
+    run(6);
+    const c = _test.campOf(s, b)!;
+    // a far good place: the best camp ground 60–90 tiles off
+    let best = { x: 0, y: 0, d: 0, sc: 0.5 };
+    for (let k = 0; k < 600; k++) {
+      const a = k * 2.399, d = 60 + (k % 30);
+      const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+      const i = Math.floor(y) * world.width + Math.floor(x);
+      if (x > 0 && y > 0 && x < world.width && y < world.height && world.elevation[i] > 0.42 && _test.reachable(world, c.x, c.y, x, y)) {
+        const sc = _test.farScore(s, world, eco, fauna, x, y);
+        if (sc > best.sc) best = { x, y, d, sc };
+      }
+    }
+    expect(best.d).toBeGreaterThan(0);
+    b.report = { x: best.x, y: best.y, score: 5, day: 6 };
+    b.stress = 0.9;
+    s.move = null; b.move = null;
+    const startTicks = tick;
+    _test.forceTrek(s, world, eco, fauna, 6);
+    expect((s as { move: { long?: boolean } | null }).move?.long).toBe(true);
+    run(14);
+    const now = _test.campOf(s, s.bands[0]);
+    expect(livingCount(s)).toBeGreaterThan(8);
+    expect(now).toBeTruthy();
+    expect(Math.hypot(now!.x - c.x, now!.y - c.y)).toBeGreaterThan(30);
+    expect(s.events.some((e) => /days on the trail/.test(e.text))).toBe(true);
+    expect(tick - startTicks).toBeGreaterThan(0);
+  }, 120000);
+});
