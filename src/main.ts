@@ -16,14 +16,10 @@ import { PeopleLayer, spriteSetCount } from './render/people';
 import { CampLayer } from './render/camp';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
-import { showSpriteSheet } from './render/spriteSheet';
-import { showUiKit } from './ui/kit';
 import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
 import { PersonCard } from './ui/personCard';
-import { showBuildingSheet, showHouseSheet } from './render/buildingSheet';
 import { FarLayer } from './render/far';
-import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
 import './style.css';
 
@@ -58,12 +54,13 @@ async function start() {
   let paceIx = 1;
   try { const v = Number(localStorage.getItem('pace')); if (localStorage.getItem('pace') !== null && PACES[v]) paceIx = v; } catch { /* storage blocked */ }
   if (params.has('pace') && PACES[Number(params.get('pace'))]) paceIx = Number(params.get('pace'));
-  if (params.has('ui')) { showUiKit(); return; } // UI design kit (mock-up)
+  // debug pages, loaded only when asked for (they stay out of the game's bundle)
+  if (params.has('ui')) { (await import('./ui/kit')).showUiKit(); return; } // UI design kit (mock-up)
   if (params.has('sprites') || params.has('buildings') || params.has('animals') || params.has('houses')) {
-    if (params.has('houses')) showHouseSheet(app);
-    else if (params.has('sprites')) showSpriteSheet(app);
-    else if (params.has('animals')) showAnimalSheet(app);
-    else showBuildingSheet(app);
+    if (params.has('houses')) (await import('./render/buildingSheet')).showHouseSheet(app);
+    else if (params.has('sprites')) (await import('./render/spriteSheet')).showSpriteSheet(app);
+    else if (params.has('animals')) (await import('./render/animalSheet')).showAnimalSheet(app);
+    else (await import('./render/buildingSheet')).showBuildingSheet(app);
     return;
   }
 
