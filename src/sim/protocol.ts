@@ -108,7 +108,7 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; x: number; y: number; known: number[]; adults: number; children: number; /** the next era and what it needs: [part, has it] */ next: { era: number; parts: [string, boolean][] } | null }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** each band's own chronicle (newest last), by band id */

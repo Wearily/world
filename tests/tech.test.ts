@@ -3,7 +3,7 @@ import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
 import { ALL_KNOWLEDGE, K2, T, TECH, kBit, kWord } from '../src/sim/knowledge';
 import { ORE } from '../src/sim/materials';
-import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
+import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, eraNext, settleIn } from '../src/sim/people';
 import { TECH_RULES, type TechCtx } from '../src/sim/tech';
 import { generateWorld } from '../src/sim/worldgen';
 
@@ -157,6 +157,23 @@ describe('polities and pace', () => {
     for (let d = 100; d < 100 + 40 * 50 && !t.b.polity; d++) _test.polityDaily(t.s, d);
     expect(t.b.polity).toBe('republic');
   }, 60000);
+  it('the Bands view names what the next era needs, ticking off what a town has', () => {
+    const { s, b, c } = town(50); // 64 with the founders
+    c.structures.push({ kind: 'house', x: c.x + 3, y: c.y, progress: 1, angle: 0 }, { kind: 'temple', x: c.x - 3, y: c.y, progress: 1, angle: 0 });
+    setT(b, 'bronze');
+    expect(_test.bandEra(s, b)).toBe(5);
+    let nx = eraNext(s, b)!;
+    expect(nx.era).toBe(6);
+    expect(nx.parts.map(([, ok]) => ok)).toEqual([false, false, true]); // no iron, no letters/law/coin; 64 people is enough
+    expect(nx.parts[1][0]).toMatch(/ or /);
+    setT(b, 'iron'); setT(b, 'law');
+    nx = eraNext(s, b)!;
+    expect(nx.era).toBe(7); // a city now: the borough's parts next
+    expect(nx.parts[2]).toEqual([`80 people (now ${_test.bandSize(s, b.id)})`, false]);
+    // every era's parts read as words (each key names a real discovery)
+    for (const k of ['heavyPlough', 'castle', 'printing', 'army', 'banking', 'manufactory', 'science', 'guild', 'monastery', 'windmill', 'rotation', 'arsenic', 'writing', 'alphabet', 'coinage']) setT(b, k);
+    for (let e = 0; e < 3; e++) { const x = eraNext(s, b); if (!x) break; for (const [t] of x.parts) expect(t).not.toMatch(/undefined/); }
+  });
   it('a king with a castle and vassals grants land for service; with law, money and writing he rules through officials', () => {
     const { s, b } = town(90);
     b.chief = true; b.polity = 'king'; b.tributaries = 2;

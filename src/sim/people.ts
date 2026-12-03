@@ -2916,6 +2916,29 @@ export function bandEra(s: Society, b: Band): number {
   return 0;
 }
 
+/**
+ * What a band still lacks for its next era (docs/PROGRESSION.md §7, track 8): each part of the
+ * bandEra test with whether it holds now. null at the last era.
+ */
+export function eraNext(s: Society, b: Band): { era: number; parts: [string, boolean][] } | null {
+  const e = bandEra(s, b), c = s.camps[b.camp], home = !!c && c.left < 0, size = bandSize(s, b.id);
+  const built = (...kinds: StructureKind[]): boolean => home && c.structures.some((t) => kinds.includes(t.kind) && t.progress >= 1);
+  const any = (...keys: string[]): [string, boolean] => [keys.map((k) => ALL_KNOWLEDGE[T[k]].name.toLowerCase()).join(' or '), keys.some((k) => bt(b, k))];
+  const people = (n: number): [string, boolean] => [`${n} people${size < n ? ` (now ${size})` : ''}`, size >= n];
+  const L = b.leader ?? -1;
+  switch (e) {
+    case 0: return { era: 1, parts: [['a base they come back to: pit houses at a winter camp, or a rich place', false]] };
+    case 1: return { era: 2, parts: [['houses or a penned herd at home', false]] };
+    case 2: return { era: 3, parts: [['a longhouse, a shrine or a smithy', false]] };
+    case 3: return { era: 4, parts: [people(40), ['a longhouse or a shrine', built('longhouse', 'shrine')], ['a leader far above the rest', L >= 0 && s.alive[L] === 1 && s.standing[L] > 0.6]] };
+    case 4: return { era: 5, parts: [['a temple, a market or a wall', built('temple', 'market', 'wall')], any('bronze', 'arsenic', 'iron', 'writing')] };
+    case 5: return { era: 6, parts: [any('iron'), any('alphabet', 'law', 'coinage'), people(60)] };
+    case 6: return { era: 7, parts: [any('heavyPlough', 'rotation', 'windmill'), any('castle', 'monastery', 'guild'), people(80)] };
+    case 7: return { era: 8, parts: [any('printing', 'science'), any('army', 'banking', 'manufactory'), people(100)] };
+    default: return null;
+  }
+}
+
 // ── goods: flint, shells, ochre, and exchange between bands ───────────────────
 //
 // Good stone, shells and red earth are found only in some places, but they travelled far:

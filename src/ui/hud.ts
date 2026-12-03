@@ -8,6 +8,8 @@ import { BAND_COLORS } from '../render/sprites/tribesman';
 import { UI, S, T, font, el, img, frame, woodPanel, paperCard, inset, button, dusk } from './parts';
 import { KNOWLEDGE_ICON, eventIcon, icon } from './icons';
 
+const ERA_LABELS = ['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town', 'City', 'Borough', 'Capital'];
+
 type Modal = 'knowledge' | 'chronicle' | 'bands' | 'settings';
 const MENU: { id: Modal; icon: string; name: string; key: string }[] = [
   { id: 'knowledge', icon: 'knowledge', name: 'Knowledge', key: 'K' },
@@ -216,7 +218,10 @@ export class Hud {
           b.rule ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.rule) : el('div', {}),
           b.mood ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Mood: ${b.mood}`) : el('div', {}),
           b.crafts ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Specialists: ${b.crafts}`) : el('div', {}),
-          el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town', 'City', 'Borough', 'Capital'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
+          el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${ERA_LABELS[b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
+          b.next ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, undefined,
+            el('span', {}, `To become a ${ERA_LABELS[b.next.era].toLowerCase()}: `),
+            ...b.next.parts.map(([text, ok], k) => el('span', { color: ok ? '#3c6a2a' : '#9a3a2a' }, `${ok ? '✓' : '✗'} ${text}${k < b.next!.parts.length - 1 ? ', ' : ''}`))) : el('div', {}),
           b.feud || b.captives || b.sick ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.sick ? `Sick with ${b.sick}` : '', b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);
