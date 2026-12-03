@@ -1,10 +1,10 @@
 # Raising the population cap
 
-Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is under way.
+Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is done (cap 1,500); stage B is next when the content needs it.
 
 ## Why
 
-- `MAX_PEOPLE = 400` (people.ts). Islands reach it around year 100 (warm42 at Quick pace), and from then on births are refused and illness does the rest: about 75% of deaths in the 150-year runs.
+- `MAX_PEOPLE` was 400 (people.ts) until stage A. Islands reach it around year 100 (warm42 at Quick pace), and from then on births are refused and illness does the rest: about 75% of deaths in the 150-year runs.
 - At 400 the island holds ~15 bands of 10–70 people. The later eras need one place to be big: city 60, borough 80, capital 100, army 100. Real towns of those ages held thousands.
 - Towns drawing in hamlets (synoecism) helps, but it only moves people around inside the 400.
 - **Goal:** the land and the food decide how many people an island holds, not a constant.
@@ -63,14 +63,14 @@ The day tick at 1,500 was 415 ms before band rosters (DECISIONS #32). What is le
 ## Stage A: structural (cap 1,500)
 
 1. **Member lists (done).** `members(s, b)`: each band's living members in index order, cached and rebuilt after a birth, death or move between bands. Band loops, band sizes, strength, kin counts and mood use them.
-2. **A spatial grid for people**, like fauna's `humansNear`, for "who is within 3 tiles": socialising, demanding a share, company, danger.
+2. **A spatial grid for people** (not needed at 1,500): "who is within 3 tiles" scans go through the band's member list, which is already small. Revisit in stage B.
 3. **Sparse opinions** (moved to stage B, DECISIONS #33: dense is 9 MB at 1,500 and the time budget holds).
    - Each person keeps up to 32 ties `(id, value)`: kin always, then the strongest by |value|. The weakest is dropped when a new tie forms.
    - Someone with no tie gets a default: 0.1 in one's own band, and the bands' affinity for others.
    - Memory at 1,500 is ~400 KB.
    - Semantics change slightly: a stranger met once and never again is forgotten. That is realistic, but the parity check must confirm quarrels, splits and marriages stay in range.
 4. **Daily all-by-all searches go through the lists and ties:** marriage within the band and across bands, defection to kin or friends, kin counts for band relations. Kin counts are computed once a day from mother links, O(n).
-5. **Raise the cap to 1,500,** re-run the 150-year batch on four seeds, and check the budgets.
+5. **Raise the cap to 1,500 (done, 2026-12-03).** The 150-year batch on four seeds peaked at 384–685 people, so the land, not the cap, now sets the size; the bench holds ~30x MAX at 1,500.
 
 ## Stage B: home-day people (cap 5,000)
 

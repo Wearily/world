@@ -1,7 +1,7 @@
 // Headless run of the founding band: prints the band's chronicle (events) and a status line
 // each half-season: people alive, food store, fire, camp, what people are doing.
 //
-//   npm run bandsim -- <seed> [years] [--why] [--pace=1] [--cap=400]
+//   npm run bandsim -- <seed> [years] [--why] [--pace=1] [--cap=1500]
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
 import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';

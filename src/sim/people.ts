@@ -31,7 +31,7 @@ import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
 
 /** the population cap (people slots); a setting read when a society is created (`setPeopleCap`, before `createSociety`) */
-export const DEFAULT_CAP = 400;
+export const DEFAULT_CAP = 1500;
 export let MAX_PEOPLE = DEFAULT_CAP;
 export function setPeopleCap(n: number) { MAX_PEOPLE = n; }
 const DT = 1 / TICKS_PER_SECOND;
@@ -4084,8 +4084,9 @@ function campaign(s: Society, w: WorldData, a: Band, day: number) {
     const ore = (cb.ore & ORE.Tin && !(ca.ore & ORE.Tin)) ? 'tin' : (cb.ore & ORE.Copper && !(ca.ore & ORE.Copper)) ? 'copper' : (cb.ore & ORE.Iron && !(ca.ore & ORE.Iron) && bt(a, 'iron')) ? 'iron' : '';
     const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1);
     if (motive < 0.4) continue;
-    const odds = sa / Math.max(0.5, strength(s, b) + backing(s, b, cb).help);
-    if (odds < 1.5) continue;
+    // a walled town is not stormed but starved: what matters is holding the field round it
+    const odds = sa / Math.max(0.5, strength(s, b) * (walledCamp(cb) ? 0.55 : 1) + backing(s, b, cb).help);
+    if (odds < (leadTemper(s, a) > 0.3 ? 1 : 1.25)) continue;
     const score = motive * Math.min(3, odds) * (1 - d / (reach * 1.2));
     if (score > bestScore) { bestScore = score; best = b; why = g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
   }
