@@ -7,7 +7,7 @@ import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
 import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
-import { CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
+import { CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, setPeopleCap, DEFAULT_CAP, stepSociety, pathList, type Society } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
 import { TASK_CANOE, type FaunaSnapshot, type FromSim, type NatureSnapshot, type SocietySnapshot, type ToSim, type WeatherSnapshot } from './protocol';
@@ -221,6 +221,7 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       weather = createWeather(world);
       eco = createEcology(world);
       fauna = createFauna(world);
+      setPeopleCap(msg.cap ?? DEFAULT_CAP);
       society = createSociety(world, eco, fauna); sentPaths = -1;
       society.pace = msg.pace ?? 1;
       settleIn(society, world);

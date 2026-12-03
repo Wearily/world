@@ -91,7 +91,7 @@ export interface CampSnapshot {
 
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
-  | { type: 'generate'; seed: string; size: number; startDay?: number; /** history pace (Society.pace) */ pace?: number }
+  | { type: 'generate'; seed: string; size: number; startDay?: number; /** history pace (Society.pace) */ pace?: number; /** population cap (people slots), default MAX_PEOPLE */ cap?: number }
   /** how fast inventions come (Society.pace): a setting, applied from now on */
   | { type: 'setPace'; pace: number }
   | { type: 'setSpeed'; speed: number } // 0 = paused

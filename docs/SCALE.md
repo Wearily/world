@@ -1,6 +1,6 @@
 # Raising the population cap
 
-Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Nothing here is built yet.
+Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is under way.
 
 ## Why
 
@@ -37,13 +37,24 @@ Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Nothing here is 
 
 **The real wall is the n² loops, not memory.** "Who is near me", "who in my band", "find a partner" and "count kin" all scan every person on the island, and they run from inside per-person code.
 
-## Stage 0: measure first (one session)
+## Stage 0: measure first (built)
+
+**Measured 2026-12-03** (`npm run bench -- adrian 400 1500 5000`, settled villages with houses, one core):
+
+| People | Bands | ms/tick (people + animals + land) | Day tick | MAX | Memory (arrays) |
+|---|---|---|---|---|---|
+| 400 | 7 | 1.7 (0.7 + 0.9 + 0.2) | 8–22 ms | ~55x | 49 MB |
+| 1,500 | 23 | 3.3 (2.2 + 0.9 + 0.2) | 25 ms (was 415) | ~30x | 61 MB |
+| 5,000 | 27 | 10.6 (9.2 + 1.2 + 0.2) | 73 ms | ~9x | 186 MB |
+
+The day tick at 1,500 was 415 ms before band rosters (DECISIONS #32). What is left at 5,000 is per-person, per-tick work: stage B.
 
 - **`npm run bench`:**
   - fixed seeds, with populations seeded to 400, 1,500 and 5,000 (families placed into bands at real camps, settled, with houses);
   - reports ms per tick per system, daily-tick spikes and worker memory;
   - the numbers go in DECISIONS.md each time a stage lands.
-- **Parity harness (needed for stages B and C):**
+- **Exact parity (built):** the bench prints a fingerprint of the end state; a refactor that should not change history must print the same one as the old code (`state …`).
+- **Parity harness (statistical; not built yet, needed for stages B and C):**
   - runs the same seeds in two configurations;
   - compares per-year food in, births, deaths by cause, discoveries, splits and raids;
   - passes when they agree within about 15%;
@@ -51,9 +62,9 @@ Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Nothing here is 
 
 ## Stage A: structural (cap 1,500)
 
-1. **Member lists.** Each band keeps an index list, updated on birth, death, split, merge, defection and capture. Every loop that is really "my band" uses it. Most of the 110 are like that: shares, mourning, mediators, hunting parties, mood, specialists.
+1. **Member lists (done).** `members(s, b)`: each band's living members in index order, cached and rebuilt after a birth, death or move between bands. Band loops, band sizes, strength, kin counts and mood use them.
 2. **A spatial grid for people**, like fauna's `humansNear`, for "who is within 3 tiles": socialising, demanding a share, company, danger.
-3. **Sparse opinions.**
+3. **Sparse opinions** (moved to stage B, DECISIONS #33: dense is 9 MB at 1,500 and the time budget holds).
    - Each person keeps up to 32 ties `(id, value)`: kin always, then the strongest by |value|. The weakest is dropped when a new tie forms.
    - Someone with no tie gets a default: 0.1 in one's own band, and the bands' affinity for others.
    - Memory at 1,500 is ~400 KB.

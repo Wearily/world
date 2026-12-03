@@ -19,6 +19,7 @@ npm run shot -- "/?seed=adrian" shots/map.png [--key Space] [--full]   # headles
 npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, no browser (for tuning)
 npm run ecosim -- adrian 3 640 --no-migrants  # headless nature run: plants + populations, births/deaths/hunts
 npm run bandsim -- adrian 4                   # headless band run: chronicle + status each half-season
+npm run bench -- adrian 400 1500            # cost per system at seeded populations (settled villages), day-tick spike, memory, end-state fingerprint
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**

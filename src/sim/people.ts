@@ -31,7 +31,8 @@ import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
 
 /** the population cap (people slots); a setting read when a society is created (`setPeopleCap`, before `createSociety`) */
-export let MAX_PEOPLE = 400;
+export const DEFAULT_CAP = 400;
+export let MAX_PEOPLE = DEFAULT_CAP;
 export function setPeopleCap(n: number) { MAX_PEOPLE = n; }
 const DT = 1 / TICKS_PER_SECOND;
 // A longer day gives people more daylight to walk and work in, but what a day yields and how

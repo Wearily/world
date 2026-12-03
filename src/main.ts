@@ -288,7 +288,8 @@ async function start() {
   // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
   const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));
   history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}`);
-  send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace });
+  const cap = Number(params.get('cap')); // ?cap=1500: population cap (docs/SCALE.md)
+  send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace, cap: cap >= 50 && cap <= 5000 ? cap : undefined });
 }
 
 start();
