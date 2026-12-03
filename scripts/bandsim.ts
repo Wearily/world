@@ -8,7 +8,7 @@ import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { ALL_KNOWLEDGE, kBit, kWord } from '../src/sim/knowledge.ts';
-import { TASK_NAMES, bandSize, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
+import { TASK_NAMES, bandSize, landKnownShare, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
 import { generateWorld } from '../src/sim/worldgen.ts';
 
 const seed = process.argv[2] ?? 'adrian';
@@ -37,7 +37,7 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
     for (let i = 0; i < soc.n; i++) if (soc.alive[i]) tasks[TASK_NAMES[soc.task[i]]] = (tasks[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
     let e = 0, n = 0; for (let i = 0; i < soc.n; i++) if (soc.alive[i]) { e += soc.energy[i]; n++; }
     const known = ALL_KNOWLEDGE.filter((_, k) => [...Array(soc.n).keys()].some((i) => soc.alive[i] && (kWord(k) ? soc.knows2 : soc.knows)[i] & kBit(k))).map((d) => d.key);
-    const bands = soc.bands.length > 1 ? ` [bands: ${soc.bands.map((b) => `${b.name} ${bandSize(soc, b.id)}`).join(', ')}]` : '';
+    const bands = ` [bands: ${soc.bands.filter((b) => bandSize(soc, b.id) > 0).map((b) => `${b.name} ${bandSize(soc, b.id)} (land ${Math.round(landKnownShare(world, b) * 100)}%, stress ${(b.stress ?? 0).toFixed(2)}${b.party ? ', scouts out' : ''})`).join(', ')}]`;
     console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive${bands}, forage ${soc.forage.toFixed(2)}, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, meat ${c.meat.toFixed(1)}, dried ${c.dried.toFixed(1)}, wood ${c.wood.toFixed(1)}, hides ${c.hides.toFixed(1)}, shelters ${c.structures.filter((t) => (t.kind === 'leanto' || t.kind === 'tent' || t.kind === 'pithouse' || t.kind === 'house') && t.progress >= 1).map((t) => t.kind).join('+') || '-'}, fields ${c.structures.filter((t) => t.kind === 'field').length}, herd ${c.herd ? c.herd.n : 0}, granary ${c.structures.some((t) => t.kind === 'granary') ? 1 : 0}, fire ${c.fire.toFixed(2)}, paths ${[1, 2, 3].map((l) => [...soc.worn].filter((t) => soc.path[t] === l).length).join("/")}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
     if (process.argv.includes('--why')) {
       const tot = Object.values(share).reduce((a, b) => a + b, 0) || 1;
