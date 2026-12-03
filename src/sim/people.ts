@@ -697,13 +697,13 @@ function shareMeat(s: Society, i: number, day: number) {
     // the family eats first
     let fed = 0;
     for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] === s.family[i] && s.energy[j] < 0.95) { s.energy[j] = Math.min(1, s.energy[j] + (meat * keep) / 3); fed++; }
-    for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] !== s.family[i]) bump(s, j, i, -0.04);
+    for (let j = 0; j < s.n; j++) if (member(s, j) && s.family[j] !== s.family[i]) bump(s, j, i, -0.04);
     if (meat > 0.8) event(s, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`);
   }
   c.meat += meat * (1 - keep);
   if (keep === 0) {
     s.standing[i] += 0.02 * meat;
-    for (let j = 0; j < s.n; j++) if (s.alive[j] && j !== i) bump(s, j, i, 0.015 * Math.min(2, meat));
+    for (let j = 0; j < s.n; j++) if (member(s, j) && j !== i) bump(s, j, i, 0.015 * Math.min(2, meat));
   }
   log(s, i, day, keep ? 'Brought meat home; kept some for my family.' : 'Brought meat home and shared it.');
   if (!keep) feel(s, i, EMOTE.Share);
@@ -2423,7 +2423,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     // big game is a group effort: ask the free hunters in camp to come along (EARLY-LIFE §1, §3)
     const free: number[] = [];
     for (let k = 0; k < s.n; k++) {
-      if (k === i || !s.alive[k] || s.age[k] < ADULT || s.age[k] > 55 * YEAR || s.pregnant[k] > 0) continue;
+      if (k === i || !member(s, k) || s.age[k] < ADULT || s.age[k] > 55 * YEAR || s.pregnant[k] > 0) continue;
       const tk = s.task[k];
       if (tk !== Task.Idle && tk !== Task.Knap && tk !== Task.Socialize) continue;
       if (Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) > 6 || s.energy[k] < 0.4) continue;
