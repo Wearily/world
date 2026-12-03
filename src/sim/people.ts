@@ -396,6 +396,8 @@ let tickNow = 0;
 let phaseNow = 0;
 /** what the band being stepped knows between them (ideas combine across people) */
 let bandMaskNow = 0;
+/** how many people the band being stepped has (for spreading them round the camp) */
+let bandCountNow = 0;
 /** the current band's second knowledge mask (KNOWLEDGE2) */
 let bandMask2Now = 0;
 /** people alive in the band this tick (crowded camps breed disease) */
@@ -2077,7 +2079,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
 }
 
 function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number, day: number, phase: number, season: number, dp: number, night: boolean, daily: boolean, people: number[]) {
-  bandMaskNow = 0; bandMask2Now = 0;
+  bandMaskNow = 0; bandMask2Now = 0; bandCountNow = people.length;
   for (const j of people) if (member(s, j)) { bandMaskNow |= s.knows[j]; bandMask2Now |= s.knows2[j]; }
   if (tick % 24 === 0) tallyWays(s);
   const c = s.camps[s.camp];
@@ -2720,7 +2722,7 @@ function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap
     const a = r() * Math.PI * 2, d = r0 + r() * (r1 - r0);
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
     const t = tileOf(w, x, y);
-    if (t < 0 || !dryGround(w, x, y, 0) || w.terrain[t] >= 2 || (ok && !ok(t))) continue;
+    if (t < 0 || !dryGround(w, x, y, ok ? 0 : 1) || w.terrain[t] >= 2 || (ok && !ok(t))) continue; // a building's footprint on dry ground (not astride a stream), unless it is meant to be by the water (a mill, a harbour)
     if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.2 : gap))) continue;
     if (s.marks.some((m) => m.kind === 'grave' && Math.hypot(m.x - x, m.y - y) < 2)) continue;
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
@@ -3324,7 +3326,7 @@ function houseSlot(s: Society, w: WorldData, b: Band, c: Camp, owner: number): {
   const homes = c.structures.filter((t) => t.kind === 'house' || t.kind === 'longhouse').length;
   const free = (x: number, y: number, gap: number) => {
     const t = tileOf(w, x, y);
-    if (t < 0 || !dryGround(w, x, y, 0) || w.terrain[t] >= 2) return false;
+    if (t < 0 || !dryGround(w, x, y, 1) || w.terrain[t] >= 2) return false; // the whole footprint on dry ground, not astride a stream
     if (c.structures.some((o) => o.kind !== 'bed' && o.kind !== 'windbreak' && o.kind !== 'leanto' && o.kind !== 'tent' && o.kind !== 'pithouse' && Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 2.8 : gap))) return false;
     if (s.marks.some((m) => m.kind === 'grave' && Math.hypot(m.x - x, m.y - y) < 2)) return false;
     return reachable(w, c.x, c.y, x, y, START_KNOWLEDGE);
@@ -4177,7 +4179,25 @@ function campSpot(s: Society, i: number): [number, number] {
     if (beds.length) { const b = beds[i % beds.length]; return [b.x, b.y]; }
   }
   const a = (i * 2.399) % (Math.PI * 2);
-  return [c.x + Math.cos(a) * 1.4, c.y + 0.3 + Math.sin(a) * 1.1];
+  // a settlement: people pass the day in their own family's yard; only those come to talk gather at the hearth
+  if (s.task[i] !== Task.Socialize) {
+    const yard = familyHouse(s, c, i);
+    if (yard) { const d = 0.5 + ((i * 0.618) % 1) * 0.6; return [yard.x + Math.cos(a) * d * 1.3, yard.y + 0.7 + Math.abs(Math.sin(a)) * d * 0.6]; }
+  }
+  // round the fire: a ring that widens with the crowd (a band of 14 sits close; a village does not fit at 1.4 tiles)
+  const r = 1.4 * Math.max(1, Math.sqrt(bandCountNow / 16)) * (0.8 + ((i * 0.618) % 1) * 0.4);
+  return [c.x + Math.cos(a) * r, c.y + 0.3 + Math.sin(a) * r * 0.8];
+}
+
+/** The family's house where a camp has houses (two or more), else null: theirs, or one shared by lot. */
+function familyHouse(s: Society, c: Camp, i: number): Structure | null {
+  let n = 0, mine: Structure | null = null;
+  for (const t of c.structures) if ((t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') && t.progress >= 1) { n++; if (t.owner === s.family[i]) mine = t; }
+  if (n < 2) return null;
+  if (mine) return mine;
+  let k = Math.abs(s.family[i]) % n;
+  for (const t of c.structures) if ((t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') && t.progress >= 1 && k-- === 0) return t;
+  return null;
 }
 
 function deposit(s: Society, i: number, day: number) {
@@ -4216,6 +4236,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       let [hx, hy] = campSpot(s, i);
       const shop = s.craft[i] && s.task[i] === Task.Knap ? c.structures.find((t) => CRAFT_AT[s.craft[i]].includes(t.kind) && t.progress >= 1) : undefined;
       if (shop) { hx = shop.x + ((i % 3) - 1) * 0.6; hy = shop.y + 0.7; }
+      else if (s.task[i] === Task.Knap && familyHouse(s, c, i)) { /* in a settlement, handwork is done in the yard (campSpot) */ }
       else if (s.task[i] === Task.Knap) {
         // stone is worked at the knapping floor, a little downwind of the hearth; flakes pile up
         let floor = c.structures.find((t) => t.kind === 'knap');

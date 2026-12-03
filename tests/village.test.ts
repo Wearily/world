@@ -268,3 +268,36 @@ describe('outbreaks', () => {
     expect(a.sick).toBeNull();
   });
 });
+
+describe('a settled village', () => {
+  it('people at home spread to their family yards, not one heap at the hearth', async () => {
+    const { TICKS_PER_DAY, START_TICK } = await import('../src/sim/clock');
+    const { createWeather, updateWeather } = await import('../src/sim/climate');
+    const { stepEcology } = await import('../src/sim/ecology');
+    const { stepFauna } = await import('../src/sim/fauna');
+    const { stepSociety } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 60; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 30)) * 40);
+    computeFamilies(s);
+    c.base = true; c.food = 400;
+    const fams = [...new Set([...Array(s.n).keys()].filter((i) => s.alive[i]).map((i) => s.family[i]))];
+    fams.forEach((f, k) => { const a = (k / fams.length) * Math.PI * 2; c.structures.push({ kind: 'house', x: c.x + Math.cos(a) * 6, y: c.y + Math.sin(a) * 6, progress: 1, angle: 0, owner: f }); });
+    let tick = START_TICK;
+    const near: number[] = [];
+    for (let k = 0; k < TICKS_PER_DAY; k++) {
+      tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick);
+      if (k > TICKS_PER_DAY * 0.1 && k % 10 === 0) {
+        let home = 0, hearth = 0;
+        for (let i = 0; i < s.n; i++) if (s.alive[i]) { const d = Math.hypot(s.x[i] - c.x, s.y[i] - c.y); if (d < 10) { home++; if (d < 2.2) hearth++; } }
+        if (home >= 10) near.push(hearth / home);
+      }
+    }
+    expect(near.length).toBeGreaterThan(3);
+    const mean = near.reduce((a, b) => a + b, 0) / near.length;
+    if (mean >= 0.2) throw new Error(`share at the hearth ${mean.toFixed(2)} over ${near.length} samples`); // it was ~0.4 when everyone at home stood round the fire
+  }, 180000);
+});
