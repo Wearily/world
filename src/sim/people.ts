@@ -140,6 +140,8 @@ export interface Society {
   /** while the band is on the move: where to */
   move: Move | null;
   events: LogEntry[];
+  /** each band's own chronicle (latest 40 per band, by band id), so a band's history is not drowned by a busy island */
+  bandEvents: LogEntry[][];
   /** every event ever logged (the list above keeps only the latest 60) */
   eventsTotal: number;
   /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
@@ -466,7 +468,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), kx: new Uint32Array(N * KX), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
-    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], eventsTotal: 0,
+    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0,
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
@@ -539,6 +541,15 @@ function event(s: Society, day: number, text: string) {
   s.events.push({ day, text });
   s.eventsTotal++;
   if (s.events.length > 60) s.events.shift();
+  bandEvent(s, s.cur, day, text);
+  // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
+  if (s.bands.length > 1) for (const o of s.bands) if (o.id !== s.cur && text.includes(o.name)) bandEvent(s, o.id, day, text);
+}
+function bandEvent(s: Society, band: number, day: number, text: string) {
+  if (band < 0) return;
+  const l = (s.bandEvents[band] ??= []);
+  l.push({ day, text });
+  if (l.length > 40) l.shift();
 }
 
 function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: number, day: number, ember: boolean) {
@@ -1352,8 +1363,10 @@ function marryOut(s: Society, i: number, day: number): number {
   }
   const fromName = s.bands[from].name, toName = s.bands[to].name;
   s.eventsTotal++;
-  s.events.push({ day, text: `${s.name[i]} and ${s.name[best]} married across bands; ${s.name[mover]} left ${fromName} to live with ${toName}.` });
+  const text = `${s.name[i]} and ${s.name[best]} married across bands; ${s.name[mover]} left ${fromName} to live with ${toName}.`;
+  s.events.push({ day, text });
   if (s.events.length > 60) s.events.shift();
+  bandEvent(s, from, day, `${fromName}: ${text}`); bandEvent(s, to, day, `${toName}: ${text}`);
   return best;
 }
 

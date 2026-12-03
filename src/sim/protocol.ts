@@ -111,6 +111,8 @@ export interface SocietyDetail {
   bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
+  /** each band's own chronicle (newest last), by band id */
+  bandEvents: { day: number; text: string }[][];
   /** graves and middens on the land */
   marks: { kind: 'grave' | 'midden' | 'stone'; x: number; y: number; day: number; style: number; name: string }[];
   /** worn tiles (tile * 4 + level: 1 track, 2 trail, 3 path); only sent when they changed */

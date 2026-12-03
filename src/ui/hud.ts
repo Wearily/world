@@ -85,7 +85,7 @@ export class Hud {
     if (!d) return '';
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
-    if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
+    if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}`; }
     return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.mood}/${x.crafts}`).join(',')}`;
   }
 
@@ -178,9 +178,10 @@ export class Hud {
   private chronicle() {
     const b = this.band();
     const multi = (this.detail?.bands.length ?? 0) > 1;
-    const rows = (this.detail?.events ?? []).slice().reverse()
-      .filter((e) => !/ set off after a /.test(e.text)) // departures are noise; the kills are kept
-      .filter((e) => !multi || !b || !/^[^:]+'s people: |^The band: /.test(e.text) || e.text.startsWith(`${b.name}: `));
+    // a band's own chronicle (kept per band in the sim, so a busy island does not push it out)
+    const own = multi && b ? this.detail?.bandEvents?.[b.id] : undefined;
+    const rows = (own ?? this.detail?.events ?? []).slice().reverse()
+      .filter((e) => !/ set off after a /.test(e.text)); // departures are noise; the kills are kept
     const list = el('div', { display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto', maxHeight: '58vh', paddingRight: '6px' });
     list.dataset.scroll = '1';
     for (const e of rows) {

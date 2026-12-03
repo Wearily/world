@@ -184,6 +184,7 @@ describe('polities and pace', () => {
       for (let y = 0; y < 60 && _test.bandSize(s, h.id); y++) _test.drawIntoTowns(s, s.bands, 27 + 40 * y);
       expect(_test.bandSize(s, h.id) === 0).toBe(!grudge);
       expect(_test.bandSize(s, b.id) + _test.bandSize(s, h.id)).toBe(before);
+      if (!grudge) for (const id of [b.id, h.id]) expect(s.bandEvents[id].some((e) => /came to live in the town/.test(e.text))).toBe(true); // in both bands' chronicles
     }
   }, 60000);
   it('printing in a temple town can split it over faith, once, and the two part coldly', () => {
