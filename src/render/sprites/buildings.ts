@@ -470,6 +470,114 @@ const ART: Record<string, Art> = {
       return 14;
     },
   },
+  watermill: {
+    rise: 14,
+    draw: (p, g) => {
+      const { W, H } = g;
+      // the mill house on the bank, the wheel turning in a race of water on its left
+      p.rect(0, H - 7, W, 5, COL.water); p.hline(0, W - 1, H - 7, COL.glassLight);
+      const top = gable(p, { ...g, W }, { wall: MAT.stone, roof: MAT.thatch, wallH: 16, door: 'wood', doorW: 5, doorH: 8, windows: 1 });
+      const cx = 8, cy = H - 11;
+      p.ellipse(cx, cy, 9, 9, COL.woodDark); p.ellipse(cx, cy, 7.5, 7.5, COL.wood); p.ellipse(cx, cy, 1.5, 1.5, COL.woodDark);
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; p.line(cx, cy, Math.round(cx + Math.cos(a) * 9), Math.round(cy + Math.sin(a) * 9), COL.woodDark); }
+      p.hline(1, 13, H - 5, COL.white);
+      return top;
+    },
+  },
+  windmill: {
+    rise: 30,
+    draw: (p, g) => {
+      const { W, H } = g;
+      // a tapering stone tower, a cap, and four lattice sails
+      const cx = W / 2;
+      for (let y = 18; y < H - 1; y++) { const hw = 6 + (y - 18) * 0.12; p.hline(Math.round(cx - hw), Math.round(cx + hw), y, (x, yy) => mul(MAT.plaster(x, yy), 1.12 - ((x - cx + hw) / (2 * hw)) * 0.35)); }
+      for (let y = 12; y < 18; y++) { const hw = 3 + (y - 12) * 0.6; p.hline(Math.round(cx - hw), Math.round(cx + hw), y, MAT.thatch); }
+      p.rect(cx - 2, H - 9, 4, 7, COL.doorDark); p.rect(cx - 1, 24, 2, 3, COL.glass);
+      const hub = 16;
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        for (let t = 2; t < 15; t++) {
+          const x = Math.round(cx + dx * t * 0.9), y = Math.round(hub + dy * t * 0.9);
+          p.set(x, y, COL.woodDark);
+          if (t > 4) { p.set(x + dx, y, COL.white); p.set(x, y - dy, (t % 3) ? COL.white : COL.woodLight); }
+        }
+      }
+      p.ellipse(cx, hub, 1.5, 1.5, COL.woodDark);
+      return 18;
+    },
+  },
+  castle: {
+    rise: 30,
+    draw: (p, g) => {
+      const { W, H } = g;
+      const sh = (x0: number, w: number) => (x: number, y: number) => mul(MAT.stone(x, y), 1.15 - ((x - x0) / w) * 0.35);
+      // curtain wall with crenellations
+      p.rect(2, 22, W - 4, H - 23, (x, y) => mul(MAT.stone(x, y), 0.82));
+      for (let x = 2; x < W - 3; x += 5) { p.rect(x, 19, 3, 3, MAT.stone); p.hline(x, x + 2, 19, COL.stoneLight); }
+      // two corner towers and the keep behind
+      for (const tx of [0, W - 11]) {
+        p.rect(tx, 12, 11, H - 13, sh(tx, 11)); p.vline(tx + 10, 12, H - 2, COL.stoneDark); p.vline(tx, 12, H - 2, COL.stoneLight);
+        for (let x = tx; x < tx + 11; x += 4) { p.rect(x, 8, 3, 4, MAT.stone); p.hline(x, x + 2, 8, COL.stoneLight); }
+        p.vline(tx + 5, 18, 22, COL.doorDark);
+      }
+      p.rect(W / 2 - 9, 4, 18, 18, sh(W / 2 - 9, 18)); p.hline(W / 2 - 9, W / 2 + 8, 21, COL.stoneDark); p.vline(W / 2 + 8, 4, 21, COL.stoneDark);
+      for (let x = W / 2 - 9; x < W / 2 + 9; x += 4) { p.rect(x, 1, 3, 3, MAT.stone); p.hline(x, x + 2, 1, COL.stoneLight); }
+      p.vline(W / 2, 0, 1, COL.woodDark); p.rect(W / 2 + 1, -2 + 2, 5, 3, COL.red);
+      p.vline(W / 2 - 4, 9, 13, COL.doorDark); p.vline(W / 2 + 3, 9, 13, COL.doorDark);
+      // the gate: an arch with a raised portcullis
+      p.rect(W / 2 - 4, H - 13, 8, 11, COL.doorDark); p.hline(W / 2 - 3, W / 2 + 2, H - 14, COL.doorDark);
+      for (let x = W / 2 - 3; x <= W / 2 + 3; x += 2) p.vline(x, H - 13, H - 10, COL.woodDark);
+      return 22;
+    },
+  },
+  monastery: {
+    rise: 26,
+    draw: (p, g) => {
+      const { W, H } = g;
+      // a long church under a tiled roof, a stone bell tower with a slate spire, a cloister range in front
+      const tx = W - 14, wallTop = 30, base = H - 2;
+      p.rect(2, wallTop, tx - 2, base - wallTop + 1, (x, y) => mul(MAT.stone(x, y), x === 2 ? 1.12 : 1));
+      for (let y = 14; y < wallTop; y++) { const inset = Math.round((wallTop - y) * 0.35); p.hline(2 + inset, tx - 1, y, (x, yy) => mul(MAT.clayTile(x, yy), y === wallTop - 1 ? 0.7 : 1.05 - (wallTop - y) / 60)); }
+      for (const x of [8, 18, 28, 38]) if (x < tx - 4) { p.rect(x, wallTop + 4, 3, 7, COL.glass); p.set(x + 1, wallTop + 3, COL.glass); p.set(x + 1, wallTop + 6, COL.glassLight); }
+      // the tower and spire
+      for (let y = 0; y < 12; y++) { const hw = Math.max(1, Math.round(y * 0.42)); p.hline(tx + 5 - hw, tx + 4 + hw, y, (x, yy) => mul(MAT.slate(x, yy), x < tx + 5 ? 1.2 : 0.8)); }
+      p.set(tx + 4, 0, COL.yellow); p.set(tx + 5, 0, COL.yellow);
+      p.rect(tx, 12, 10, base - 11, (x, y) => mul(MAT.stone(x, y), x === tx ? 1.15 : x === tx + 9 ? 0.75 : 1));
+      p.hline(tx, tx + 9, 12, COL.stoneDark);
+      p.rect(tx + 3, 15, 4, 5, COL.doorDark); p.rect(tx + 4, 17, 2, 2, COL.yellow);
+      p.rect(tx + 3, base - 8, 4, 8, (x) => (x % 2 ? COL.wood : COL.woodLight));
+      // the cloister: a lean-to roof over arches
+      p.rect(3, H - 10, tx - 5, 8, MAT.plaster);
+      p.hline(3, tx - 3, H - 11, MAT.clayTile); p.hline(3, tx - 3, H - 12, (x, y) => mul(MAT.clayTile(x, y), 1.15));
+      for (let x = 5; x < tx - 5; x += 5) { p.rect(x, H - 8, 3, 6, COL.doorDark); p.set(x + 1, H - 9, COL.doorDark); }
+      return wallTop;
+    },
+  },
+  harbour: {
+    rise: 26,
+    draw: (p, g) => {
+      const { W, H } = g;
+      // water across the front, a stone pier running out on the left, a sailing ship moored on the right
+      p.rect(0, H - 14, W, 13, COL.water); for (let x = 1; x < W; x += 4) p.set(x, H - 7 + (x % 3), COL.glassLight);
+      p.rect(0, H - 22, 18, 20, (x, y) => mul(MAT.stone(x, y), x === 17 ? 0.75 : y === H - 22 ? 1.2 : 1));
+      p.hline(0, 17, H - 3, COL.stoneDark);
+      for (const x of [3, 13]) p.rect(x, H - 25, 2, 3, COL.stoneDark);
+      p.rect(6, H - 27, 5, 5, MAT.planks); p.hline(6, 10, H - 27, COL.woodLight);
+      // the ship: a curved hull with a raised stern, a mast and a full square sail
+      const x0 = 20, x1 = W - 2, wl = H - 9;
+      for (let x = x0; x <= x1; x++) {
+        const t = (x - x0) / (x1 - x0), lift = Math.round(3 * Math.max(0, 1 - t * 4) + 4 * Math.max(0, t * 4 - 3));
+        p.vline(x, wl - 4 - lift, wl, x === x0 || x === x1 ? COL.woodDark : (x % 2 ? COL.wood : COL.woodLight));
+        p.set(x, wl - 4 - lift, COL.woodDark);
+      }
+      p.hline(x0 + 2, x1 - 2, wl - 2, COL.woodDark);
+      const mx = Math.round((x0 + x1) / 2);
+      p.vline(mx, 1, wl - 4, COL.woodDark); p.hline(mx - 9, mx + 9, 3, COL.woodDark);
+      p.rect(mx - 9, 4, 19, 13, (x, y) => ((y - 4) % 5 === 4 ? COL.string : x === mx - 9 ? mul(COL.white, 1.05) : COL.white));
+      p.vline(mx, 4, 16, COL.red); p.set(mx, 0, COL.red); p.set(mx + 1, 0, COL.red);
+      p.line(18, H - 20, mx - 6, wl - 5, COL.string); // the mooring rope
+      return H - 22;
+    },
+  },
 };
 
 // Farm plots don't get "built" the same way: their stages are crop growth.

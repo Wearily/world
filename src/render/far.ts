@@ -66,9 +66,9 @@ export class FarLayer {
           g.ellipse(x, y - 5 * k, 10 * k, 6 * k).fill(0x6f7a3a).stroke({ width: 2, color: OUTLINE });
         } else if (c.active && (t.kind === 'tent' || t.kind === 'leanto')) {
           g.poly([x - 7 * k, y, x + 7 * k, y, x, y - 11 * k]).fill(t.kind === 'tent' ? 0xb89a70 : 0x6a7a3a).stroke({ width: 2, color: OUTLINE });
-        } else if (t.kind === 'granary' || t.kind === 'kiln' || t.kind === 'well' || t.kind === 'shrine' || t.kind === 'smithy' || t.kind === 'temple' || t.kind === 'market') {
-          const col = t.kind === 'granary' ? 0xd0ae62 : t.kind === 'kiln' ? 0xa8603a : t.kind === 'well' ? 0x4a7ab0 : t.kind === 'shrine' || t.kind === 'temple' ? 0xe8e0cc : t.kind === 'market' ? 0xc0442c : 0x8a8a92;
-          const big = t.kind === 'temple' ? 2 : 1;
+        } else if (t.kind === 'granary' || t.kind === 'kiln' || t.kind === 'well' || t.kind === 'shrine' || t.kind === 'smithy' || t.kind === 'temple' || t.kind === 'market' || t.kind === 'mill' || t.kind === 'windmill' || t.kind === 'castle' || t.kind === 'monastery' || t.kind === 'harbour') {
+          const col = t.kind === 'granary' ? 0xd0ae62 : t.kind === 'kiln' ? 0xa8603a : t.kind === 'well' ? 0x4a7ab0 : t.kind === 'shrine' || t.kind === 'temple' ? 0xe8e0cc : t.kind === 'market' ? 0xc0442c : t.kind === 'castle' ? 0x9a948a : t.kind === 'monastery' ? 0xd8d0bc : t.kind === 'harbour' ? 0x7a5230 : t.kind === 'mill' || t.kind === 'windmill' ? 0xe0d6c0 : 0x8a8a92;
+          const big = t.kind === 'temple' || t.kind === 'castle' || t.kind === 'monastery' ? 2 : 1;
           g.rect(x - 6 * k * big, y - 12 * k * big, 12 * k * big, 12 * k * big).fill(col).stroke({ width: 2, color: OUTLINE });
         } else if (t.kind === 'hearth' && c.active && c.fire > 0) {
           g.circle(x, y - 2, 6 * k).fill(0xe8902a);

@@ -58,11 +58,11 @@ export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, 
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
 export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness', 'wounds from a fight'];
 
-export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall';
+export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
 export const isShelter = (k: StructureKind) => k === 'leanto' || k === 'tent' || k === 'pithouse' || k === 'house' || k === 'longhouse';
 /** what stays standing at a home when the band is away (and is taken up again when it returns) */
-const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade' || k === 'longhouse' || k === 'kiln' || k === 'well' || k === 'shrine' || k === 'smithy' || k === 'temple' || k === 'market' || k === 'wall';
+const lasting = (k: StructureKind) => k === 'pithouse' || k === 'house' || k === 'rack' || k === 'field' || k === 'granary' || k === 'pen' || k === 'palisade' || k === 'longhouse' || k === 'kiln' || k === 'well' || k === 'shrine' || k === 'smithy' || k === 'temple' || k === 'market' || k === 'wall' || k === 'mill' || k === 'windmill' || k === 'castle' || k === 'monastery' || k === 'harbour';
 export interface Structure {
   kind: StructureKind; x: number; y: number; progress: number; angle: number;
   /** the family a shelter belongs to (its root person), -1 = shared */
@@ -2617,13 +2617,13 @@ const TAMEABLE = new Set(['goat', 'boar', 'reindeer', 'bison']);
 export const HERD_NAMES: Record<string, string> = { goat: 'goats', boar: 'pigs', reindeer: 'reindeer', bison: 'cattle' };
 
 /** A free spot round the camp for a building (r tiles out, clear of others by `gap`), or null. */
-function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap: number): { x: number; y: number } | null {
+function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap: number, ok?: (t: number) => boolean): { x: number; y: number } | null {
   const r = s.rng;
   for (let k = 0; k < 40; k++) {
     const a = r() * Math.PI * 2, d = r0 + r() * (r1 - r0);
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
     const t = tileOf(w, x, y);
-    if (t < 0 || !dryGround(w, x, y, 0) || w.terrain[t] >= 2) continue;
+    if (t < 0 || !dryGround(w, x, y, 0) || w.terrain[t] >= 2 || (ok && !ok(t))) continue;
     if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.2 : gap))) continue;
     if (s.marks.some((m) => m.kind === 'grave' && Math.hypot(m.x - x, m.y - y) < 2)) continue;
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
@@ -3023,13 +3023,20 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
       if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1)) learnT(s, who, rule.key, day, rule.how(x));
     }
     // what the knowledge raises
-    const place = (k: StructureKind, r0: number, r1: number, gap: number) => {
+    const place = (k: StructureKind, r0: number, r1: number, gap: number, ok?: (t: number) => boolean) => {
       if (c.structures.some((t) => t.kind === k)) return;
-      const p = siteNear(s, w, c, r0, r1, gap);
+      const p = siteNear(s, w, c, r0, r1, gap, ok);
       if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 });
     };
     if (bt(b, 'temple') && size >= 40) place('temple', 2.5, 5, 2.5);
     if (bt(b, 'market') && size >= 30) place('market', 3, 6, 2.2);
+    // the later buildings: a mill on the bank, a windmill out on the fields, the castle and the
+    // monastery a little apart, the quay at the shore
+    if (bt(b, 'mill') && size >= 30) place('mill', 3, 10, 2.5, (t) => fauna.waterDist[t] <= 1);
+    if (bt(b, 'windmill') && size >= 30 && !c.structures.some((t) => t.kind === 'mill')) place('windmill', 6, 11, 3);
+    if (bt(b, 'castle') && size >= 50) place('castle', 5, 9, 4);
+    if (bt(b, 'monastery') && size >= 50) place('monastery', 6, 11, 4);
+    if (bt(b, 'harbour') && size >= 40) place('harbour', 3, 14, 3, (t) => w.coast[t] <= 1);
     if (bt(b, 'walls') && !c.structures.some((t) => t.kind === 'wall')) {
       const pal = c.structures.find((t) => t.kind === 'palisade');
       let rad = 4;
@@ -4298,7 +4305,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (st.kind === 'leanto' && c.hides >= 2 && !knows(s.knows[i], K.hideTent) && s.rng() < DL / 25) {
         learn(s, i, K.hideTent, day, 'stretched scraped hides over a cone of poles: a tent');
       }
-      const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (bt(s.bands[s.cur], 'bronze') ? 0.85 : 1) * (bt(s.bands[s.cur], 'wheel') ? 0.8 : 1) * (st.kind === 'temple' ? 600 : st.kind === 'market' ? 200 : st.kind === 'wall' ? 700 : st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
+      const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (bt(s.bands[s.cur], 'bronze') ? 0.85 : 1) * (bt(s.bands[s.cur], 'wheel') ? 0.8 : 1) * (st.kind === 'temple' ? 600 : st.kind === 'castle' ? 900 : st.kind === 'monastery' ? 600 : st.kind === 'harbour' ? 500 : st.kind === 'mill' ? 250 : st.kind === 'windmill' ? 300 : st.kind === 'market' ? 200 : st.kind === 'wall' ? 700 : st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
         log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind === 'pen' ? 'pen for the herd' : st.kind}.`);
@@ -4308,6 +4315,11 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (st.kind === 'granary' && first(s, 'granary')) event(s, day, 'A granary on posts is raised beside the houses: the harvest will keep dry.');
         if (st.kind === 'pen' && first(s, 'pen')) event(s, day, 'A pen of woven fencing is put up for the herd.');
         if (st.kind === 'palisade') event(s, day, 'The palisade is finished: a ring of stakes round the houses, with one gate.');
+        if (st.kind === 'mill') event(s, day, 'The mill on the river is finished: the wheel turns and the stones grind.');
+        if (st.kind === 'windmill') event(s, day, 'The windmill is finished: its sails turn over the fields.');
+        if (st.kind === 'castle') event(s, day, 'The castle is finished: a keep and towers of stone above the town.');
+        if (st.kind === 'monastery') event(s, day, 'The monastery is finished: a church, a cloister and cells for the brothers.');
+        if (st.kind === 'harbour') event(s, day, 'The quay is finished: ships can tie up at the harbour in any weather.');
         if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
         set(s, i, Task.Idle, '');
       }

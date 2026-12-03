@@ -621,9 +621,9 @@ export class CampLayer {
             const sx = px + Math.cos(a) * R, sy = py + Math.sin(a) * R * 0.8;
             add(art('wallseg', wallSeg), sx, sy, sy);
           }
-        } else if (st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy' || st.kind === 'temple' || st.kind === 'market') {
+        } else if (st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy' || st.kind === 'temple' || st.kind === 'market' || st.kind === 'mill' || st.kind === 'windmill' || st.kind === 'castle' || st.kind === 'monastery' || st.kind === 'harbour') {
           // village and town buildings come from the building catalog art (stage follows the work done)
-          const id = st.kind === 'smithy' ? 'workshop' : st.kind === 'market' ? 'market_stall' : st.kind;
+          const id = st.kind === 'smithy' ? 'workshop' : st.kind === 'market' ? 'market_stall' : st.kind === 'mill' ? 'watermill' : st.kind;
           const stage = (st.progress >= 1 ? 3 : st.progress > 0.6 ? 2 : st.progress > 0.2 ? 1 : 0) as 0 | 1 | 2 | 3;
           add(buildingTexture(id, stage), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.5 + st.progress * 0.5);
           if (st.kind === 'smithy' && c.active && st.progress >= 1) { const f = add(art('flame:0', () => flame(0)), px + 6, py + 2, py + 9); f.scale.set(0.5); this.flames.push({ s: f, seed: c.id + 7 }); }
