@@ -261,6 +261,8 @@ export interface Band {
   league?: number;
   /** how many neighbours brought tribute at the last harvest */
   tributaries?: number;
+  /** day of a split over faith (the reformation): once per band */
+  schism?: number;
   /** mean happiness of its adults (refreshed daily) */
   mood?: number;
   /** how many of its people work at each craft (by CRAFT index; refreshed daily) */
@@ -1361,10 +1363,11 @@ function marryOut(s: Society, i: number, day: number): number {
  * most discontented family and the families closest to it, not a fixed share.
  */
 const COMFORT = [22, 28, 42, 65, 100, 150, 200, 260, 330]; // the size each era holds together without strain
-function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number, force = false) {
+function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number, force = false, faith = false) {
   const size = bandSize(s, b.id);
   if (s.move || !s.camps[s.camp] || day - b.founded < 20) return;
-  const faction = factionLeaving(s, b, size);
+  if (faith) force = true;
+  const faction = faith ? [] : factionLeaving(s, b, size);
   const era = bandEra(s, b);
   const r = s.rng;
   let comfort = COMFORT[Math.min(8, era)];
@@ -1461,11 +1464,13 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   s.bands.push(nb);
   nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]);
   nb.leader = lead; nb.leaderName = s.name[lead];
-  if (faction.length) { nb.affinity[b.id] = 0.1; b.affinity[id] = 0.1; } // they part on cool terms
+  if (faction.length || faith) { nb.affinity[b.id] = faith ? 0 : 0.1; b.affinity[id] = faith ? 0 : 0.1; } // they part on cool terms
+  if (faith) { b.schism = day; nb.schism = day; }
   for (const i of leaving) { s.band[i] = id; set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (let j = 0; j < s.n; j++) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
-  if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
+  if (faith) event(s, day, `Printed scripture in their hands, ${leaving.length} of ${b.name} would no longer pray as the ${b.polity === 'temple' ? 'temple keepers' : 'priests'} told them. They left with ${s.name[lead]} to worship in their own way: ${nb.name}.`);
+  else if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
   else {
     const fams3 = [...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ');
     const how = why === 'discord' ? `The families of ${fams3} could no longer live at one fire with the rest of ${b.name}`
@@ -1476,6 +1481,18 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   // the new band's home field leads to its new site
   useBand(s, nb); buildHomeField(s, w); keepBand(s, nb);
   useBand(s, b);
+}
+
+/**
+ * The reformation: once printing puts scripture in many hands, a band whose faith is kept by priests (a
+ * temple or a monastery) can break over how to worship, the readers going off on their own. Rare (about
+ * once in 30 years where it can happen), once per band; the two part with no love lost.
+ */
+function reformation(s: Society, b: Band): boolean {
+  if (b.schism !== undefined || !bt(b, 'printing') || bandSize(s, b.id) < 40) return false;
+  const c = campOf(s, b);
+  if (!c || !(bt(b, 'monastery') || b.polity === 'temple' || c.structures.some((t) => t.kind === 'temple' && t.progress >= 1))) return false;
+  return s.rng() < (0.5 + (b.culture?.ways[WAY.faith] ?? 0)) / (30 * DAYS_PER_YEAR);
 }
 
 /**
@@ -2027,7 +2044,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     stepBand(s, w, eco, fauna, tick, day, phase, season, dp, night, daily, lists[b.id]);
     keepBand(s, b);
   }
-  if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
+  if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day, false, reformation(s, b)); maybeMerge(s, b, day); } keepBand(s, b); }
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { settlingDown(s, w, fauna, day, phase); floodCheck(s, w, day); } keepBand(s, b); }
   if (daily && day % 5 === 0) leaders(s, day);
   if (daily) ruins(s, day);
@@ -4816,7 +4833,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { polityDaily, drawIntoTowns, bandEra, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

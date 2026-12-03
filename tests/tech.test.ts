@@ -186,6 +186,21 @@ describe('polities and pace', () => {
       expect(_test.bandSize(s, b.id) + _test.bandSize(s, h.id)).toBe(before);
     }
   }, 60000);
+  it('printing in a temple town can split it over faith, once, and the two part coldly', () => {
+    const { world, eco, fauna, s, b, c } = town(50);
+    c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
+    expect(_test.reformation(s, b)).toBe(false); // no printing yet
+    setT(b, 'printing');
+    let hit = false;
+    for (let d = 0; d < 40 * 200 && !hit; d++) hit = _test.reformation(s, b);
+    expect(hit).toBe(true);
+    _test.maybeSplit(s, world, eco, fauna, b, 100, false, true);
+    expect(s.bands.length).toBe(2);
+    expect(b.schism).toBe(100);
+    expect(b.affinity[1]).toBe(0);
+    expect(s.events.some((e) => /Printed scripture/.test(e.text))).toBe(true);
+    expect(_test.reformation(s, b)).toBe(false); // once per band
+  }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);
     c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
