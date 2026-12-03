@@ -553,8 +553,21 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
 }
 
 export function addPerson(s: Society, x: number, y: number, sex: number, age: number): number {
-  const i = s.free.length ? s.free.pop()! : s.n < MAX_PEOPLE ? s.n++ : -1;
+  const reused = s.free.length > 0;
+  const i = reused ? s.free.pop()! : s.n < MAX_PEOPLE ? s.n++ : -1;
   if (i < 0) return -1;
+  // a slot of the dead taken again: nothing may still point at it as if it were the one who died
+  // (orphans would gain a newborn for a mother, a band a baby for a chief, a war party a recruit)
+  if (reused) {
+    for (let k = 0; k < s.n; k++) if (s.mother[k] === i) s.mother[k] = -1;
+    for (const b of s.bands) {
+      if (b.leader === i) b.leader = -1;
+      if (b.war) b.war.members = b.war.members.filter((k) => k !== i);
+      if (b.party) b.party.members = b.party.members.filter((k) => k !== i);
+      if (b.move) b.move.order = b.move.order.filter((k) => k !== i);
+    }
+    if (s.move) s.move.order = s.move.order.filter((k) => k !== i);
+  }
   const r = s.rng;
   s.alive[i] = 1; rosterChanged(s); s.uid[i] = s.nextUid++; s.name[i] = makeName(r);
   s.sex[i] = sex; s.age[i] = age; s.lifespan[i] = (45 + r() * 25) * YEAR;

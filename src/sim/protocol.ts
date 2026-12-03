@@ -132,6 +132,8 @@ export interface PersonDetail {
   task: number; why: string;
   energy: number; thirst: number; fatigue: number; cold: number; health: number;
   partner: string | null; mother: string | null; children: string[];
+  /** the wider family: mother's mother, brothers and sisters, how many grandchildren live; '†' marks the dead */
+  grandmother: string | null; siblings: string[]; grandchildren: number;
   knows: string[]; standing: number;
   /** happiness 0..1, and what weighs on it or lifts it most (e.g. '+a partner', '-hungry') */
   mood: number; moodWhy: string[];

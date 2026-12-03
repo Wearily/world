@@ -64,3 +64,23 @@ describe('people (the founding band)', () => {
     });
   });
 });
+
+describe('slots of the dead', () => {
+  it('a newborn in a dead mother\'s slot is not taken for her children\'s mother, nor for the leader', async () => {
+    const { generateWorld } = await import('../src/sim/worldgen');
+    const { createEcology } = await import('../src/sim/ecology');
+    const { createFauna } = await import('../src/sim/fauna');
+    const P = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const s = P.createSociety(world, createEcology(world), createFauna(world));
+    P.settleIn(s, world);
+    const mum = P.addPerson(s, 10, 10, 0, 30 * 40), kid = P.addPerson(s, 10, 10, 1, 5 * 40);
+    s.mother[kid] = mum;
+    s.bands[0].leader = mum;
+    s.alive[mum] = 0; s.free.push(mum); // she dies
+    const baby = P.addPerson(s, 10, 10, 0, 0);
+    expect(baby).toBe(mum); // the slot is taken again
+    expect(s.mother[kid]).toBe(-1);
+    expect(s.bands[0].leader).toBe(-1);
+  });
+});

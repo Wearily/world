@@ -145,9 +145,16 @@ function sendPerson() {
   let i = -1;
   for (let k = 0; k < s.n; k++) if (s.uid[k] === selected) { i = k; break; }
   if (i < 0) { send({ type: 'person', person: null }); return; }
-  const nameOf = (k: number) => (k >= 0 && s.uid[k] ? s.name[k] : null);
-  const children: string[] = [];
-  for (let k = 0; k < s.n; k++) if (s.alive[k] && s.mother[k] === i) children.push(s.name[k]);
+  const nameOf = (k: number) => (k >= 0 && s.uid[k] ? s.name[k] + (s.alive[k] ? '' : ' †') : null);
+  const children: string[] = [], siblings: string[] = [];
+  let grandchildren = 0;
+  const m = s.mother[i];
+  for (let k = 0; k < s.n; k++) {
+    if (!s.alive[k]) continue;
+    if (s.mother[k] === i) children.push(s.name[k]);
+    else if (m >= 0 && k !== i && s.mother[k] === m) siblings.push(`${s.sex[k] ? 'brother' : 'sister'} ${s.name[k]}`);
+    else if (s.mother[k] >= 0 && s.mother[s.mother[k]] === i) grandchildren++;
+  }
   const b = s.bands[s.band[i]];
   const years = s.age[i] / YEAR_DAYS;
   send({ type: 'person', person: {
@@ -156,7 +163,7 @@ function sendPerson() {
     flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
     task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
-    partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
+    partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
     knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
     mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
     x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
