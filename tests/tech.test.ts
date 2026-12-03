@@ -237,10 +237,17 @@ describe('specialists', () => {
     expect(b.crafts![CRAFT.smith]).toBeGreaterThanOrEqual(1);
     expect(b.crafts![CRAFT.priest]).toBeGreaterThanOrEqual(1);
     expect(b.crafts![CRAFT.potter]).toBe(0); // no kiln, no potter
+    expect(b.crafts![CRAFT.scholar]).toBe(0); // no school, no monastery
     expect([...Array(s.n).keys()].filter((i) => s.alive[i] && s.craft[i]).length).toBe(b.crafts!.reduce((a, x) => a + x, 0));
     c.food = 0; c.dried = 0;
     _test.specialists(s, 51);
     expect(b.crafts!.every((x) => x === 0)).toBe(true);
     expect([...Array(s.n).keys()].some((i) => s.alive[i] && s.craft[i])).toBe(false);
+    // a big town with a monastery keeps scholars
+    for (let k = 0; k < 30; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.8, k % 2, (20 + (k % 25)) * 40);
+    c.structures.push({ kind: 'monastery', x: c.x, y: c.y + 6, progress: 1, angle: 0 });
+    c.food = _test.bandSize(s, b.id) * 3;
+    _test.specialists(s, 52);
+    expect(b.crafts![CRAFT.scholar]).toBeGreaterThanOrEqual(1);
   }, 60000);
 });

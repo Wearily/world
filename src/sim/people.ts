@@ -812,33 +812,35 @@ function dailySocial(s: Society, day: number) {
 // fields. Their skill earns them standing: the first gap between people who work the land and
 // people who do not.
 
-export const CRAFT = { smith: 1, potter: 2, priest: 3, trader: 4 } as const;
-export const CRAFT_NAMES = ['', 'smith', 'potter', 'priest', 'trader'];
-const CRAFT_WHY = ['', 'At the forge', 'At the kiln, throwing pots', 'Keeping the rites', 'Minding the market'];
-const CRAFT_AT: StructureKind[][] = [[], ['smithy'], ['kiln'], ['temple', 'shrine'], ['market']];
+export const CRAFT = { smith: 1, potter: 2, priest: 3, trader: 4, scholar: 5 } as const;
+export const CRAFT_NAMES = ['', 'smith', 'potter', 'priest', 'trader', 'scholar'];
+const CRAFT_WHY = ['', 'At the forge', 'At the kiln, throwing pots', 'Keeping the rites', 'Minding the market', 'Reading and copying the old writings'];
+const CRAFT_AT: StructureKind[][] = [[], ['smithy'], ['kiln'], ['temple', 'shrine'], ['market'], ['monastery', 'temple']];
 
 function specialists(s: Society, day: number) {
   const r = s.rng;
   for (const b of s.bands) {
     const size = bandSize(s, b.id);
-    const have = [0, 0, 0, 0, 0];
+    const have = [0, 0, 0, 0, 0, 0];
     const mine: number[] = [];
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { mine.push(i); if (s.craft[i]) have[s.craft[i]]++; }
     const c = campOf(s, b);
     const settled = !!c && c.base && c.left < 0 && !b.move && size >= 30;
     const store = c ? (c.food + c.dried) / Math.max(1, size) : 0;
-    const want = [0, 0, 0, 0, 0];
+    const want = [0, 0, 0, 0, 0, 0];
     if (settled && store >= (bt(b, 'banking') ? 1.0 : 1.2)) {
       const built = (k: StructureKind) => c!.structures.some((t) => t.kind === k && t.progress >= 1);
       if (built('smithy')) want[CRAFT.smith] = Math.min(3, Math.floor(size / 25));
       if (built('kiln')) want[CRAFT.potter] = Math.min(3, Math.floor(size / 30));
       if (built('temple')) want[CRAFT.priest] = Math.min(3, 1 + Math.floor(size / 50)); else if (built('shrine') && size >= 40) want[CRAFT.priest] = 1;
       if (built('market')) want[CRAFT.trader] = Math.min(3, Math.floor(size / 35));
+      // scholars: kept where there are schools or a monastery's library, to read, copy and work things out
+      if ((bt(b, 'school') || built('monastery')) && size >= 60) want[CRAFT.scholar] = Math.min(3, Math.floor(size / 40) + (bt(b, 'printing') ? 1 : 0));
     }
     const say = (text: string) => { const prev = s.cur; s.cur = b.id; event(s, day, text); s.cur = prev; };
     // too many (a lean year, the building gone, the band smaller): the youngest go back to the fields
     const released: number[] = [];
-    for (let k = 1; k < 5; k++) while (have[k] > want[k]) {
+    for (let k = 1; k < 6; k++) while (have[k] > want[k]) {
       let y = -1;
       for (const i of mine) if (s.craft[i] === k && (y < 0 || s.age[i] < s.age[y])) y = i;
       if (y < 0) break;
@@ -847,7 +849,7 @@ function specialists(s: Society, day: number) {
     }
     if (released.length >= 2 && store < 1.2) say(`A lean season at ${b.name}: ${released.map((i) => s.name[i]).join(' and ')} put down their crafts and went back to the fields.`);
     // too few: the most able take it up (for the rites, the old; for the rest, those in their prime)
-    for (let k = 1; k < 5; k++) while (have[k] < want[k]) {
+    for (let k = 1; k < 6; k++) while (have[k] < want[k]) {
       let best = -1, bv = -Infinity;
       for (const i of mine) {
         if (s.craft[i] || s.age[i] < 18 * YEAR || s.age[i] > 60 * YEAR || i === b.leader || s.captive[i] >= 0 || s.pregnant[i] > 0) continue;
@@ -3101,7 +3103,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     };
     for (const rule of TECH_RULES) {
       const p = rule.rate(x);
-      if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1) * (bt(b, 'science') ? 1.4 : 1)) learnT(s, who, rule.key, day, rule.how(x));
+      if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1) * (bt(b, 'science') ? 1.4 : 1) * (1 + 0.12 * (b.crafts?.[CRAFT.scholar] ?? 0))) learnT(s, who, rule.key, day, rule.how(x));
     }
     // what the knowledge raises
     const place = (k: StructureKind, r0: number, r1: number, gap: number, ok?: (t: number) => boolean) => {
@@ -3228,7 +3230,7 @@ function records(s: Society, day: number) {
     }
     if (!rec.length) continue;
     // few read the old signs; with an alphabet many can, and a school teaches every child
-    const read = (bt(b, 'printing') ? 0.15 : bt(b, 'school') ? 0.08 : bt(b, 'alphabet') ? 0.05 : 0.02) + (bt(b, 'monastery') ? 0.03 : 0);
+    const read = (bt(b, 'printing') ? 0.15 : bt(b, 'school') ? 0.08 : bt(b, 'alphabet') ? 0.05 : 0.02) + (bt(b, 'monastery') ? 0.03 : 0) + 0.02 * (b.crafts?.[CRAFT.scholar] ?? 0);
     for (let i = 0; i < s.n; i++) {
       if (!s.alive[i] || s.band[i] !== b.id || s.age[i] < 12 * YEAR || s.rng() > read) continue;
       const k = rec[Math.floor(s.rng() * rec.length)];
