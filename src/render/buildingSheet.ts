@@ -119,14 +119,15 @@ export function showHouseSheet(app: Application) {
     const t = new Text({ text: name, style: { fill: '#fff', fontFamily: 'monospace', fontSize: 14 } });
     t.position.set(10, y + 40); root.addChild(t);
     let x = 170;
-    for (const [plan, long] of [[0, false], [2, false], [1, false], [0, true], [1, true]] as const) {
-      for (const vr of [0, 3]) {
-        const tex = houseArt(plan | (wall << 2) | (roof << 5), long, true, vr).toTexture();
-        const sp = new Sprite(tex); sp.scale.set(S); sp.position.set(x, y); root.addChild(sp);
+    // the last two: a town house and a hall with an upper storey (a city's)
+    for (const [plan, long, up] of [[0, false, 0], [2, false, 0], [1, false, 0], [0, true, 0], [1, true, 0], [1, false, 256], [1, true, 256]] as const) {
+      for (const vr of [0]) {
+        const tex = houseArt(plan | (wall << 2) | (roof << 5) | up, long, true, vr).toTexture();
+        const sp = new Sprite(tex); sp.scale.set(S); sp.position.set(x, y + (39 - tex.height) * S); root.addChild(sp);
         x += tex.width * S + 12;
       }
     }
-    y += 30 * S + 14;
+    y += 39 * S + 14;
   }
   document.body.dataset.ready = '1';
 }

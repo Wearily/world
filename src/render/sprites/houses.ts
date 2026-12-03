@@ -68,9 +68,9 @@ function roofAt(m: number, x: number, y: number, t: number): C {
 
 /** A house (or a long hall when `long`), from its encoded form. */
 export function houseArt(style: number, long: boolean, lived: boolean, variant = 0): Painter {
-  const plan = style & 3, wall = (style >> 2) & 7, roof = (style >> 5) & 7;
+  const plan = style & 3, wall = (style >> 2) & 7, roof = (style >> 5) & 7, upper = (style & 256) !== 0;
   v = variant;
-  if (plan === 1 || long) return rectHouse(wall, roof, long, lived, plan !== 1);
+  if (plan === 1 || long) return rectHouse(wall, roof, long, lived, plan !== 1, upper);
   return roundHouse(wall, roof, plan === 2, lived);
 }
 /** small differences between houses of one village (0..3): a little wider or taller, the door off centre, a patch */
@@ -143,11 +143,14 @@ function roundHouse(wall: number, roof: number, oval: boolean, lived: boolean): 
  * `long` gives a hall twice the length with two doors; `hipped` rounds the roof ends (a long round
  * people's hall) instead of showing gables.
  */
-function rectHouse(wall: number, roof: number, long: boolean, lived: boolean, hipped: boolean): Painter {
-  const W = long ? 48 : 30, H = 30;
+function rectHouse(wall: number, roof: number, long: boolean, lived: boolean, hipped: boolean, upper = false): Painter {
+  // an upper storey adds a floor of wall (UP px) under the same roof: the sprite grows downward and
+  // the ground floor keeps its doors; the floor between shows as a beam
+  const UP = upper ? 9 : 0;
+  const W = long ? 48 : 30, H = 30 + UP;
   const p = new Painter(W, H);
-  const x0 = 3 + (v & 1), x1 = W - 4 - (v === 2 ? 1 : 0), wallBot = 27;
-  const wallTop = (roof === 3 ? 16 : roof === 1 ? 19 : 20) + (v === 3 ? 1 : 0);
+  const x0 = 3 + (v & 1), x1 = W - 4 - (v === 2 ? 1 : 0), wallBot = 27 + UP;
+  const wallTop = (roof === 3 ? 16 : roof === 1 ? 19 : 20) + (v === 3 ? 1 : 0), groundTop = wallTop + UP;
   for (let x = x0; x <= x1; x++) {
     const t = (x - x0) / (x1 - x0);
     for (let y = wallTop; y <= wallBot; y++) p.set(x, y, wallAt(wall, x, y, t));
@@ -155,9 +158,14 @@ function rectHouse(wall: number, roof: number, long: boolean, lived: boolean, hi
     if (wall === 1 && (x === x0 || x === x1)) p.vline(x, wallTop, wallBot, POST); // corner posts
   }
   const doors = long ? [Math.round(W * 0.33), Math.round(W * 0.6)] : [Math.round(W / 2) - 1];
-  const dTop = Math.max(wallTop + 2, wallBot - 6);
+  const dTop = Math.max(groundTop + 2, wallBot - 6);
   for (const dx of doors) { p.rect(dx, dTop, 3, wallBot - dTop + 1, DOOR); p.hline(dx - 1, dx + 3, dTop - 1, POST); }
-  if (wall === 2 || wall === 4 || wall === 1) for (const wx of long ? [x0 + 5, W - 10] : [x0 + 4]) p.rect(wx, wallTop + 3, 2, 2, DOOR);
+  if (wall === 2 || wall === 4 || wall === 1) for (const wx of long ? [x0 + 5, W - 10] : [x0 + 4]) p.rect(wx, groundTop + 3, 2, 2, DOOR);
+  if (upper) {
+    // the floor beam, and a row of windows upstairs
+    p.hline(x0, x1, groundTop - 1, POST);
+    for (let wx = x0 + 3; wx <= x1 - 4; wx += 6) { p.rect(wx, wallTop + 3, 2, 3, DOOR); p.set(wx, wallTop + 2, POST); p.set(wx + 1, wallTop + 2, POST); }
+  }
   if (lived) { p.set(doors[0] + 1, wallBot, GLOW); p.set(doors[0], wallBot - 1, GLOW2); }
   const [, , , DD] = ROOFS[roof] ?? ROOFS[0];
   if (roof === 3) {

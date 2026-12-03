@@ -19,7 +19,7 @@
 // Every person keeps a short log of what they did and why, for the inspector.
 
 import { Biome, isWater } from './biomes';
-import { type Culture, Layout, PLAN_NAMES, ROOF_NAMES, WALL_NAMES, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
+import { type Culture, type Land, Layout, PLAN_NAMES, ROOF_NAMES, STOREY, WALL_NAMES, townForm, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
@@ -87,6 +87,8 @@ export interface Camp {
   id: number;
   /** trade goods the band carries (flint, shells, ochre) and the sources in reach of this camp (bits) */
   goods?: Goods; src?: number;
+  /** the land round it (what houses are built of), worked out when first needed */
+  land?: Land;
   /** what the ground holds within 10 tiles (materials.ts ORE bits) */
   ore?: number;
   /** what the ground holds within a few days' walk (30 tiles) */
@@ -2012,13 +2014,28 @@ function planShelters(s: Society, w: WorldData, c: Camp) {
       .sort((a, b) => (sizes.get(b.owner!) ?? 0) - (sizes.get(a.owner!) ?? 0))[0];
     if (old && (sizes.get(old.owner!) ?? 0) >= 4 && !shelters.some((t) => t.kind === 'longhouse' && t.progress < 1)) { old.kind = 'longhouse'; old.progress = 0; old.style = encodeForm(houseForm(s, w, s.bands[s.cur], c, dayNow)); return; }
   }
+  // a town rebuilds its houses in better stuff, one at a time (track 2): stone or brick, then upper storeys
+  if (c.base && mask2 & K2.houses && dayNow % 4 === 0 && !shelters.some((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress < 1)) {
+    const b = s.bands[s.cur], era = bandEra(s, b);
+    if (era >= 5 && ecoRef) {
+      c.land ??= landAround(w, ecoRef.trees, c.x, c.y);
+      const old = shelters.find((t) => t.kind === 'house' && t.progress >= 1 && t.style !== undefined && townForm(t.style, era, c.land!) !== t.style);
+      if (old) {
+        const was = old.style!;
+        old.style = townForm(was, era, c.land); old.progress = 0.35;
+        if (((was >> 2) & 7) !== ((old.style >> 2) & 7) && first(s, `rebuild:${b.id}:${(old.style >> 2) & 7}`)) event(s, dayNow, `${b.name} have begun to rebuild their houses in ${WALL_NAMES[(old.style >> 2) & 7]}.`);
+        if (old.style & STOREY && !(was & STOREY) && first(s, `storey:${b.id}`)) event(s, dayNow, `The houses of ${b.name} rise to two storeys now: the town is crowded and rich.`);
+        return;
+      }
+    }
+  }
   if (c.base && mask2 & K2.houses) {
     const old = shelters.filter((t) => t.kind !== 'house' && t.kind !== 'longhouse' && t.progress >= 1)
       .sort((a, b) => ((b.owner ?? -1) >= 0 ? 1 : 0) - ((a.owner ?? -1) >= 0 ? 1 : 0))[0];
     if (old && !shelters.some((t) => t.kind === 'house' && t.progress < 1)) {
       if (old.kind === 'tent') c.hides += TENT_HIDES;
       const b = s.bands[s.cur];
-      old.kind = 'house'; old.progress = 0; old.style = encodeForm(houseForm(s, w, b, c, dayNow));
+      old.kind = 'house'; old.progress = 0; old.style = houseStyle(s, w, b, c);
       const slot = houseSlot(s, w, b, c, old.owner ?? -1);
       if (slot) { old.x = slot.x; old.y = slot.y; }
       return;
@@ -2851,8 +2868,9 @@ const TAMEABLE = new Set(['goat', 'boar', 'reindeer', 'bison']);
 export const HERD_NAMES: Record<string, string> = { goat: 'goats', boar: 'pigs', reindeer: 'reindeer', bison: 'cattle' };
 
 /** A free spot round the camp for a building (r tiles out, clear of others by `gap`), or null. */
-function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap: number, ok?: (t: number) => boolean): { x: number; y: number } | null {
+function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap: number, ok?: (t: number) => boolean, pref?: (x: number, y: number, t: number) => number): { x: number; y: number } | null {
   const r = s.rng;
+  let best: { x: number; y: number } | null = null, bv = -Infinity;
   for (let k = 0; k < 40; k++) {
     const a = r() * Math.PI * 2, d = r0 + r() * (r1 - r0);
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
@@ -2861,9 +2879,47 @@ function siteNear(s: Society, w: WorldData, c: Camp, r0: number, r1: number, gap
     if (c.structures.some((o) => Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 3.2 : gap))) continue;
     if (s.marks.some((m) => m.kind === 'grave' && Math.hypot(m.x - x, m.y - y) < 2)) continue;
     if (!reachable(w, c.x, c.y, x, y, START_KNOWLEDGE)) continue;
-    return { x, y };
+    if (!pref) return { x, y };
+    const v = pref(x, y, t);
+    if (v > bv) { bv = v; best = { x, y }; }
   }
-  return null;
+  return best;
+}
+
+/**
+ * Where each kind of building would rather stand (docs/PROGRESSION.md §7, track 2): quarters grow out
+ * of these. Kilns and forges downwind of the houses (the smoke); the market where the most-walked
+ * paths meet; the temple on the old shrine; the castle on the highest ground near; the monastery
+ * away from the market's noise; the shrine by the ancestors' stone. Others take the first good spot.
+ */
+function quarter(s: Society, w: WorldData, c: Camp, k: StructureKind): ((x: number, y: number, t: number) => number) | undefined {
+  const near = (kinds: StructureKind[]) => c.structures.find((o) => kinds.includes(o.kind) && o.progress >= 1);
+  switch (k) {
+    case 'kiln': case 'smithy': {
+      const wx = Math.cos(w.windAngle), wy = Math.sin(w.windAngle);
+      return (x, y) => { const d = Math.hypot(x - c.x, y - c.y) || 1; return ((x - c.x) * wx + (y - c.y) * wy) / d; };
+    }
+    case 'market':
+      return (x, y) => {
+        let v = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const t = tileOf(w, x + dx, y + dy); if (t >= 0) v += s.path[t]; }
+        return v - Math.hypot(x - c.x, y - c.y) * 0.05;
+      };
+    case 'temple': {
+      const sh = near(['shrine']);
+      return sh ? (x, y) => -Math.hypot(x - sh.x, y - sh.y) : undefined;
+    }
+    case 'castle': return (_x, _y, t) => w.elevation[t];
+    case 'monastery': {
+      const m = near(['market']);
+      return m ? (x, y) => Math.hypot(x - m.x, y - m.y) : undefined;
+    }
+    case 'shrine': {
+      const st = s.marks.find((m) => m.kind === 'stone' && Math.hypot(m.x - c.x, m.y - c.y) < 20);
+      return st ? (x, y) => -Math.hypot(x - st.x, y - st.y) : undefined;
+    }
+    default: return undefined;
+  }
 }
 
 /** A hunter has killed a beast whose young are near: at a settled home they may bring one back. */
@@ -3446,7 +3502,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     // what the knowledge raises
     const place = (k: StructureKind, r0: number, r1: number, gap: number, ok?: (t: number) => boolean) => {
       if (c.structures.some((t) => t.kind === k)) return;
-      const p = siteNear(s, w, c, r0, r1, gap, ok);
+      const p = siteNear(s, w, c, r0, r1, gap, ok, quarter(s, w, c, k));
       if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 });
     };
     if (bt(b, 'temple') && size >= 40) place('temple', 2.5, 5, 2.5);
@@ -3458,6 +3514,20 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     if (bt(b, 'castle') && size >= 50) place('castle', 5, 9, 4);
     if (bt(b, 'monastery') && size >= 50) place('monastery', 6, 11, 4);
     if (bt(b, 'harbour') && size >= 40) place('harbour', 3, 14, 3, (t) => w.coast[t] <= 1);
+    // houses spill out past the wall (suburbs); once many live outside, a new, wider wall takes them in
+    const wall = c.structures.find((t) => t.kind === 'wall' && t.progress >= 1);
+    if (wall && (wall.radius ?? 6) < 18 && day % DAYS_PER_YEAR === 13) {
+      const homes = c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1);
+      const out = homes.filter((t) => Math.hypot(t.x - wall.x, t.y - wall.y) > (wall.radius ?? 6) - 0.5);
+      if (out.length >= 6 && out.length > homes.length * 0.35 && size >= 50) {
+        let rad = wall.radius ?? 6;
+        for (const t of homes) rad = Math.max(rad, Math.hypot(t.x - wall.x, t.y - wall.y) + 1.5);
+        wall.radius = Math.min(18, rad); wall.progress = 0.4;
+        const prev = s.cur; s.cur = b.id;
+        event(s, day, `${b.name} have outgrown their walls: ${out.length} households live outside them, and a new, wider wall is going up.`);
+        s.cur = prev;
+      }
+    }
     if (bt(b, 'walls') && !c.structures.some((t) => t.kind === 'wall')) {
       const pal = c.structures.find((t) => t.kind === 'palisade');
       let rad = 4;
@@ -3941,6 +4011,14 @@ function houseForm(s: Society, w: WorldData, b: Band, c: Camp, day: number) {
   event(s, day, `${b.name} built their first house: ${PLAN_NAMES[f.plan]}, of ${WALL_NAMES[f.wall]} under ${ROOF_NAMES[f.roof]}, set ${['round an open space', 'in a row along the water', 'in family yards', 'spread among the fields'][k.layout]}.`);
   s.cur = prev;
   return f;
+}
+
+/** The style a new house is built in: the band's form, as its era builds it. */
+function houseStyle(s: Society, w: WorldData, b: Band, c: Camp): number {
+  const st = encodeForm(houseForm(s, w, b, c, dayNow)), era = bandEra(s, b);
+  if (era < 5 || !ecoRef) return st;
+  c.land ??= landAround(w, ecoRef.trees, c.x, c.y);
+  return townForm(st, era, c.land);
 }
 
 /** Where a new house goes, by the band's layout (null: where the old shelter stood). */
@@ -4600,7 +4678,7 @@ function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, ma
   const size = bandSize(s, b.id);
   const built = (k: StructureKind) => c.structures.some((t) => t.kind === k);
   const houses = c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1).length;
-  const place = (k: StructureKind, r0: number, r1: number, gap: number) => { if (built(k)) return; const p = siteNear(s, w, c, r0, r1, gap); if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 }); };
+  const place = (k: StructureKind, r0: number, r1: number, gap: number) => { if (built(k)) return; const p = siteNear(s, w, c, r0, r1, gap, undefined, quarter(s, w, c, k)); if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 }); };
   const learnIt = (bit: number, how: string) => { learn2(s, who, bit, day, how); mask2 |= bit; };
   // kilns: potters at a lasting home learn to fire in a closed oven
   if (!(mask2 & K2.kiln) && knows(mask, K.pottery) && aged('pottery', 12) && houses >= 2 && stayed >= 2 * DAYS_PER_YEAR && r() < s.pace * wayBias(b.culture, 'craft') / 150) learnIt(K2.kiln, 'built a domed oven of clay and fired pots in it, harder and darker than any hearth could');
@@ -5579,7 +5657,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

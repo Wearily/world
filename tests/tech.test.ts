@@ -269,3 +269,65 @@ describe('specialists', () => {
     expect(b.crafts![CRAFT.scholar]).toBeGreaterThanOrEqual(1);
   }, 60000);
 });
+
+describe('town shape (track 2)', () => {
+  const town = (n: number) => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < n; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    c.base = true;
+    return { world, eco, fauna, s, b, c };
+  };
+  it('kilns go downwind, the market where paths meet, the castle on high ground', () => {
+    const { world: w, s, c } = town(10);
+    const wx = Math.cos(w.windAngle), wy = Math.sin(w.windAngle);
+    let down = 0;
+    for (let k = 0; k < 20; k++) { const p = _test.siteNear(s, w, c, 3, 6, 2, undefined, _test.quarter(s, w, c, 'kiln'))!; down += ((p.x - c.x) * wx + (p.y - c.y) * wy) / Math.hypot(p.x - c.x, p.y - c.y); }
+    expect(down / 20).toBeGreaterThan(0.6);
+    // a worn road running east of the camp: the market goes on it
+    for (let x = 0; x < 12; x++) for (let dy = -1; dy <= 1; dy++) { const t = Math.floor(c.y + dy) * w.width + Math.floor(c.x + x); s.path[t] = 3; }
+    let east = 0;
+    for (let k = 0; k < 10; k++) { const p = _test.siteNear(s, w, c, 3, 6, 2.2, undefined, _test.quarter(s, w, c, 'market'))!; if (p.x > c.x && Math.abs(p.y - c.y) < 3) east++; }
+    expect(east).toBeGreaterThanOrEqual(8);
+    let hi = 0, any = 0;
+    for (let k = 0; k < 10; k++) {
+      const p = _test.siteNear(s, w, c, 5, 9, 4, undefined, _test.quarter(s, w, c, 'castle'))!, q = _test.siteNear(s, w, c, 5, 9, 4)!;
+      hi += w.elevation[Math.floor(p.y) * w.width + Math.floor(p.x)]; any += w.elevation[Math.floor(q.y) * w.width + Math.floor(q.x)];
+    }
+    expect(hi).toBeGreaterThan(any);
+  });
+  it('houses climb with the era, still in the people\'s own form', async () => {
+    const { townForm, encodeForm, Wall, Roof, Plan, STOREY } = await import('../src/sim/culture');
+    const land = (stone: number, dry: number) => ({ timber: 0.3, stone, reed: 0, dry, cold: 0, water: 0, waterAngle: 0, flat: 0.5 });
+    const daubRound = encodeForm({ plan: Plan.Round, wall: Wall.Daub, roof: Roof.Thatch });
+    expect(townForm(daubRound, 4, land(0.5, 0))).toBe(daubRound); // a chiefdom keeps its daub
+    expect((townForm(daubRound, 5, land(0.5, 0)) >> 2) & 7).toBe(Wall.Stone); // a town on stony ground builds in stone
+    expect((townForm(daubRound, 5, land(0, 0.6)) >> 2) & 7).toBe(Wall.Mud); // in dry country, brick under a flat roof
+    expect((townForm(daubRound, 5, land(0, 0.6)) >> 5) & 7).toBe(Roof.Flat);
+    expect(townForm(daubRound, 6, land(0.5, 0)) & STOREY).toBe(0); // a round house stays one storey…
+    const b7 = townForm(daubRound, 7, land(0.5, 0));
+    expect(b7 & 3).toBe(Plan.Rect); // …until the borough squares it
+    expect(b7 & STOREY).toBe(STOREY);
+    const timberRect = encodeForm({ plan: Plan.Rect, wall: Wall.Timber, roof: Roof.Shingle });
+    expect(townForm(timberRect, 5, land(0.5, 0))).toBe(timberRect); // timber is good enough for a town
+    expect(townForm(timberRect, 6, land(0.5, 0))).toBe(timberRect | STOREY);
+    for (const st of [daubRound, timberRect]) for (let e = 0; e <= 8; e++) { const t = townForm(st, e, land(0.3, 0.3)); expect(townForm(t, e, land(0.3, 0.3))).toBe(t); } // settled: no endless rebuilding
+  });
+  it('houses spill out past the wall, and a new, wider wall takes them in', () => {
+    const { world, fauna, s, b, c } = town(60);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.houses;
+    const k = T.walls; (b.tech ??= new Uint32Array(4))[kWord(k) - 2] |= kBit(k);
+    c.structures.push({ kind: 'wall', x: c.x, y: c.y, progress: 1, angle: 0, radius: 6 });
+    for (let q = 0; q < 12; q++) { const a = (q / 12) * Math.PI * 2, r = q < 4 ? 3 : 9; c.structures.push({ kind: 'house', x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, progress: 1, angle: 0 }); }
+    _test.techDaily(s, world, fauna, 40 * 50 + 13);
+    const wall = c.structures.find((t) => t.kind === 'wall')!;
+    expect(wall.radius).toBeGreaterThan(9);
+    expect(wall.progress).toBeLessThan(1);
+    expect(s.events.some((e) => /outgrown their walls/.test(e.text))).toBe(true);
+  });
+});

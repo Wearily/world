@@ -227,17 +227,17 @@ The eras are the spine; what makes later history worth watching is the world cha
 ### Track 2: Settlements grow a shape (city building). Cap: A
 
 - **Rings round a town** by distance and work (von Thünen): gardens, fields, pasture, the woodlot. They emerge from where people choose to work, not from painting.
-- **Quarters:**
+- **Quarters** (built: kilns and forges downwind, the market where the worn paths meet, the temple on the old shrine, the castle on the highest ground near, the monastery away from the market, the shrine by the ancestors' stone):
   - smiths and potters at the downwind or water edge;
   - the market at the road junction;
   - the temple precinct at the old shrine;
   - the ruler's hall or castle on the high ground.
-- **Walls:** the wall rings the core. Houses spill outside the gates (suburbs), and a later, larger wall takes them in.
+- **Walls:** the wall rings the core. Houses spill outside the gates (suburbs), and a later, larger wall takes them in (built: once a third of the households live outside, a wider wall goes up).
 - **Roads:**
   - roads between friendly towns become a network;
   - bridges become structures (sim side: a big river is crossable there without swimming), as do fords;
   - harbours with ships at the quay.
-- **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3).
+- **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3) (built: `townForm`; towns rebuild daub, reed and turf in stone, brick or timber by their land, cities add an upper storey to long-sided houses, boroughs square round ones; one house at a time; `?houses` shows them).
 - **Ruins:** a sacked or abandoned town leaves ruins that a later people may reoccupy, building on top of them.
 
 ### Track 3: Who has what (life inside a settlement). Cap: A
