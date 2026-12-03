@@ -444,7 +444,36 @@ export function near(f: Fauna, x: number, y: number, r: number, fn: (j: number, 
  */
 export interface HumanPresence { n: number; x: Float32Array; y: Float32Array; stalking: Uint8Array }
 let humans: HumanPresence | null = null;
-export function setHumans(h: HumanPresence | null) { humans = h; }
+export function setHumans(h: HumanPresence | null) { humans = h; hGridDirty = true; }
+
+// People binned into coarse cells, so an animal looks only at those near it (not at all of them)
+const HCELL = 8;
+let hGridDirty = true, hGW = 0, hGH = 0;
+let hStart = new Int32Array(0), hItems = new Int32Array(0);
+function humanGrid() {
+  if (!hGridDirty || !humans || !worldNow) return;
+  hGridDirty = false;
+  hGW = Math.ceil(worldNow.width / HCELL); hGH = Math.ceil(worldNow.height / HCELL);
+  if (hStart.length !== hGW * hGH + 1) hStart = new Int32Array(hGW * hGH + 1);
+  else hStart.fill(0);
+  if (hItems.length < humans.x.length) hItems = new Int32Array(humans.x.length);
+  const cellOf = (h: number) => Math.min(hGH - 1, Math.max(0, Math.floor(humans!.y[h] / HCELL))) * hGW + Math.min(hGW - 1, Math.max(0, Math.floor(humans!.x[h] / HCELL)));
+  for (let h = 0; h < humans.n; h++) hStart[cellOf(h) + 1]++;
+  for (let c = 0; c < hGW * hGH; c++) hStart[c + 1] += hStart[c];
+  const fill = hStart.slice(0, hGW * hGH);
+  for (let h = 0; h < humans.n; h++) hItems[fill[cellOf(h)]++] = h;
+}
+/** each person within r of (x, y), roughly (callers check the exact distance) */
+function humansNear(x: number, y: number, r: number, fn: (h: number) => void) {
+  humanGrid();
+  if (!humans || !humans.n || !hGW) return;
+  const cx0 = Math.max(0, Math.floor((x - r) / HCELL)), cx1 = Math.min(hGW - 1, Math.floor((x + r) / HCELL));
+  const cy0 = Math.max(0, Math.floor((y - r) / HCELL)), cy1 = Math.min(hGH - 1, Math.floor((y + r) / HCELL));
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+    const c = cy * hGW + cx;
+    for (let k = hStart[c]; k < hStart[c + 1]; k++) fn(hItems[k]);
+  }
+}
 
 /** Species that run from people: plant eaters and the small hunters. Big predators don't. */
 const fearsPeople = (sp: Species) => sp.prey.length === 0 || sp.mass < 25;
@@ -556,10 +585,11 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
   // 1b. people: most animals run from them; big predators back off from a group of three or more
   if (humans && !fearsPeople(sp) && st !== State.Eat) {
     let close = 0, sx = 0, sy = 0;
-    for (let h = 0; h < humans.n; h++) {
-      const d2 = (humans.x[h] - f.x[i]) ** 2 + (humans.y[h] - f.y[i]) ** 2;
-      if (d2 < 25) { close++; sx += humans.x[h]; sy += humans.y[h]; }
-    }
+    const hs = humans;
+    humansNear(f.x[i], f.y[i], 5, (h) => {
+      const d2 = (hs.x[h] - f.x[i]) ** 2 + (hs.y[h] - f.y[i]) ** 2;
+      if (d2 < 25) { close++; sx += hs.x[h]; sy += hs.y[h]; }
+    });
     if (close >= 3) {
       f.target[i] = -1; f.fearX[i] = sx / close; f.fearY[i] = sy / close;
       setState(f, i, State.Flee); f.stateT[i] = 0;
@@ -570,11 +600,12 @@ function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species
     const sleepy = (sp.activity === 'day' && night) || (sp.activity === 'night' && !night);
     const r = sp.sight * 0.7 * (sleepy ? 0.55 : 1) * (st === State.Graze ? 0.75 : 1);
     let bd = r * r, k = -1;
-    for (let h = 0; h < humans.n; h++) {
-      const d2 = (humans.x[h] - f.x[i]) ** 2 + (humans.y[h] - f.y[i]) ** 2;
-      const lim = humans.stalking[h] ? (r * 0.3) ** 2 : bd;
+    const hs = humans;
+    humansNear(f.x[i], f.y[i], r, (h) => {
+      const d2 = (hs.x[h] - f.x[i]) ** 2 + (hs.y[h] - f.y[i]) ** 2;
+      const lim = hs.stalking[h] ? (r * 0.3) ** 2 : bd;
       if (d2 < lim && d2 < bd) { bd = d2; k = h; }
-    }
+    });
     if (k >= 0) {
       f.target[i] = -1;
       f.fearX[i] = humans.x[k]; f.fearY[i] = humans.y[k];

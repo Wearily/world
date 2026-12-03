@@ -1371,10 +1371,19 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   // families of this band, and how content each is with the rest
   const fams = new Map<number, number[]>(), mem: number[] = [];
   for (let i = 0; i < s.n; i++) if (member(s, i)) { mem.push(i); const f = s.family[i]; if (!fams.has(f)) fams.set(f, []); fams.get(f)!.push(i); }
-  /** how family `ms` feels about the people in `others` (mean opinion, adults' view) */
+  // what each family's adults think of each other family, summed once (pairs of families, not of people)
+  const fk = [...fams.keys()], fIx = new Map(fk.map((f, k) => [f, k]));
+  const F = fk.length, pairSum = new Float64Array(F * F), pairN = new Int32Array(F * F);
+  for (const a of mem) {
+    if (s.age[a] < ADULT) continue;
+    const fa = fIx.get(s.family[a])!;
+    for (const j of mem) { const fj = fIx.get(s.family[j])!; if (fj === fa) continue; pairSum[fa * F + fj] += op(s, a, j); pairN[fa * F + fj]++; }
+  }
+  /** how family `ms` feels about the families picked by `others` (mean opinion, adults' view) */
   const warmth = (ms: number[], others: (j: number) => boolean) => {
+    const fa = fIx.get(s.family[ms[0]])!;
     let sum = 0, n = 0;
-    for (const a of ms) { if (s.age[a] < ADULT) continue; for (const j of mem) if (s.family[j] !== s.family[a] && others(j)) { sum += op(s, a, j); n++; } }
+    for (let fj = 0; fj < F; fj++) if (fj !== fa && pairN[fa * F + fj] && others(fams.get(fk[fj])![0])) { sum += pairSum[fa * F + fj]; n += pairN[fa * F + fj]; }
     return n ? sum / n : 0;
   };
   const order = [...fams.entries()].map(([f, ms]) => ({ f, ms, k: warmth(ms, () => true) })).sort((a, b2) => a.k - b2.k);
@@ -1967,10 +1976,14 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   ecoRef = eco;
   const daily = tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25);
   if (daily) { computeFamilies(s); dailySocial(s, day); moodDaily(s, day); specialists(s, day); }
+  // each band's people, gathered once a tick (not once per band); someone who changes band during
+  // the tick is stepped with the band they started it in, and the newborn from the next tick
+  const lists: number[][] = s.bands.map(() => []);
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && lists[s.band[i]]) lists[s.band[i]].push(i);
   for (const b of s.bands) {
+    if (!lists[b.id]?.length) continue;
     useBand(s, b);
-    if (bandSize(s, b.id) === 0) continue;
-    stepBand(s, w, eco, fauna, tick, day, phase, season, dp, night, daily);
+    stepBand(s, w, eco, fauna, tick, day, phase, season, dp, night, daily, lists[b.id]);
     keepBand(s, b);
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
@@ -1982,9 +1995,9 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   updatePresence(s);
 }
 
-function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number, day: number, phase: number, season: number, dp: number, night: boolean, daily: boolean) {
+function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number, day: number, phase: number, season: number, dp: number, night: boolean, daily: boolean, people: number[]) {
   bandMaskNow = 0; bandMask2Now = 0;
-  for (let j = 0; j < s.n; j++) if (member(s, j)) { bandMaskNow |= s.knows[j]; bandMask2Now |= s.knows2[j]; }
+  for (const j of people) if (member(s, j)) { bandMaskNow |= s.knows[j]; bandMask2Now |= s.knows2[j]; }
   if (tick % 24 === 0) tallyWays(s);
   const c = s.camps[s.camp];
   // camp upkeep: the fire burns down, food spoils
@@ -2008,8 +2021,9 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
   if (daily) { if (s.camps[s.camp]) adoptNearby(s, s.camps[s.camp], day); bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
-  crowd = bandSize(s, s.cur);
-  for (let i = 0; i < s.n; i++) {
+  crowd = 0;
+  for (const j of people) if (member(s, j)) crowd++;
+  for (const i of people) {
     if (!member(s, i)) continue;
     physiology(s, w, fauna, i, season, night, day);
     if (!s.alive[i]) continue;
@@ -2291,11 +2305,11 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (!c) return;
 
   // the band's needs, weighed
-  const people = bandSize(s, s.cur);
+  const people = crowd; // the band's head count, taken this tick in stepBand
   const r = s.rng;
   const options: [number, number, string][] = [];
   const hearth = c.structures.find((st) => st.kind === 'hearth');
-  const fireKnown = [...Array(s.n).keys()].some((j) => member(s, j) && knows(s.knows[j], K.fireMaking));
+  const fireKnown = knows(bandMaskNow, K.fireMaking);
   if (c.fire > 0 && c.fire < 0.45 && c.wood >= 1 && busy(s, Task.Tend) === 0) options.push([Task.Tend, 0.95, 'The fire is low']);
   if (c.fire === 0 && hearth && hearth.progress >= 1 && busy(s, Task.MakeFire) < (fireKnown ? 1 : 2)) {
     options.push([Task.MakeFire, 0.8, fireKnown ? 'The fire is out; I know how to light it' : 'The fire is out and no one knows how to make it']);
