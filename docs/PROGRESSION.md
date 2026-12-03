@@ -264,7 +264,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - sieges where walls and castles buy time against a besieger's supplies;
   - conquest (annexation, built for small neighbours), and rebellions of the conquered fed by grudges;
   - empires that break apart when the centre weakens or the heir is a child.
-- **Trade goods and routes:**
+- **Trade goods and routes** (built: wares made where the means are, salt from a salt lick once salt is known, metal from smiths near ore, pots from a kiln, cloth from the loom; salt keeps the store and metal arms the fighters only while there is some; traders carry what is scarcest at the other end; routes worn by trade shown on the map (R) and fading unused; busy trade makes a market likelier):
   - goods: ingots, salt, cloth, pots, grain;
   - routes worn by traders and carts, and ships between harbours;
   - prices from scarcity;

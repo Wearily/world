@@ -113,6 +113,8 @@ export interface SocietyDetail {
   events: { day: number; text: string }[];
   /** who claims the land: band id per cell×cell-tile cell (-1 none); sent only when it changed */
   territory?: { cols: number; cell: number; owner: Int16Array };
+  /** trade routes between camps (tiles), with how much went along each lately */
+  routes: { ax: number; ay: number; bx: number; by: number; n: number }[];
   /** the island year by year: people, bands, highest era */
   annals: { year: number; people: number; bands: number; era: number }[];
   /** each band's own chronicle (newest last), by band id */

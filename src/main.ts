@@ -20,7 +20,7 @@ import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
 import { PersonCard } from './ui/personCard';
 import { FarLayer } from './render/far';
-import { TerritoryLayer } from './render/territory';
+import { RoutesLayer, TerritoryLayer } from './render/territory';
 import type { Era } from './sim/roles';
 import './style.css';
 
@@ -89,6 +89,7 @@ async function start() {
   let people: PeopleLayer | null = null;
   let far: FarLayer | null = null;
   const territory = new TerritoryLayer();
+  const routes = new RoutesLayer();
   const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
   // click a person to open their card; the card can follow them
   let selected = 0, following = false;
@@ -120,6 +121,7 @@ async function start() {
       { name: 'Day and night shading', icon: 'day', key: 'N', get: () => atmosphere?.daylight ?? true, set: (v) => { if (atmosphere) atmosphere.daylight = v; } },
       { name: 'Bubbles over heads', icon: 'talk', key: 'H', get: () => people?.bubbles ?? true, set: (v) => { if (people) people.bubbles = v; } },
       { name: 'Territory: the land each band claims', icon: 'map', key: 'T', get: () => territory.visible, set: (v) => { territory.visible = v; } },
+      { name: 'Trade routes between camps', icon: 'market', key: 'R', get: () => routes.visible, set: (v) => { routes.visible = v; } },
     ],
     choices: [{
       name: 'Pace of history', icon: 'idea', options: PACES.map((p) => ({ name: p.name, tip: p.tip })),
@@ -141,6 +143,7 @@ async function start() {
       const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
       terrain.setView(camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       terrain.update(12);
+      routes.setZoom(z);
       atmosphere?.frame(t.deltaMS, camera.x, camera.y, z, sw, sh, speed > 0);
       animals?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
@@ -190,7 +193,7 @@ async function start() {
       people = new PeopleLayer();
       far = new FarLayer();
       entities.addChild(camps.view, people.view);
-      overlayLayer.addChild(territory.view, far.view);
+      overlayLayer.addChild(territory.view, routes.view, far.view);
       if (showHumans) {
         const camp = findCampSite(world);
         town = new SettlementDemo(world, terrain, entities, camp);
@@ -210,6 +213,7 @@ async function start() {
       if (msg.detail.paths) terrain?.setPaths(msg.detail.paths);
       territory.setBands(msg.detail.bands);
       if (msg.detail.territory) territory.setTerritory(msg.detail.territory);
+      routes.setRoutes(msg.detail.routes);
     } else if (msg.type === 'time') {
       speed = msg.speed;
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
@@ -279,6 +283,7 @@ async function start() {
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads
     if (e.key === 't' || e.key === 'T') territory.visible = !territory.visible; // who claims the land
+    if (e.key === 'r' || e.key === 'R') routes.visible = !routes.visible; // where the traders walk
     if (e.key === 'p' || e.key === 'P') {
       // pan to the nearest person; press again to hop on to the next one out
       const c = camera.center();

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
 import { SPECIES } from '../src/sim/species';
-import { _test, addPerson, computeFamilies, createSociety, settleIn } from '../src/sim/people';
+import { _test, addPerson, computeFamilies, createSociety, noGoods, settleIn } from '../src/sim/people';
 import { generateWorld } from '../src/sim/worldgen';
 
 describe('stock raids', () => {
@@ -111,8 +111,8 @@ describe('traders', () => {
     }
     const cb = _test.campOf(s, b)!;
     a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
-    ca.goods = { stone: 20, shells: 0, ochre: 0 };
-    cb.goods = { stone: 0, shells: 12, ochre: 0 };
+    ca.goods = { ...noGoods(), stone: 20, shells: 0, ochre: 0 };
+    cb.goods = { ...noGoods(), stone: 0, shells: 12, ochre: 0 };
     expect(_test.sendTrader(s, a, b, ca, cb, 40)).toBe(true);
     const trader = [...Array(s.n).keys()].find((i) => s.pack[i] >= 0)!;
     expect(trader).toBeGreaterThanOrEqual(0);
@@ -143,8 +143,8 @@ describe('feuds and raids', () => {
     if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
     const cb = _test.campOf(s, b)!;
     ca.base = true; cb.base = true;
-    cb.food = 100; cb.dried = 20; cb.goods = { stone: 10, shells: 10, ochre: 0 };
-    ca.food = 10; ca.dried = 0; ca.goods = { stone: 0, shells: 0, ochre: 0 };
+    cb.food = 100; cb.dried = 20; cb.goods = { ...noGoods(), stone: 10, shells: 10, ochre: 0 };
+    ca.food = 10; ca.dried = 0; ca.goods = { ...noGoods(), stone: 0, shells: 0, ochre: 0 };
     a.grudge = []; a.grudge[b.id] = 1.5;
     const before = cb.food + cb.dried + ca.food;
     expect(_test.launchRaid(s, a, b, 'revenge', 50)).toBe(true);
@@ -163,7 +163,7 @@ describe('feuds and raids', () => {
     expect(a.war).toBeNull();
     expect(ca.food + cb.food + cb.dried).toBeCloseTo(before, 3);
     // peace: whoever owes more pays, and the grudges cool
-    ca.goods = { stone: 0, shells: 8, ochre: 0 }; cb.goods = { stone: 0, shells: 8, ochre: 0 };
+    ca.goods = { ...noGoods(), stone: 0, shells: 8, ochre: 0 }; cb.goods = { ...noGoods(), stone: 0, shells: 8, ochre: 0 };
     const g0 = (b.grudge ?? [])[a.id] ?? 0;
     _test.makePeace(s, a, b, ca, cb, 60);
     expect(((b.grudge ?? [])[a.id] ?? 0) + (a.grudge?.[b.id] ?? 0)).toBeLessThan(g0 + 1.5 * 0.35 + 1e-6);
@@ -554,5 +554,44 @@ describe('campaigns and vassals', () => {
     expect(a.war!.siege).toBeUndefined();
     expect(a.war!.struck).toBe(true);
     expect(s.events.some((e) => /in battle|drove it off|took the land|submitted/.test(e.text))).toBe(true);
+  });
+});
+
+describe('wares and trade routes', () => {
+  it('a kiln makes pots, goods go where they are scarce, and the trade wears a route that fades unused', async () => {
+    const { K2 } = await import('../src/sim/knowledge');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 30; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (17 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + 8, structures: [], band: b.id }); b.camp = s.camps.length - 1; b.move = null;
+    const ca = _test.campOf(s, a)!, cb = _test.campOf(s, b)!;
+    for (const cc of [ca, cb]) { cc.base = true; cc.left = -1; }
+    ca.structures.push({ kind: 'kiln', x: ca.x + 3, y: ca.y, progress: 1, angle: 0 });
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper; // both work copper: both want metal
+    ca.goods = { ...noGoods(), metal: 15, stone: 10 }; cb.goods = { ...noGoods(), stone: 10, shells: 12 };
+    // the kiln makes pots
+    _test.useBand(s, a);
+    _test.goodsDaily(s, world);
+    expect(ca.goods.pots).toBeGreaterThan(0);
+    expect(_test.scarcity(s, b, cb, 'metal')).toBeGreaterThan(0.9);
+    expect(_test.scarcity(s, a, ca, 'metal')).toBeLessThan(0.2);
+    // metal goes from plenty to want; goods are conserved
+    const total = () => ca.goods!.metal + cb.goods!.metal + ca.goods!.shells + cb.goods!.shells;
+    const t0 = total();
+    _test.exchange(s, a, b, ca, cb, 100);
+    expect(cb.goods.metal).toBeGreaterThan(0);
+    expect(total()).toBeCloseTo(t0, 6);
+    const r = s.routes.get(`${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`)!;
+    expect(r.n).toBeGreaterThan(0);
+    // unused, the route fades away
+    for (let y = 0; y < 12; y++) _test.routesYearly(s);
+    expect(s.routes.size).toBe(0);
+    for (const g of [ca.goods, cb.goods]) for (const v of Object.values(g)) expect(Number.isFinite(v) && v >= 0).toBe(true);
   });
 });

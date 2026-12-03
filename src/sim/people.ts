@@ -158,6 +158,8 @@ export interface Society {
   eventsTotal: number;
   /** the island year by year (taken at each new year): people alive, living bands, the highest era */
   annals: { year: number; people: number; bands: number; era: number }[];
+  /** trade between pairs of bands (key 'lo-hi' by band id): goods carried, fading each year; for the map */
+  routes: Map<string, { a: number; b: number; n: number }>;
   /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
    *  that have any; `path` is 0 none, 1 faint track, 2 trail, 3 path; `pathVersion` bumps when a level changes */
   wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
@@ -504,7 +506,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), kx: new Uint32Array(N * KX), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
-    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [],
+    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [], routes: new Map(),
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, territory: new Int16Array(Math.ceil(world.width / TERR) * Math.ceil(world.height / TERR)).fill(-1), territoryVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
@@ -611,7 +613,7 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
       fire: ember ? 0.45 : 0, food: prev0.food * 0.35, wood: 1, meat: 0, dried: prev0.dried * 0.35, hides: 0, structures: [],
     };
     prev0.food *= 0.65; prev0.dried *= 0.65;
-    if (prev0.goods) { const g = prev0.goods; c.goods = { stone: g.stone * 0.35, shells: g.shells * 0.35, ochre: g.ochre * 0.35 }; g.stone *= 0.65; g.shells *= 0.65; g.ochre *= 0.65; }
+    if (prev0.goods) { const g = prev0.goods, n = noGoods(); for (const k of GOOD_KEYS) { n[k] = g[k] * 0.35; g[k] *= 0.65; } c.goods = n; }
     if (prev0.herd && prev0.herd.n >= 4) { const k = Math.floor(prev0.herd.n * 0.35); c.herd = { species: prev0.herd.species, n: k }; prev0.herd.n -= k; }
     c.structures.push({ kind: 'hearth', x, y: y + 0.3, progress: 0, angle: 0 });
     s.camps.push(c);
@@ -629,7 +631,7 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
     hides: prev ? prev.hides + prev.structures.filter((t) => t.kind === 'tent').length * TENT_HIDES : 0,
     goods: prev?.goods ? { ...prev.goods } : undefined,
   };
-  if (prev?.goods) prev.goods = { stone: 0, shells: 0, ochre: 0 };
+  if (prev?.goods) prev.goods = noGoods();
   // plan the camp: a hearth, a bed per adult, windbreaks on the windward side (not in a cave)
   c.structures.push({ kind: 'hearth', x, y: y + 0.3, progress: 0, angle: 0 });
   const wa = w.windAngle; // wind blows toward wa → it comes from wa + π
@@ -1636,7 +1638,7 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
     set(s, i, Task.Return, `Going to live with ${to.name}`); log(s, i, day, why);
   }
   const c = campOf(s, from), tc = campOf(s, to);
-  if (c && tc) { tc.food += c.food * 0.5; tc.dried += c.dried; tc.meat += c.meat * 0.5; c.food = c.dried = c.meat = 0; if (c.goods) { const g = goodsOf(tc); g.stone += c.goods.stone; g.shells += c.goods.shells; g.ochre += c.goods.ochre; c.goods = undefined; } }
+  if (c && tc) { tc.food += c.food * 0.5; tc.dried += c.dried; tc.meat += c.meat * 0.5; c.food = c.dried = c.meat = 0; if (c.goods) { const g = goodsOf(tc); for (const k of GOOD_KEYS) g[k] += c.goods[k] ?? 0; c.goods = undefined; } }
   if (c && tc && c.herd && (!tc.herd || tc.herd.species === c.herd.species)) { tc.herd = tc.herd ?? { species: c.herd.species, n: 0 }; tc.herd.n += c.herd.n; c.herd = undefined; }
   if (c && tc && c.oxen) { tc.oxen = true; c.oxen = undefined; }
   if (c) { c.left = day; c.fire = 0; }
@@ -1662,12 +1664,17 @@ function strength(s: Society, b: Band): number {
     mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
   const c = campOf(s, b);
-  return n * arms(b, mask, mask2) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? (s.bands.some((o) => bt(o, 'gunpowder')) ? 1.1 : 1.4) : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
+  return n * arms(b, mask, mask2, c) * (c?.base ? 1.3 : 1) * (c?.base && bt(b, 'castle') ? (s.bands.some((o) => bt(o, 'gunpowder')) ? 1.1 : 1.4) : 1) * (b.polity === 'feudal' ? 1.1 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
 
-/** What one fighter of the band is worth away from home: weapons, a war band's discipline, bows and dogs. */
-function arms(b: Band, mask: number, mask2: number): number {
-  return (bt(b, 'gunpowder') ? 1.35 : 1) * (bt(b, 'army') ? 1.3 : 1) * (bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'manufactory') ? 10 : bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1) // metal blades; a chief's men answer one call; a king's war band; riders
+/**
+ * What one fighter of the band is worth away from home: weapons, a war band's discipline, bows and
+ * dogs. Metal blades need metal: a settled people out of it (no ore near, no trade) fight with less.
+ */
+function arms(b: Band, mask: number, mask2: number, c?: Camp): number {
+  const blade = bt(b, 'iron') ? 1.45 : bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1;
+  const metal = c?.base && c.goods?.metal !== undefined ? Math.min(1, 0.5 + c.goods.metal / 6) : 1;
+  return (bt(b, 'gunpowder') ? 1.35 : 1) * (bt(b, 'army') ? 1.3 : 1) * (1 + (blade - 1) * metal) * (b.chief ? 1.2 : 1) * (royal(b) ? 1.25 : 1) * (b.polity === 'empire' || b.polity === 'riders' ? 1.15 : 1) * (1 + 0.06 * Math.min(bt(b, 'manufactory') ? 10 : bt(b, 'guild') ? 6 : 3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1) // metal blades; a chief's men answer one call; a king's war band; riders
     * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1);
 }
 
@@ -2151,6 +2158,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('settlingDown', () => settlingDown(s, w, fauna, day, phase)); timed('floodCheck', () => floodCheck(s, w, day)); } keepBand(s, b); }
   if (daily && day % DAYS_PER_YEAR === 0) {
     const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
+    routesYearly(s);
     s.annals.push({ year: Math.floor(day / DAYS_PER_YEAR) + 1, people: livingCount(s), bands: live.length, era: live.reduce((e, b) => Math.max(e, bandEra(s, b)), 0) });
   }
   if (daily && day % 5 === 0) timed('leaders', () => leaders(s, day));
@@ -2177,7 +2185,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
-    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1) * (bt(s.bands[s.cur], 'salt') ? 0.75 : 1) * (bt(s.bands[s.cur], 'cheese') ? 0.85 : 1) * (bt(s.bands[s.cur], 'tally') ? 0.9 : 1) * (s.bands[s.cur]?.polity === 'temple' ? 0.85 : s.bands[s.cur]?.polity === 'crown' ? 0.9 : 1) * (s.bands[s.cur]?.crafts?.[CRAFT.potter] ? 0.9 : 1); // pits, pots, kiln-fired jars, salt, cheese and a counted store keep food longer
+    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1) * (bt(s.bands[s.cur], 'salt') && (c.goods?.salt ?? 0) >= 1 ? 0.75 : 1) * (bt(s.bands[s.cur], 'cheese') ? 0.85 : 1) * (bt(s.bands[s.cur], 'tally') ? 0.9 : 1) * (s.bands[s.cur]?.polity === 'temple' ? 0.85 : s.bands[s.cur]?.polity === 'crown' ? 0.9 : 1) * (s.bands[s.cur]?.crafts?.[CRAFT.potter] ? 0.9 : 1); // pits, pots, kiln-fired jars, salt, cheese and a counted store keep food longer
     c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * cache * DAY);
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
@@ -2986,10 +2994,18 @@ export function eraNext(s: Society, b: Band): { era: number; parts: [string, boo
 // between bands on good terms. Here: bands pick up what is near their camp; good flint wears out
 // in use (without it the hunting is worse); shells and ochre are gifts that bind bands together.
 
-export type Goods = { stone: number; shells: number; ochre: number };
-export const GOOD_NAMES: Record<keyof Goods, string> = { stone: 'flint', shells: 'shells', ochre: 'ochre' };
+//
+// Later, settled peoples make wares (docs/PROGRESSION.md §7, track 4): salt from brine or a lick,
+// metal from the smithy where there is ore, pots from the kiln, cloth from the loom. Salt keeps the
+// store and metal arms the fighters, so a band without them sends for them; pots and cloth are
+// wealth to trade. What a good is worth at a camp is how short of it they are (`scarcity`), and
+// traders carry whatever is dearest at the other end.
+
+export type Goods = { stone: number; shells: number; ochre: number; salt: number; metal: number; pots: number; cloth: number };
+export const GOOD_NAMES: Record<keyof Goods, string> = { stone: 'flint', shells: 'shells', ochre: 'ochre', salt: 'salt', metal: 'metal', pots: 'pots', cloth: 'cloth' };
 const SRC_STONE = 1, SRC_SHELLS = 2, SRC_OCHRE = 4;
-const GOOD_CAP: Goods = { stone: 30, shells: 30, ochre: 15 };
+const GOOD_CAP: Goods = { stone: 30, shells: 30, ochre: 15, salt: 30, metal: 20, pots: 30, cloth: 30 };
+export const noGoods = (): Goods => ({ stone: 0, shells: 0, ochre: 0, salt: 0, metal: 0, pots: 0, cloth: 0 });
 
 /** Which sources lie within reach of a camp (worked out once, when it is made). */
 function campSources(w: WorldData, x: number, y: number): number {
@@ -3005,7 +3021,11 @@ function campSources(w: WorldData, x: number, y: number): number {
   return src;
 }
 
-const goodsOf = (c: Camp): Goods => (c.goods ??= { stone: 4, shells: 0, ochre: 0 });
+const goodsOf = (c: Camp): Goods => {
+  const g = (c.goods ??= { ...noGoods(), stone: 4 });
+  if (g.salt === undefined) { g.salt = 0; g.metal = 0; g.pots = 0; g.cloth = 0; } // stocks made before wares existed
+  return g;
+};
 
 /** Once a day per band: pick up what is to hand, wear out flint, lose a little of the rest. */
 /** Timber a building takes from the woods round home (tree cover, summed over tiles). */
@@ -3078,13 +3098,93 @@ function goodsDaily(s: Society, w: WorldData) {
   if (c.src & SRC_OCHRE && bandKnows(s, K.ochre)) g.ochre = Math.min(GOOD_CAP.ochre, g.ochre + 0.03 * adults);
   g.stone = Math.max(0, g.stone - 0.01 * adults);
   g.shells *= 0.997; g.ochre *= 0.997;
+  // wares, in a settled home with the means
+  if (!c.base) return;
+  const b = s.bands[s.cur];
+  c.ore ??= oreNear(w.ore, w.width, w.height, c.x, c.y, 10);
+  if (bt(b, 'salt') && c.ore & ORE.Salt) g.salt = Math.min(GOOD_CAP.salt, g.salt + 0.02 * adults);
+  const smiths = b.crafts?.[CRAFT.smith] ?? 0, metalKnown = bt(b, 'iron') || bt(b, 'bronze') || bt(b, 'arsenic') || bandKnows2(s, K2.copper);
+  c.oreFar ??= oreNear(w.ore, w.width, w.height, c.x, c.y, 30);
+  if (metalKnown && (c.ore | c.oreFar) & (ORE.Copper | ORE.Iron)) g.metal = Math.min(GOOD_CAP.metal, g.metal + 0.12 * smiths + 0.004 * adults);
+  if (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1)) g.pots = Math.min(GOOD_CAP.pots, g.pots + 0.08 + 0.12 * (b.crafts?.[CRAFT.potter] ?? 0));
+  if (bandKnows2(s, K2.weaving)) g.cloth = Math.min(GOOD_CAP.cloth, g.cloth + 0.006 * adults);
+  // salt goes into the store, blades and tools wear, pots break, cloth wears out
+  g.salt = Math.max(0, g.salt - 0.003 * adults);
+  g.metal = Math.max(0, g.metal - 0.0015 * adults);
+  g.pots *= 0.996; g.cloth *= 0.996;
+}
+
+/** How much a camp wants more of a good (0 = has plenty, 1 = has none and needs it). */
+function scarcity(s: Society, b: Band, c: Camp, k: keyof Goods): number {
+  const g = goodsOf(c);
+  let want = 0;
+  switch (k) {
+    case 'stone': want = bt(b, 'iron') || bt(b, 'bronze') ? 0.2 : 0.4; break;
+    case 'shells': case 'ochre': want = 0.25; break;
+    case 'salt': want = bt(b, 'salt') ? 0.5 : 0; break;
+    case 'metal': want = bt(b, 'iron') || bt(b, 'bronze') || bt(b, 'arsenic') ? 0.6 : copperIn(s, b) ? 0.3 : 0; break;
+    case 'pots': case 'cloth': want = bandEra(s, b) >= 3 ? 0.3 : 0; break;
+  }
+  const target = GOOD_CAP[k] * want;
+  return target > 0 ? Math.max(0, 1 - g[k] / target) : 0;
+}
+
+/** The good the `from` camp can spare that `to` is shortest of (and how short), or -1. */
+function bestGood(s: Society, from: Band, cf: Camp, to: Band, ct: Camp, but = -1): number {
+  const gf = goodsOf(cf);
+  let best = -1, bv = 0.4;
+  for (let k = 0; k < GOOD_KEYS.length; k++) {
+    const g = GOOD_KEYS[k];
+    if (k === but || gf[g] < 6 || scarcity(s, from, cf, g) > 0.2) continue;
+    const v = scarcity(s, to, ct, g) - scarcity(s, from, cf, g);
+    if (v > bv) { bv = v; best = k; }
+  }
+  return best;
+}
+
+/** A trade (or gift) between two bands: worn into a route between their camps. */
+function noteRoute(s: Society, a: number, b: number, n: number) {
+  const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+  const r = s.routes.get(key);
+  if (r) r.n += n; else s.routes.set(key, { a: Math.min(a, b), b: Math.max(a, b), n });
+}
+/** Once a year: routes no one walks fade. */
+function routesYearly(s: Society) {
+  for (const [k, r] of s.routes) { r.n *= 0.6; if (r.n < 1 || !bandSize(s, r.a) || !bandSize(s, r.b)) s.routes.delete(k); }
+}
+/** A band's goods for the Bands view: what it holds, and what it is short of. */
+export function goodsLine(s: Society, b: Band): string {
+  const c = campOf(s, b);
+  if (!c?.goods) return '';
+  const g = goodsOf(c);
+  const have = GOOD_KEYS.filter((k) => g[k] >= 0.5).map((k) => `${GOOD_NAMES[k]} ${Math.round(g[k])}`);
+  const short = GOOD_KEYS.filter((k) => scarcity(s, b, c, k) > 0.7).map((k) => GOOD_NAMES[k]);
+  return [have.join(' • '), short.length ? `short of ${short.join(', ')}` : ''].filter(Boolean).join('; ');
+}
+
+/** Busy routes between living camps, for the map: endpoints in tiles and how much went along them. */
+export function routeList(s: Society): { ax: number; ay: number; bx: number; by: number; n: number }[] {
+  const out: { ax: number; ay: number; bx: number; by: number; n: number }[] = [];
+  for (const r of s.routes.values()) {
+    if (r.n < 2) continue;
+    const ca = campOf(s, s.bands[r.a]), cb = campOf(s, s.bands[r.b]);
+    if (ca && cb) out.push({ ax: ca.x, ay: ca.y, bx: cb.x, by: cb.y, n: r.n });
+  }
+  return out;
+}
+
+/** How many trading partners a band has (busy routes only). */
+export function tradePartners(s: Society, b: number): number {
+  let n = 0;
+  for (const r of s.routes.values()) if ((r.a === b || r.b === b) && r.n >= 4) n++;
+  return n;
 }
 
 /** Good flint to hand: hunting is a little surer with fine points than with whatever stone is near. */
 const flintFactor = (s: Society) => { const c = s.camps[s.camp]; return !c?.goods || c.goods.stone >= 0.5 ? 1 : 0.85; };
 
-const GOOD_KEYS: (keyof Goods)[] = ['stone', 'shells', 'ochre'];
-const GIFT_NAME: Record<keyof Goods, string> = { stone: 'good flint', shells: 'strings of shells', ochre: 'red ochre' };
+const GOOD_KEYS: (keyof Goods)[] = ['stone', 'shells', 'ochre', 'salt', 'metal', 'pots', 'cloth'];
+const GIFT_NAME: Record<keyof Goods, string> = { stone: 'good flint', shells: 'strings of shells', ochre: 'red ochre', salt: 'salt', metal: 'metal ingots', pots: 'fine pots', cloth: 'bolts of cloth' };
 
 /**
  * A trader: one adult of a band with plenty of a good walks it over to a friendly band that has
@@ -3092,8 +3192,8 @@ const GIFT_NAME: Record<keyof Goods, string> = { stone: 'good flint', shells: 's
  * Goods only change hands when the trader gets there, so they can be lost on the way.
  */
 function sendTrader(s: Society, from: Band, to: Band, cf: Camp, ct: Camp, day: number): boolean {
-  const gf = goodsOf(cf), gt = goodsOf(ct);
-  const k = GOOD_KEYS.findIndex((g) => gf[g] >= 6 && gt[g] <= 2);
+  const gf = goodsOf(cf);
+  const k = bestGood(s, from, cf, to, ct);
   if (k < 0) return false;
   for (const i of members(s, from.id)) if (s.alive[i] && s.band[i] === from.id && s.pack[i] >= 0) return false; // one trader out at a time
   let who = -1, best = -1;
@@ -3121,11 +3221,13 @@ function tradeArrive(s: Society, i: number, host: Band, day: number) {
   if (s.pack[i] < 0 || !hc || !mine) return;
   const g = GOOD_KEYS[s.pack[i]], hg = goodsOf(hc);
   hg[g] += s.packAmt[i];
+  noteRoute(s, mine.id, host.id, s.packAmt[i]);
+  const k0 = s.pack[i];
   s.pack[i] = -1; s.packAmt[i] = 0;
-  const back = mc ? GOOD_KEYS.findIndex((o) => o !== g && hg[o] >= 6 && goodsOf(mc)[o] <= 2) : -1;
+  const back = mc ? bestGood(s, host, hc, mine, mc, k0) : -1;
   if (back >= 0) {
     const o = GOOD_KEYS[back], m = Math.min(5, hg[o] - 4);
-    hg[o] -= m; s.pack[i] = back; s.packAmt[i] = m;
+    hg[o] -= m; s.pack[i] = back; s.packAmt[i] = m; noteRoute(s, mine.id, host.id, m);
     shiftAffinity(s, mine.id, host.id, 0.03);
     event(s, day, `${s.name[i]} of ${mine.name} traded ${GOOD_NAMES[g]} with ${host.name} for ${GOOD_NAMES[o]}.`);
     log(s, i, day, `Traded our ${GOOD_NAMES[g]} with ${host.name} for ${GOOD_NAMES[o]}.`);
@@ -3155,14 +3257,16 @@ function unpack(s: Society, i: number, day: number) {
 function exchange(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number) {
   markWay(a.culture, 'trade', 0.01); markWay(b.culture, 'trade', 0.01);
   const ga = goodsOf(ca), gb = goodsOf(cb);
-  const keys: (keyof Goods)[] = ['stone', 'shells', 'ochre'];
-  for (const k of keys) {
-    const [giver, gg, taker, tg] = ga[k] > gb[k] ? [a, ga, b, gb] : [b, gb, a, ga];
-    if (gg[k] < 6 || tg[k] > 2) continue;
+  for (const [giver, gc, taker, tc] of [[a, ca, b, cb], [b, cb, a, ca]] as const) {
+    const kk = bestGood(s, giver, gc, taker, tc);
+    if (kk < 0) continue;
+    const k = GOOD_KEYS[kk], gg = giver === a ? ga : gb, tg = giver === a ? gb : ga;
     const n = Math.min(5, gg[k] - 4);
     gg[k] -= n; tg[k] += n;
-    // something back: whatever the taker has plenty of and the giver lacks
-    const back = keys.find((o) => o !== k && tg[o] >= 6 && gg[o] <= 2);
+    noteRoute(s, a.id, b.id, n);
+    // something back: whatever the taker can spare that the giver is shortest of
+    const bk = bestGood(s, taker, tc, giver, gc, kk);
+    const back = bk >= 0 ? GOOD_KEYS[bk] : undefined;
     if (back) {
       const m = Math.min(5, tg[back] - 4);
       tg[back] -= m; gg[back] += m;
@@ -3171,7 +3275,7 @@ function exchange(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number)
     } else {
       shiftAffinity(s, a.id, b.id, k === 'stone' ? 0.04 : 0.06);
       if (giver.leader !== undefined && giver.leader >= 0 && s.alive[giver.leader]) s.standing[giver.leader] += 0.02;
-      if (s.rng() < 0.4) event(s, day, `${giver.name} gave ${taker.name} ${k === 'stone' ? 'good flint' : k === 'shells' ? 'strings of shells' : 'red ochre'} as a gift.`);
+      if (s.rng() < 0.4) event(s, day, `${giver.name} gave ${taker.name} ${GIFT_NAME[k]} as a gift.`);
     }
     return;
   }
@@ -3206,7 +3310,7 @@ function launchRaid(s: Society, a: Band, b: Band, kind: War['kind'], day: number
   if (a.war || a.move || (a.party && a.party.members.length)) return false;
   const men = warriors(s, a);
   if (men.length < 2) return false;
-  a.war = { members: men, target: b.id, kind, start: day, struck: false, loot: { food: 0, goods: { stone: 0, shells: 0, ochre: 0 }, beasts: 0, species: -1 } };
+  a.war = { members: men, target: b.id, kind, start: day, struck: false, loot: { food: 0, goods: noGoods(), beasts: 0, species: -1 } };
   a.lastRaid = day;
   const lead = men[0];
   for (const i of men) { s.visiting[i] = -1; set(s, i, Task.Raid, `On a raid against ${b.name}`); log(s, i, day, kind === 'revenge' ? `Went with ${s.name[lead]} to take revenge on ${b.name}.` : `Went with ${s.name[lead]} to raid ${b.name} for food.`); }
@@ -3333,6 +3437,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
       peace: (b.raided ?? -999) < day - 10 * DAYS_PER_YEAR && (b.lastRaid ?? -999) < day - 10 * DAYS_PER_YEAR && !(b.grudge ?? []).some((g) => g >= 0.5),
       polity: b.polity ?? '',
       crafts: (b.crafts ?? []).reduce((a, n) => a + n, 0),
+      partners: tradePartners(s, b.id),
     };
     for (const rule of TECH_RULES) {
       const p = rule.rate(x);
@@ -3581,7 +3686,7 @@ function launchCampaign(s: Society, a: Band, b: Band, day: number, why: string):
   if (men.length < 6 || ac.food + ac.dried < need + bandSize(s, a.id) * 2) return false;
   const fromFood = Math.min(ac.food, need);
   ac.food -= fromFood; ac.dried -= need - fromFood;
-  a.war = { members: men, target: b.id, kind: 'conquest', start: day, struck: false, loot: { food: 0, goods: { stone: 0, shells: 0, ochre: 0 }, beasts: 0, species: -1 }, supply: CAMPAIGN_DAYS };
+  a.war = { members: men, target: b.id, kind: 'conquest', start: day, struck: false, loot: { food: 0, goods: noGoods(), beasts: 0, species: -1 }, supply: CAMPAIGN_DAYS };
   a.lastRaid = day;
   markWay(a.culture, 'war', 0.2);
   const lead = men[0];
@@ -3619,7 +3724,7 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
   const here = W.members.filter((i) => s.alive[i] && s.band[i] === a.id && Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 12);
   let m1 = 0, m2 = 0;
   for (const i of here) { m1 |= s.knows[i]; m2 |= s.knows2[i]; }
-  const att = here.length * arms(a, m1, m2);
+  const att = here.length * arms(a, m1, m2, campOf(s, a));
   const { help, names } = backing(s, b, bc);
   const def = strength(s, b) + help;
   const won = r() < att ** 1.5 / Math.max(0.1, att ** 1.5 + def ** 1.5);
@@ -5474,7 +5579,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
