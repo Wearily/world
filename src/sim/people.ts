@@ -2370,7 +2370,10 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   const c = s.camps[s.camp];
   const t = s.task[i];
   const adult = s.age[i] > ADULT, child = s.age[i] < 6 * YEAR;
-  const atCamp = c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 3;
+  // at camp: by the hearth, or in their own yard (where people at home stand once there are houses;
+  // the store is theirs to eat from there too: without this they walked "home" to the yard and back, starving)
+  const yard = c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 30 ? familyHouse(s, c, i) : null;
+  const atCamp = !!c && (Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 3 || (!!yard && Math.hypot(yard.x - s.x[i], yard.y - s.y[i]) < 3));
   s.stalking[i] = 0;
 
   if (s.move && s.move.started) {
@@ -2573,8 +2576,8 @@ function pickSpot(s: Society, w: WorldData, eco: Ecology, i: number, task: numbe
     if (score > best) { best = score; bx = x; by = y; }
   }
   // the near woods cut back: wood is fetched from further off (a long walk with a load)
-  if (task === Task.Wood && !fromHere && best < 0.3 && s.age[i] >= ADULT) for (let k = 0; k < 12; k++) {
-    const a = r() * Math.PI * 2, d = 6 + r() * 10;
+  if (task === Task.Wood && !fromHere && best < 0.12 && s.age[i] >= ADULT) for (let k = 0; k < 12; k++) {
+    const a = r() * Math.PI * 2, d = 5 + r() * 7;
     const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
     const ti = tileOf(w, x, y);
     if (ti < 0 || isWater(w.biome[ti]) || !reachable(w, c.x, c.y, x, y, s.knows[i])) continue;
@@ -3037,7 +3040,7 @@ function woodDaily(s: Society, w: WorldData, eco: Ecology, day: number) {
     else if (t.kind === 'kiln') fires += 0.05;
     else if (t.kind === 'smithy') fires += 0.08;
   }
-  const burn = houses * 0.03 + fires;
+  const burn = houses * 0.012 + fires * 0.4;
   if (burn <= 0) return;
   fell(w, eco, c.x, c.y, burn);
   // once, when the near woods are mostly gone

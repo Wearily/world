@@ -297,6 +297,13 @@ describe('a settled village', () => {
       }
     }
     expect(near.length).toBeGreaterThan(3);
+    // and hungry people at home eat from the store (they used to walk "home" to their yard and back, starving)
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.age[i] > 16 * 40) s.energy[i] = 0.4;
+    const alive0 = [...Array(s.n).keys()].filter((i) => s.alive[i]).length;
+    for (let k = 0; k < TICKS_PER_DAY; k++) { tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick); }
+    const adults = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.age[i] > 16 * 40);
+    expect([...Array(s.n).keys()].filter((i) => s.alive[i]).length).toBe(alive0);
+    expect(adults.reduce((a, i) => a + s.energy[i], 0) / adults.length).toBeGreaterThan(0.6);
     const mean = near.reduce((a, b) => a + b, 0) / near.length;
     if (mean >= 0.2) throw new Error(`share at the hearth ${mean.toFixed(2)} over ${near.length} samples`); // it was ~0.4 when everyone at home stood round the fire
   }, 180000);
@@ -374,7 +381,7 @@ describe('the land remembers', () => {
     for (let k = 0; k < 20; k++) c.structures.push({ kind: 'house', x: c.x + 3, y: c.y, progress: 1, angle: 0, owner: k });
     const before = sum(0, 16);
     for (let d = 0; d < 80; d++) _test.woodDaily(s, world, eco, d);
-    expect(sum(0, 16)).toBeLessThan(before - 80 * 20 * 0.03 * 0.9); // the hearths' firewood came out of it (less a little regrowth: none here, no ecology step)
+    expect(sum(0, 16)).toBeLessThan(before - 80 * 20 * 0.012 * 0.9); // the hearths' firewood came out of it (less a little regrowth: none here, no ecology step)
     for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) {
       const t = eco.trees[(cy + dy) * W + cx + dx];
       expect(t).toBeGreaterThanOrEqual(0);
