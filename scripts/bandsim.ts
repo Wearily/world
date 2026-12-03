@@ -22,13 +22,28 @@ settleIn(soc, world);
 let shown = 0;
 const share: Record<string, number> = {};
 let lastIn = 0, lastField = 0, lastEat = 0;
+const deathWhy = new Map<string, number>();
 const t0 = performance.now();
 const ticks = years * 4 * DAYS_PER_SEASON * TICKS_PER_DAY;
 for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   updateWeather(wx, tick);
   stepEcology(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);
+  // who is about to die of thirst or hunger, and what were they doing (tallied when they do)
+  const brink = new Map<number, string>();
+  for (let i = 0; i < soc.n; i++) {
+    if (!soc.alive[i]) continue;
+    const thirst = soc.thirst[i] > 0.97, starve = soc.energy[i] < 0.03;
+    if (!thirst && !starve) continue;
+    const ti = Math.floor(soc.y[i]) * world.width + Math.floor(soc.x[i]);
+    const wd = ti >= 0 && ti < fauna.waterDist.length ? fauna.waterDist[ti] : -1;
+    const age = soc.age[i] < 3 * 40 ? 'baby' : soc.age[i] < 15 * 40 ? 'child' : soc.age[i] > 55 * 40 ? 'elder' : 'adult';
+    const camp = soc.camps[soc.bands[soc.band[i]]?.camp ?? -1];
+    const store = camp ? (camp.food + camp.dried).toFixed(0) : '-';
+    brink.set(i, thirst ? `thirst: ${TASK_NAMES[soc.task[i]]} "${soc.why[i]}" ${age} water ${wd < 0 ? '?' : wd <= 1 ? 'at hand' : wd < 6 ? 'near' : 'far'}${soc.visiting[i] >= 0 ? ' visiting' : ''}` : `starved: ${age}${soc.captive[i] >= 0 ? ' captive' : ''} ${TASK_NAMES[soc.task[i]]} store ${Number(store) > 5 ? 'full' : 'empty'}`);
+  }
   stepSociety(soc, world, eco, fauna, tick);
+  for (const [i, why] of brink) if (!soc.alive[i]) deathWhy.set(why, (deathWhy.get(why) ?? 0) + 1);
   for (let i = 0; i < soc.n; i++) if (soc.alive[i] && soc.age[i] > 15 * 40) share[TASK_NAMES[soc.task[i]]] = (share[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
   // print what was logged since last tick (the list keeps the latest 60)
   for (let k = Math.max(0, soc.events.length - (soc.eventsTotal - shown)); k < soc.events.length; k++) console.log(`  day ${String(soc.events[k].day).padStart(3)}: ${soc.events[k].text}`);
@@ -58,3 +73,4 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   }
 }
 console.log(`births ${soc.births}, deaths ${soc.deaths.join('/')} (starved/thirst/cold/age/predator/illness/fight), camps ${soc.camps.length}, ${((performance.now() - t0) / ticks).toFixed(3)} ms/tick`);
+for (const [why, n] of [...deathWhy].sort((x, y) => y[1] - x[1]).slice(0, 12)) console.log(`  ${String(n).padStart(4)} ${why}`);

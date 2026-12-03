@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
-import { ALL_KNOWLEDGE, K2, T, TECH } from '../src/sim/knowledge';
+import { ALL_KNOWLEDGE, K2, T, TECH, kBit, kWord } from '../src/sim/knowledge';
 import { ORE } from '../src/sim/materials';
 import { CRAFT, _test, addPerson, bt, computeFamilies, createSociety, settleIn } from '../src/sim/people';
 import { TECH_RULES, type TechCtx } from '../src/sim/tech';
@@ -9,7 +9,7 @@ import { generateWorld } from '../src/sim/worldgen';
 
 const ctx = (over: Partial<TechCtx>, known: string[]): TechCtx => ({
   size: 50, ways: [0.3, 0.3, 0.5, 0.1, 0.3, 0.4, 0.5, 0.4], land: { timber: 0.3, stone: 0.3, reed: 0, dry: 0.3, cold: 0, water: 0.1, waterAngle: 0, flat: 0.5 },
-  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false,
+  ore: 0, friendsOre: 0, tinFrom: '', friends: 2, houses: 6, fields: 5, herdKey: 'bison', herdN: 8, chief: true, store: 8, raided: false, peace: true, polity: '',
   wildHorses: true, coast: true, river: true, has: () => true, knows: (k) => known.includes(k), years: (k) => (known.includes(k) ? 100 : -1), ...over,
 });
 const rate = (key: string, x: TechCtx) => TECH_RULES.find((r) => r.key === key)!.rate(x);
@@ -32,6 +32,20 @@ describe('tech rules', () => {
     expect(rate('writing', young(45))).toBeGreaterThan(0);
     expect(rate('bronze', young(5))).toBe(0);
     expect(rate('bronze', young(25))).toBeGreaterThan(0);
+  });
+  it('iron needs iron ore, a hot furnace and metalworking; schools need letters, food and peace', () => {
+    const metal = ['kiln', 'bronze', 'copper'];
+    expect(rate('iron', ctx({}, metal))).toBe(0); // no iron ore in reach
+    expect(rate('iron', ctx({ ore: ORE.Iron }, ['copper']))).toBe(0); // no kiln
+    expect(rate('iron', ctx({ ore: ORE.Iron }, metal))).toBeGreaterThan(rate('iron', ctx({ friendsOre: ORE.Iron }, metal)));
+    expect(rate('alphabet', ctx({}, ['tally']))).toBe(0);
+    expect(rate('alphabet', ctx({}, ['writing']))).toBeGreaterThan(0);
+    expect(rate('school', ctx({ size: 60 }, ['alphabet']))).toBeGreaterThan(0);
+    expect(rate('school', ctx({ size: 60, peace: false }, ['alphabet']))).toBe(0);
+    expect(rate('law', ctx({ chief: false }, ['writing']))).toBe(0);
+    expect(rate('mill', ctx({ river: false }, ['wheel', 'grinding']))).toBe(0);
+    expect(rate('harbour', ctx({}, ['sail']))).toBeGreaterThan(0);
+    expect(rate('harbour', ctx({ coast: false }, ['sail']))).toBe(0);
   });
   it('the land and the beasts decide the rest', () => {
     expect(rate('riding', ctx({ wildHorses: false }, ['herding']))).toBe(0);
@@ -104,6 +118,22 @@ describe('polities and pace', () => {
       for (let d = 100; d < 100 + 40 * 20; d++) _test.polityDaily(s, d);
       expect(b.polity === 'king').toBe(war > 0.3);
     }
+  }, 60000);
+  const setT = (b: { tech?: Uint32Array }, key: string) => { const k = T[key]; (b.tech ??= new Uint32Array(4))[kWord(k) - 2] |= kBit(k); };
+  it('a kingdom with tributaries and iron becomes an empire; a lawful town with a temple and traders a republic', () => {
+    const { s, b } = town(70);
+    b.chief = true; b.polity = 'king'; b.tributaries = 3;
+    b.culture = { ways: [0, 0, 0.3, 0, 0.5, 0, 0.3, 0] };
+    setT(b, 'iron');
+    for (let d = 100; d < 100 + 40 * 20 && b.polity === 'king'; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('empire');
+    const t = town(40);
+    t.c.structures.push({ kind: 'temple', x: t.c.x + 3, y: t.c.y, progress: 1, angle: 0 });
+    t.b.culture = { ways: [0, 0, 0.3, 0, 0, 0.5, 0.3, 0] };
+    setT(t.b, 'writing'); setT(t.b, 'law');
+    if (t.b.leader !== undefined && t.b.leader >= 0) t.s.temper[t.b.leader] = -0.5; // a fierce ruler would not hand power to an assembly
+    for (let d = 100; d < 100 + 40 * 50 && !t.b.polity; d++) _test.polityDaily(t.s, d);
+    expect(t.b.polity).toBe('republic');
   }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);

@@ -93,6 +93,15 @@ export const TECH: Discovery[] = [
   { key: 'irrigation', name: 'Irrigation', how: 'ditches led from the river to the fields: crops through a dry summer', start: false },
   { key: 'terraces', name: 'Terraces', how: 'walls built across a slope and the earth levelled behind them: fields on the hillside', start: false },
   { key: 'streets', name: 'Laid-out streets', how: 'houses set in rows along lanes that cross at the middle', start: false },
+  // the iron age and the classical world (docs/PROGRESSION.md era 6)
+  { key: 'iron', name: 'Iron', how: 'red ore from bog or hill roasted in a clay furnace and the bloom beaten out: a metal anyone can have', start: false },
+  { key: 'alphabet', name: 'The alphabet', how: 'a sign for each sound, not each word: few enough that anyone can learn to read', start: false },
+  { key: 'law', name: 'Written law', how: 'the customs written down, and a judge to say what they mean: quarrels settled by the law, not the fist', start: false },
+  { key: 'coinage', name: 'Coinage', how: 'metal pieces of a set weight, stamped by the ruler: anything can be bought with them', start: false },
+  { key: 'mill', name: 'The water mill', how: 'a wheel turned by the river grinding the grain: the day\'s grinding done by water', start: false },
+  { key: 'harbour', name: 'Harbours', how: 'a stone quay and a sheltered mooring: ships come and go in any weather', start: false },
+  { key: 'aqueduct', name: 'Aqueducts', how: 'clean water led from the hills in channels, and the filth carried away: fewer fevers in a crowded town', start: false },
+  { key: 'school', name: 'Schools', how: 'children taught their letters and numbers together, and men who argue about why things are as they are', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;

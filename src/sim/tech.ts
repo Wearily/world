@@ -18,6 +18,10 @@ export interface TechCtx {
   friends: number;
   houses: number; fields: number; herdKey: string | null; herdN: number;
   chief: boolean; store: number; raided: boolean;
+  /** no raid on or by the band, nor feud, for ten years */
+  peace: boolean;
+  /** who rules: a polity name or '' */
+  polity: string;
   wildHorses: boolean; coast: boolean; river: boolean;
   has: (kind: string) => boolean;
   knows: (key: string) => boolean;
@@ -121,5 +125,51 @@ export const TECH_RULES: TechRule[] = [
     key: 'streets',
     rate: (x) => SLOW * (!(aged(x, 'temple', 20) || aged(x, 'chiefs', 30)) || x.knows('streets') || x.size < 60 || !(x.chief || x.has('temple')) ? 0 : 1 / 400),
     how: (x) => (x.chief ? 'had the new houses set in rows along two lanes that cross at the chief\'s hall' : 'set the new houses in rows along lanes that meet at the temple'),
+  },
+  // ── era 6: iron and the classical world ──
+  {
+    // iron needs a furnace hotter than copper's (the kiln line) and smiths who know metal; the ore is
+    // common (bog iron in the marshes, red hill stone), so once found it reaches everyone
+    key: 'iron',
+    rate: (x) => SLOW * (x.knows('iron') || !aged(x, 'kiln', 30) || !(aged(x, 'bronze', 20) || aged(x, 'arsenic', 20) || aged(x, 'copper', 45)) || !((x.ore | x.friendsOre) & ORE.Iron) ? 0 : (x.ore & ORE.Iron ? 1 : 0.5) * bias(x, 'craft') / 300),
+    how: (x) => (x.ore & ORE.Iron ? 'roasted red ore from the bog in a tall clay furnace and beat the glowing bloom on stone: iron, harder than bronze and found everywhere' : 'smelted red ore carried from a neighbour\'s hills: iron, harder than bronze'),
+  },
+  {
+    // a trading people's shortcut: a sign per sound, so that merchants (not only scribes) can write
+    key: 'alphabet',
+    rate: (x) => SLOW * (x.knows('alphabet') || !aged(x, 'writing', 30) || !(x.ways[W.trade] > 0.3 || x.ways[W.sea] > 0.35) || !(x.has('market') || x.knows('sail')) ? 0 : bias(x, 'trade') / 400),
+    how: () => 'made a sign for each sound of the tongue, a couple of dozen in all: now a trader can write, not only the scribes',
+  },
+  {
+    key: 'law',
+    rate: (x) => SLOW * (x.knows('law') || !aged(x, 'writing', 20) || x.size < 60 || !(x.chief || x.polity) ? 0 : 1 / 450),
+    how: (x) => (x.chief ? 'had the customs of the people written down and set up where all could see them, and judges to keep them' : 'wrote down the customs and chose judges to keep them'),
+  },
+  {
+    key: 'coinage',
+    rate: (x) => SLOW * (x.knows('coinage') || !aged(x, 'market', 20) || !(x.knows('bronze') || x.knows('iron') || x.knows('arsenic') || x.knows('copper')) || !(x.chief || x.polity) ? 0 : bias(x, 'trade') / 400),
+    how: (x) => (x.chief ? 'struck small pieces of metal of one weight with the ruler\'s mark: money' : 'cast small rings of metal of one weight to pay with at the market: money'),
+  },
+  {
+    key: 'mill',
+    rate: (x) => SLOW * (x.knows('mill') || !aged(x, 'wheel', 20) || !x.knows('grinding') || !x.river || x.fields < 4 ? 0 : 1 / 350),
+    how: () => 'set a wheel with paddles in the river and geared it to a millstone: the water grinds the grain',
+  },
+  {
+    key: 'harbour',
+    rate: (x) => SLOW * (x.knows('harbour') || !aged(x, 'sail', 20) || !x.coast || x.size < 50 || !(x.has('market') || x.has('temple') || x.chief) ? 0 : bias(x, 'sea') / 350),
+    how: () => 'built a quay of stone out into the sea and a breakwater against the storms: ships can come in any weather',
+  },
+  {
+    // crowded towns of streets and walls drink their own filth; clean water from the hills ends the worst fevers
+    key: 'aqueduct',
+    rate: (x) => SLOW * (x.knows('aqueduct') || !aged(x, 'streets', 20) || x.size < 80 || x.land.stone < 0.08 || !(x.knows('walls') || x.knows('terraces')) ? 0 : 1 / 400),
+    how: () => 'led clean water down from the hills in stone channels to the middle of the town, and dug drains for the filth',
+  },
+  {
+    // learning for its own sake needs letters, food to spare and years without war
+    key: 'school',
+    rate: (x) => SLOW * (x.knows('school') || !aged(x, 'alphabet', 15) || x.size < 60 || x.store < 2 || !x.peace ? 0 : 1 / 450),
+    how: () => 'set the children to learn their letters and numbers together under a master; the elders argue about why the world is as it is',
   },
 ];

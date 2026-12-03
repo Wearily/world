@@ -242,6 +242,41 @@ const DRAW: Record<string, (p: Painter) => void> = {
     p.rect(0, 5, 12, 2, C('#c8b090')); p.rect(5, 0, 2, 12, C('#c8b090'));
     for (const [x, y] of [[1, 1], [8, 1], [1, 8], [8, 8], [1, 3], [8, 3], [1, 10], [8, 10]] as Pt[]) { p.rect(x, y, 3, 2, ochre); p.hline(x, x + 2, y, C('#8a5a32')); }
   },
+  iron: (p) => { // a dark iron sword over a glowing bloom on the anvil stone
+    p.rect(1, 9, 10, 2, stoneD); p.ellipse(4, 8, 2, 1.2, C('#e86a2a')); p.set(4, 8, C('#ffd060'));
+    p.line(5, 7, 10, 2, C('#5a5e66')); p.line(6, 7, 11, 2, C('#8a909a')); p.line(4, 5, 7, 8, woodD); p.set(11, 1, C('#c8ccd4'));
+  },
+  alphabet: (p) => { // a strip with a row of letter signs
+    p.rect(0, 2, 12, 8, paper); p.hline(0, 11, 2, C('#c8b890')); p.hline(0, 11, 9, C('#c8b890'));
+    for (const [x, y] of [[1, 4], [2, 5], [1, 6], [4, 4], [4, 5], [4, 6], [5, 4], [7, 4], [8, 5], [7, 6], [10, 4], [10, 5], [10, 6], [9, 6]] as Pt[]) p.set(x, y, ink);
+  },
+  law: (p) => { // a pair of scales
+    p.vline(6, 1, 10, woodD); p.hline(3, 9, 11, woodD); p.hline(1, 11, 2, ink);
+    p.line(1, 2, 0, 6, stoneD); p.line(1, 2, 2, 6, stoneD); p.hline(0, 3, 6, gold);
+    p.line(11, 2, 10, 6, stoneD); p.line(11, 2, 12, 6, stoneD); p.hline(9, 11, 6, gold); p.set(6, 0, gold);
+  },
+  coinage: (p) => { // a stack of stamped coins and one on its face
+    for (const y of [9, 7, 5]) { p.ellipse(4, y, 3.4, 1.4, gold); p.hline(1, 7, y + 1, ochre); }
+    p.ellipse(8.5, 4, 3, 3, gold); p.ellipse(8.5, 4, 1.8, 1.8, C('#f0d880')); p.set(8, 4, ochre); p.set(9, 3, ochre);
+  },
+  mill: (p) => { // a paddle wheel turning in a stream beside a little mill house
+    p.rect(6, 2, 6, 6, ochre); p.hline(5, 11, 1, C('#8a4a2a')); p.rect(8, 5, 2, 3, ink);
+    p.ellipse(3.5, 6.5, 3, 3, wood); p.ellipse(3.5, 6.5, 1, 1, woodD); p.line(0, 6, 7, 7, woodD); p.line(3, 3, 4, 10, woodD);
+    p.rect(0, 10, 12, 2, sky); p.hline(0, 11, 10, skyL);
+  },
+  harbour: (p) => { // a stone quay with a sailing ship moored at it
+    p.rect(0, 8, 5, 4, stone); p.hline(0, 4, 8, C('#c2bcb2')); p.rect(5, 9, 7, 3, sky); p.hline(5, 11, 9, skyL);
+    p.hline(6, 11, 8, wood); p.hline(7, 10, 7, woodD); p.vline(8, 1, 7, woodD); p.rect(6, 2, 5, 4, paper); p.hline(6, 10, 4, C('#c8b890'));
+  },
+  aqueduct: (p) => { // arches carrying a water channel
+    p.rect(0, 2, 12, 3, stone); p.hline(0, 11, 2, sky); p.hline(0, 11, 1, stoneD);
+    for (const x of [0, 4, 8]) { p.rect(x, 5, 1, 7, stone); p.rect(x + 3, 5, 1, 7, stone); }
+    for (const x of [1, 5, 9]) { p.hline(x, x + 1, 5, stone); } p.hline(0, 11, 11, stoneD);
+  },
+  school: (p) => { // an open book with a stylus
+    p.rect(1, 3, 5, 7, paper); p.rect(6, 3, 5, 7, paper); p.vline(6, 3, 10, C('#c8b890')); p.hline(1, 11, 10, woodD);
+    for (const y of [5, 7]) { p.hline(2, 4, y, ink); p.hline(7, 9, y, ink); } p.line(9, 0, 11, 4, woodD);
+  },
   herbs: (p) => grid(p, [ // a bundle of healing leaves tied with cord, and a bowl
     '....l.l.....',
     '...lLlLl....',
@@ -394,6 +429,7 @@ export const KNOWLEDGE_ICON: Record<string, string> = {
   bow: 'bow', dogs: 'dogs', pitHouse: 'pitHouse', grinding: 'grinding', pottery: 'pottery', tending: 'tending', sowing: 'sowing',
   houses: 'houses', herding: 'herding', granary: 'granary', milking: 'milking', palisade: 'palisade', monuments: 'monuments',
   kiln: 'kiln', longhouse: 'longhouse', ard: 'ard', weaving: 'weaving', well: 'well', copper: 'copper', shrine: 'shrine', chiefs: 'chiefs', herbs: 'herbs', canoe: 'canoe', bronze: 'bronze', arsenic: 'arsenic', wheel: 'wheel', riding: 'riding', sail: 'sail', salt: 'salt', cheese: 'cheese', brewing: 'brewing', tally: 'tally', writing: 'writing', temple: 'temple', market: 'market', walls: 'walls', irrigation: 'irrigation', terraces: 'terraces', streets: 'streets',
+  iron: 'iron', alphabet: 'alphabet', law: 'law', coinage: 'coinage', mill: 'mill', harbour: 'harbour', aqueduct: 'aqueduct', school: 'school',
 };
 
 const cache = new Map<string, string>();
