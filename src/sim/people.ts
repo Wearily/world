@@ -743,7 +743,10 @@ function demandShare(s: Society, i: number, day: number) {
 function quarrel(s: Society, a: number, b: number, day: number, why: string) {
   const r = s.rng;
   let mediator = -1, best = 0.05;
-  for (let k = 0; k < s.n; k++) if (k !== a && k !== b && s.alive[k] && s.age[k] > ADULT && s.standing[k] > best) { best = s.standing[k]; mediator = k; }
+  for (let k = 0; k < s.n; k++) if (k !== a && k !== b && s.alive[k] && s.band[k] === s.band[a] && s.age[k] > ADULT && s.standing[k] > best) { best = s.standing[k]; mediator = k; }
+  // a quarrel is the band's news while it is small, or when the leader is in it; in a big village it is gossip (the diaries keep it)
+  const ba = s.bands[s.band[a]], news = bandSize(s, s.band[a]) <= 25 || a === ba?.leader || b === ba?.leader || s.band[a] !== s.band[b];
+  const tell = (text: string) => { if (news) event(s, day, text); else { log(s, a, day, text); log(s, b, day, text); } };
   // where the law is written, a judge settles it
   const law = bt(s.bands[s.band[a]], 'law');
   const talk = (s.tradition.talkItOut ? 0.5 : 0.2) + (mediator >= 0 ? 0.25 : 0) + (law ? 0.2 : 0);
@@ -752,16 +755,16 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
     bump(s, a, b, 0.3); bump(s, b, a, 0.3);
     if (mediator >= 0) { s.standing[mediator] += 0.05; feel(s, mediator, EMOTE.Talk); }
     feel(s, a, EMOTE.Talk); feel(s, b, EMOTE.Talk);
-    event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`);
+    tell(`${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`);
   } else if (roll < talk + 0.35) {
     bump(s, a, b, -0.05); bump(s, b, a, -0.05);
     feel(s, a, EMOTE.Hurt); feel(s, b, EMOTE.Hurt);
-    event(s, day, `${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
+    tell(`${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
   } else {
     s.health[a] -= 0.15 + r() * 0.25; s.health[b] -= 0.15 + r() * 0.25;
     bump(s, a, b, -0.2); bump(s, b, a, -0.2);
     feel(s, a, EMOTE.Anger, 0.5); feel(s, b, EMOTE.Anger, 0.5);
-    for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
+    for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b && (s.band[k] === s.band[a] || s.band[k] === s.band[b])) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
     event(s, day, `${s.name[a]} and ${s.name[b]} came to blows over ${why}.`);
   }
 }
@@ -2062,9 +2065,10 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
   const c = s.camps[s.camp];
   // camp upkeep: the fire burns down, food spoils
   if (c) {
-    if (c.fire > 0) c.fire = Math.max(0, c.fire - 0.45 * DAY);
-    if (c.fire === 0 && c.structures.some((t) => t.kind === 'hearth' && t.progress >= 1) && s.events.length && !s.events[s.events.length - 1].text.endsWith('The fire went out.')) {
-      if (!s.move) event(s, day, 'The fire went out.');
+    if (c.fire > 0) {
+      c.fire = Math.max(0, c.fire - 0.45 * DAY);
+      // worth the chronicle only where no one can make fire again (for the rest it is just relit)
+      if (c.fire === 0 && !s.move && !knows(bandMaskNow, K.fireMaking) && c.structures.some((t) => t.kind === 'hearth' && t.progress >= 1)) event(s, day, 'The fire went out.');
     }
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
