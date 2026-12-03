@@ -112,3 +112,5 @@ export const kBit = (k: number) => 1 << (k < KNOWLEDGE.length ? k : k < T0 ? k -
 export const KX = 4;
 /** index into ALL_KNOWLEDGE of a TECH key */
 export const T = Object.fromEntries(TECH.map((d, i) => [d.key, T0 + i])) as Record<string, number>;
+/** any discovery's index in ALL_KNOWLEDGE, by key */
+export const KI = Object.fromEntries(ALL_KNOWLEDGE.map((d, i) => [d.key, i])) as Record<string, number>;
