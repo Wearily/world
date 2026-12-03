@@ -127,3 +127,47 @@ describe('traders', () => {
     for (const g of [ca.goods!, cb.goods!]) for (const v of Object.values(g)) expect(Number.isFinite(v) && v >= 0).toBe(true);
   }, 120000);
 });
+
+describe('feuds and raids', () => {
+  it('a raid takes plunder (conserved), leaves a grudge, and a blood price can end the feud', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 24; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (8 + k) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
+    const cb = _test.campOf(s, b)!;
+    ca.base = true; cb.base = true;
+    cb.food = 100; cb.dried = 20; cb.goods = { stone: 10, shells: 10, ochre: 0 };
+    ca.food = 10; ca.dried = 0; ca.goods = { stone: 0, shells: 0, ochre: 0 };
+    a.grudge = []; a.grudge[b.id] = 1.5;
+    const before = cb.food + cb.dried + ca.food;
+    expect(_test.launchRaid(s, a, b, 'revenge', 50)).toBe(true);
+    const W = a.war!;
+    expect(W.members.length).toBeGreaterThanOrEqual(2);
+    // they arrive: put them at the camp and strike
+    for (const i of W.members) { s.x[i] = cb.x + 1; s.y[i] = cb.y; }
+    _test.resolveRaid(s, a, b, 50);
+    expect(W.struck).toBe(true);
+    expect(cb.food + cb.dried + ca.food + W.loot.food).toBeCloseTo(before, 3);
+    expect(s.events.some((e) => /fell on the camp|driven off/.test(e.text))).toBe(true);
+    expect((b.grudge ?? [])[a.id]).toBeGreaterThan(0.3);
+    // home: plunder into the stores
+    for (const i of W.members) { s.x[i] = ca.x; s.y[i] = ca.y; }
+    _test.feuds(s, 52);
+    expect(a.war).toBeNull();
+    expect(ca.food + cb.food + cb.dried).toBeCloseTo(before, 3);
+    // peace: whoever owes more pays, and the grudges cool
+    ca.goods = { stone: 0, shells: 8, ochre: 0 }; cb.goods = { stone: 0, shells: 8, ochre: 0 };
+    const g0 = (b.grudge ?? [])[a.id] ?? 0;
+    _test.makePeace(s, a, b, ca, cb, 60);
+    expect(((b.grudge ?? [])[a.id] ?? 0) + (a.grudge?.[b.id] ?? 0)).toBeLessThan(g0 + 1.5 * 0.35 + 1e-6);
+    expect(s.events.some((e) => /blood price/.test(e.text))).toBe(true);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) { expect(Number.isFinite(s.health[i])).toBe(true); if (s.captive[i] >= 0) expect(s.band[i]).not.toBe(s.captive[i]); }
+  });
+});

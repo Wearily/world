@@ -46,10 +46,10 @@ const MEAT = 0.06;
 
 export const Task = {
   Idle: 0, Sleep: 1, Eat: 2, Drink: 3, Gather: 4, Hunt: 5, Scavenge: 6, Wood: 7, Tend: 8, Build: 9,
-  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19, Visit: 20, Scout: 21,
+  MakeFire: 10, Socialize: 11, Travel: 12, Flee: 13, Knap: 14, Play: 15, Return: 16, Fish: 17, Cook: 18, Dry: 19, Visit: 20, Scout: 21, Raid: 22,
 } as const;
 export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gathering', 'hunting', 'scavenging', 'fetching firewood',
-  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band', 'scouting far country'];
+  'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band', 'scouting far country', 'on a raid'];
 /** Emotes shown over people's heads: 1 love, 2 anger, 3 talking, 4 grief, 5 sharing, 6 hurt feelings */
 export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, Hungry: 7, Sick: 8, Idea: 9, Baby: 10 } as const;
 export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
@@ -177,6 +177,10 @@ export interface Society {
   pack: Int8Array; packAmt: Float32Array;
   /** the day a person was last wounded in a fight between bands (-1 never) */
   wounded: Int32Array;
+  /** the band whose people dealt that wound (-1 none): a death from it is a debt of blood */
+  woundedBy: Int32Array;
+  /** a captive: the band they were taken from (-1 free), and when */
+  captive: Int32Array; captiveDay: Int32Array;
   /** the day a person last changed band of their own accord (defection), -1 never */
   defected: Int32Array;
 }
@@ -211,7 +215,14 @@ export interface Band {
   scouted?: number;
   /** the day the band's herd was last raided (stock theft), and beasts lost to predators since */
   raided?: number; losses?: number;
+  /** wrongs it holds against other bands, by band id (a killing ≈ 1); fades over a generation */
+  grudge?: number[];
+  /** a war party out: who, against whom, why, and what it is bringing back */
+  war?: War | null;
+  /** the day of its last raid (war parties are not sent every season) */
+  lastRaid?: number;
 }
+export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
 /** Make band b the current context (its camp, move, memory…) for the code that follows. */
 function useBand(s: Society, b: Band) {
@@ -405,7 +416,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
-    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), defected: new Int32Array(N).fill(-1),
+    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), woundedBy: new Int32Array(N).fill(-1), captive: new Int32Array(N).fill(-1), captiveDay: new Int32Array(N), defected: new Int32Array(N).fill(-1),
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -452,7 +463,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
   s.temper[i] = Math.max(-1, Math.min(1, (r() + r() - 1) * 1.1));
-  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0;
+  s.standing[i] = 0; s.grief[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0; s.woundedBy[i] = -1; s.captive[i] = -1;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -835,6 +846,8 @@ function feast(s: Society, day: number) {
   const people = g.bands.reduce((n, id) => n + bandSize(s, id), 0);
   const rich = food > people * 0.5;
   for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a] && s.bands[b]) tellLand(s.bands[a], s.bands[b]);
+  // old wrongs are talked over at the fires: feuds cool between bands that meet as guests
+  for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a]?.grudge?.[b]) s.bands[a].grudge![b] *= 0.7;
   // a gathering is where most trading was done
   for (const a of g.bands) for (const b of g.bands) if (a < b && s.bands[a] && s.bands[b]) { const ca = campOf(s, s.bands[a]), cb = campOf(s, s.bands[b]); if (ca && cb) for (let k = 0; k < 3; k++) exchange(s, s.bands[a], s.bands[b], ca, cb, day); }
   for (const a of g.bands) for (const b of g.bands) if (a < b) shiftAffinity(s, a, b, (rich ? 0.15 : 0.06) + (g.stone ? 0.06 : 0));
@@ -1130,7 +1143,7 @@ function joinBand(s: Society, from: Band, to: Band, day: number, why: string) {
   // what they knew of the land comes with them
   for (const p of from.places) if (!to.places.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 6)) to.places.push({ ...p });
   for (let k = 0; k < to.range.length; k++) to.range[k] = Math.max(to.range[k], from.range[k]);
-  from.party = null;
+  from.party = null; from.war = null;
 }
 
 // ── territory, help and defection between bands ──────────────────────────────
@@ -1169,8 +1182,9 @@ function clash(s: Society, a: Band, b: Band, day: number) {
   const sa = strength(s, a), sb = strength(s, b);
   const [loser, winner] = r() < sb / (sa + sb) ? [x, y] : [y, x];
   const wound = 0.25 + r() * 0.55;
-  s.health[loser] -= wound; s.wounded[loser] = day;
-  s.health[winner] -= r() * 0.15; s.wounded[winner] = day;
+  s.health[loser] -= wound; s.wounded[loser] = day; s.woundedBy[loser] = s.band[winner];
+  s.health[winner] -= r() * 0.15; s.wounded[winner] = day; s.woundedBy[winner] = s.band[loser];
+  addGrudge(s, s.bands[s.band[loser]], s.band[winner], 0.25);
   feel(s, loser, EMOTE.Hurt, 1); feel(s, winner, EMOTE.Anger, 0.6);
   const lb = s.bands[s.band[loser]], wb = s.bands[s.band[winner]];
   event(s, day, `Men of ${a.name} and ${b.name} fought over the hunting grounds. ${s.name[loser]} of ${lb.name} was ${s.health[loser] <= 0 ? 'speared and did not get up' : wound > 0.5 ? 'badly wounded' : 'wounded'} by ${s.name[winner]} of ${wb.name}.`);
@@ -1604,7 +1618,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { settlingDown(s, w, fauna, day, phase); floodCheck(s, w, day); } keepBand(s, b); }
   if (daily && day % 5 === 0) leaders(s, day);
   if (daily) ruins(s, day);
-  if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
+  if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); feuds(s, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
   if (daily) { noteKnowledge(s, day); wearDaily(s); }
   updatePresence(s);
 }
@@ -1733,6 +1747,12 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     const p = s.partner[i];
     if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
     event(s, day, `${s.name[i]} died of ${DEATH_NAMES[cause]}${s.age[i] < ADULT ? ' (a child)' : ''}.`);
+    if (cause === DeathCause.Violence && s.woundedBy[i] >= 0 && s.bands[s.woundedBy[i]] && s.woundedBy[i] !== s.band[i]) {
+      const mine = s.bands[s.band[i]], them = s.bands[s.woundedBy[i]];
+      addGrudge(s, mine, them.id, 1);
+      shiftAffinity(s, mine.id, them.id, -0.25);
+      event(s, day, `${mine.name} will not forget that ${them.name} killed ${s.name[i]}.`);
+    }
     // those who were close grieve; the band does what its custom says with the body
     let mourners = 0;
     for (let j = 0; j < s.n; j++) {
@@ -1864,6 +1884,15 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
     if (night && s.fatigue[i] > 0.25) { set(s, i, Task.Sleep, 'Sleeping out, visiting'); return; }
     if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
     if (t !== Task.Visit && t !== Task.Eat && t !== Task.Drink) { set(s, i, Task.Visit, `Visiting ${s.bands[s.visiting[i]]?.name}`); return; }
+  }
+  // a war party: out and back together, sleeping rough, striking at first light
+  const war = s.bands[s.band[i]]?.war;
+  if (war && war.members.includes(i)) {
+    if (night && s.fatigue[i] > 0.25 && !war.struck) { set(s, i, Task.Sleep, 'Sleeping out, on a raid'); return; }
+    if (t === Task.Sleep && (night || s.fatigue[i] > 0.1)) return;
+    if (s.thirst[i] > 0.5 && t !== Task.Drink) { set(s, i, Task.Drink, 'Thirsty, on a raid'); return; }
+    if (t === Task.Drink) return;
+    if (!war.struck) { set(s, i, Task.Raid, `On a raid against ${s.bands[war.target]?.name}`); return; }
   }
   // scouts: far from home, they sleep where night finds them and drink where they can
   if (s.task[i] === Task.Scout || (adult && scouting(s, i))) {
@@ -2424,6 +2453,210 @@ function exchange(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number)
   }
 }
 
+// ── feuds, raids, captives and peace ─────────────────────────────────────────
+//
+// Most killing between forager bands was revenge: a death owed a death, and feuds ran for years
+// until someone paid a blood price or a marriage tied the families. With stored food and herds
+// (the hamlet era) raids for plunder became common, and farmers took captives (mostly women and
+// children) who were worked hard but, within a few years, usually became members. The rates here
+// aim for that: rare among foragers, more frequent between hungry, hostile hamlets, and always
+// costly for the raiders too.
+
+function addGrudge(s: Society, b: Band | undefined, other: number, d: number) {
+  if (!b || b.id === other || !s.bands[other]) return;
+  b.grudge ??= [];
+  b.grudge[other] = Math.min(4, (b.grudge[other] ?? 0) + d);
+}
+const grudgeOf = (a: Band, b: number) => a.grudge?.[b] ?? 0;
+
+/** Able men for a war party: up to half the band's men, 2 to 6. */
+function warriors(s: Society, b: Band): number[] {
+  const xs: number[] = [];
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.sex[i] === 1 && s.age[i] >= 16 * YEAR && s.age[i] < ELDER && s.health[i] > 0.6 && s.captive[i] < 0 && s.visiting[i] < 0 && s.pack[i] < 0) xs.push(i);
+  xs.sort((x, y) => s.standing[y] - s.standing[x]);
+  return xs.slice(0, Math.min(6, Math.ceil(xs.length / 2)));
+}
+
+function launchRaid(s: Society, a: Band, b: Band, kind: War['kind'], day: number): boolean {
+  if (a.war || a.move || (a.party && a.party.members.length)) return false;
+  const men = warriors(s, a);
+  if (men.length < 2) return false;
+  a.war = { members: men, target: b.id, kind, start: day, struck: false, loot: { food: 0, goods: { stone: 0, shells: 0, ochre: 0 }, beasts: 0, species: -1 } };
+  a.lastRaid = day;
+  const lead = men[0];
+  for (const i of men) { s.visiting[i] = -1; set(s, i, Task.Raid, `On a raid against ${b.name}`); log(s, i, day, kind === 'revenge' ? `Went with ${s.name[lead]} to take revenge on ${b.name}.` : `Went with ${s.name[lead]} to raid ${b.name} for food.`); }
+  event(s, day, kind === 'revenge' ? `${men.length} men of ${a.name}, led by ${s.name[lead]}, set out to avenge their dead on ${b.name}.` : `${a.name} were hungry; ${men.length} men led by ${s.name[lead]} set out to raid the stores of ${b.name}.`);
+  return true;
+}
+
+/** The raiders reach the camp at first light: a fight, and on success plunder and perhaps captives. */
+function resolveRaid(s: Society, a: Band, b: Band, day: number) {
+  const W = a.war, bc = campOf(s, b), ac = campOf(s, a);
+  if (!W || W.struck || !bc) return;
+  W.struck = true;
+  const r = s.rng;
+  const here = W.members.filter((i) => s.alive[i] && s.band[i] === a.id && Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 8);
+  let bow = false;
+  for (const i of here) if (s.knows[i] & K.bow) bow = true;
+  const att = here.length * (bow ? 1.3 : 1);
+  const def = strength(s, b) * 0.55; // caught at dawn, half asleep (a palisade still counts in full)
+  const won = r() < att / Math.max(0.1, att + def);
+  const hurt = (who: number, by: number, hard: number) => { s.health[who] -= hard; s.wounded[who] = day; s.woundedBy[who] = by; feel(s, who, EMOTE.Hurt, 1); };
+  const names: string[] = [];
+  if (won) {
+    // one or two of the defenders struck down; a raider may be hurt
+    const n = 1 + (r() < 0.35 ? 1 : 0);
+    for (let k = 0; k < n; k++) { const v = fighter(s, b.id, r); if (v >= 0) { hurt(v, a.id, 0.45 + r() * 0.6); names.push(s.name[v]); } }
+    if (here.length && r() < 0.35) hurt(here[Math.floor(r() * here.length)], b.id, 0.2 + r() * 0.4);
+    // plunder: stores, goods, beasts
+    const take = 0.25 + r() * 0.25;
+    const food = (bc.food + bc.dried) * take;
+    W.loot.food += food; bc.food *= 1 - take; bc.dried *= 1 - take;
+    const gb = goodsOf(bc);
+    for (const k of GOOD_KEYS) { const m = gb[k] * 0.3; gb[k] -= m; W.loot.goods[k] += m; }
+    if (bc.herd && bc.herd.n > 2) { const m = Math.min(bc.herd.n - 1, 1 + Math.floor(r() * 3)); bc.herd.n -= m; W.loot.beasts += m; W.loot.species = bc.herd.species; }
+    // captives: farmers take them, foragers seldom
+    const settled = bandEra(s, a) >= 1;
+    const chance = (settled ? 0.4 : 0.08) * (W.kind === 'pillage' ? 1 : 0.6);
+    let taken = '';
+    if (r() < chance) {
+      const pool: number[] = [];
+      const nursing = (m: number) => { for (let j = 0; j < s.n; j++) if (s.alive[j] && s.mother[j] === m && s.age[j] < 3 * YEAR) return true; return false; };
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i] || s.band[i] !== b.id || s.health[i] < 0.3 || s.captive[i] >= 0 || s.age[i] < 6 * YEAR) continue;
+        const child = s.age[i] < 13 * YEAR, woman = s.sex[i] === 0 && s.age[i] < 30 * YEAR;
+        if ((child || woman) && !nursing(i)) pool.push(i);
+      }
+      if (pool.length) {
+        const c = pool[Math.floor(r() * pool.length)];
+        const p = s.partner[c];
+        if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+        s.band[c] = a.id; s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
+        s.standing[c] = Math.min(s.standing[c], -0.2);
+        for (const j of here) bump(s, c, j, -0.6);
+        set(s, c, Task.Return, `Taken captive by ${a.name}`);
+        log(s, c, day, `Taken captive in a raid by ${a.name}.`);
+        feel(s, c, EMOTE.Grief, 1);
+        taken = s.name[c];
+        addGrudge(s, b, a.id, 1);
+      }
+    }
+    b.raided = day;
+    addGrudge(s, b, a.id, W.kind === 'pillage' ? 0.6 : 0.4);
+    if (a.grudge?.[b.id]) a.grudge[b.id] *= 0.35; // blood for blood: the debt is felt paid
+    shiftAffinity(s, a.id, b.id, -0.3);
+    event(s, day, `At first light ${a.name} fell on the camp of ${b.name}${names.length ? `; ${names.join(' and ')} ${names.length > 1 ? 'were' : 'was'} struck down` : ''}. They carried off ${Math.round(food)} loads of food${W.loot.beasts ? ` and ${W.loot.beasts} beasts` : ''}${taken ? `, and took ${taken} captive` : ''}.`);
+    for (const i of here) { s.standing[i] += 0.05; feel(s, i, EMOTE.Anger, 0.5); }
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= ADULT) { feel(s, i, EMOTE.Anger, 0.8); for (const j of here) bump(s, i, j, -0.5); }
+  } else {
+    // seen coming: driven off, and it may cost them
+    if (here.length && r() < 0.6) { const v = here[Math.floor(r() * here.length)]; hurt(v, b.id, 0.3 + r() * 0.6); names.push(s.name[v]); }
+    addGrudge(s, b, a.id, 0.4);
+    shiftAffinity(s, a.id, b.id, -0.2);
+    event(s, day, `${a.name} came to raid ${b.name} but were seen and driven off${names.length ? `; ${names[0]} was wounded` : ''}.`);
+    for (const i of here) s.standing[i] -= 0.02;
+  }
+  for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the raid');
+  if (!ac) W.loot.food = 0;
+}
+
+/**
+ * Once a day: war parties come home (plunder into the stores) or give up; captives settle in,
+ * escape or are freed; wrongs fade; new raids are planned; and some feuds end with a blood price.
+ */
+function feuds(s: Society, day: number) {
+  const r = s.rng;
+  const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
+  for (const a of live) {
+    // old wrongs fade: a feud outlives its first quarrel by about a generation (half in ~12 years)
+    if (a.grudge) for (let k = 0; k < a.grudge.length; k++) if (a.grudge[k]) { a.grudge[k] *= 0.9985; if (a.grudge[k] < 0.05) a.grudge[k] = 0; }
+    const W = a.war, ac = campOf(s, a);
+    if (!W) continue;
+    const alive = W.members.filter((i) => s.alive[i] && s.band[i] === a.id);
+    if (!alive.length || !ac) { a.war = null; continue; }
+    if (!W.struck && (day - W.start > 10 || !campOf(s, s.bands[W.target]))) {
+      for (const i of alive) set(s, i, Task.Return, 'The raid came to nothing');
+      event(s, day, `The war party of ${a.name} came home without a fight.`);
+      a.war = null; continue;
+    }
+    if (W.struck && (alive.some((i) => Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) < 4) || day - W.start > 14)) {
+      ac.food += W.loot.food;
+      const g = goodsOf(ac);
+      for (const k of GOOD_KEYS) g[k] = Math.min(GOOD_CAP[k] * 1.5, g[k] + W.loot.goods[k]);
+      if (W.loot.beasts && W.loot.species >= 0) {
+        const herds = [...Array(s.n).keys()].some((i) => s.alive[i] && s.band[i] === a.id && s.knows2[i] & K2.herding);
+        if (herds && ac.base && (!ac.herd || ac.herd.species === W.loot.species)) { ac.herd ??= { species: W.loot.species, n: 0 }; ac.herd.n += W.loot.beasts; }
+        else ac.meat += W.loot.beasts * Math.min(SPECIES[W.loot.species].mass * 0.4, 60) * MEAT;
+      }
+      a.war = null;
+    }
+  }
+  // captives
+  for (let i = 0; i < s.n; i++) {
+    if (!s.alive[i] || s.captive[i] < 0) continue;
+    const from = s.bands[s.captive[i]], held = day - s.captiveDay[i];
+    const young = s.age[i] - held < 12 * YEAR;
+    // children grow up as members; adults are let be after a few years, or once they have a partner here
+    if (held > (young ? 2 : 5) * DAYS_PER_YEAR || (s.partner[i] >= 0 && s.band[s.partner[i]] === s.band[i] && held > DAYS_PER_YEAR)) {
+      s.captive[i] = -1;
+      log(s, i, day, `No longer a captive: one of ${s.bands[s.band[i]].name} now.`);
+      continue;
+    }
+    // an adult may slip away home, if home is near enough to find
+    const fc = from && bandSize(s, from.id) > 0 ? campOf(s, from) : undefined;
+    if (fc && !young && s.partner[i] < 0 && Math.hypot(fc.x - s.x[i], fc.y - s.y[i]) < 90 && r() < 0.006) {
+      const held2 = s.bands[s.band[i]];
+      s.band[i] = from.id; s.captive[i] = -1; s.defected[i] = day;
+      set(s, i, Task.Return, `Escaped from ${held2.name}`);
+      log(s, i, day, `Escaped from ${held2.name} and found the way home.`);
+      event(s, day, `${s.name[i]} escaped from ${held2.name} and came home to ${from.name}.`);
+    }
+  }
+  // war and peace between pairs
+  for (const a of live) for (const b of live) {
+    if (a.id === b.id) continue;
+    const ca = campOf(s, a), cb = campOf(s, b);
+    if (!ca || !cb) continue;
+    const d = Math.hypot(ca.x - cb.x, ca.y - cb.y);
+    const g = grudgeOf(a, b.id);
+    const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, a));
+    const odds = strength(s, a) / Math.max(0.5, strength(s, b));
+    const rested = day - (a.lastRaid ?? -999) > 2 * DAYS_PER_YEAR;
+    // revenge: a death owed (they will not take on a much stronger band lightly)
+    if (g >= 0.9 && d < 80 && rested && !a.move && r() < 0.008 * Math.min(2, g) * fierce * Math.min(1.2, odds)) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
+    // plunder: a hungry settled band, a hostile neighbour with full stores or a herd
+    const aff = a.affinity[b.id] ?? 0;
+    if (aff < -0.3 && d < 60 && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && (a.stress ?? 0) > 0.3 && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * fierce) { launchRaid(s, a, b, 'pillage', day); continue; }
+    // peace: the side that did more harm (or the weaker one) pays a blood price and hands back captives
+    if (a.id < b.id && (g > 0.5 || grudgeOf(b, a.id) > 0.5) && d < 90 && !a.war && !b.war) {
+      const calm = Math.max(0.1, 1 - 0.8 * (leadTemper(s, a) + leadTemper(s, b)) / 2);
+      if (r() < 0.006 * calm) makePeace(s, a, b, ca, cb, day);
+    }
+  }
+}
+
+/** A blood price: the band owing more pays in goods or food and returns the captives it holds. */
+function makePeace(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number) {
+  const [payer, pc, payee, rc] = grudgeOf(b, a.id) >= grudgeOf(a, b.id) ? [a, ca, b, cb] : [b, cb, a, ca];
+  const pg = goodsOf(pc), rg = goodsOf(rc);
+  let paid = '';
+  const k = (['shells', 'ochre', 'stone'] as const).find((g) => pg[g] >= 3);
+  if (k) { const m = Math.min(pg[k], 6); pg[k] -= m; rg[k] += m; paid = GIFT_NAME[k]; }
+  else if (pc.food + pc.dried > bandSize(s, payer.id) * 1.5) { const m = Math.min(pc.food, bandSize(s, payee.id) * 1.2); pc.food -= m; rc.food += m; paid = 'food'; }
+  else return; // nothing to offer: the feud goes on
+  const back: string[] = [];
+  for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === payer.id && s.captive[i] === payee.id) {
+    s.band[i] = payee.id; s.captive[i] = -1; set(s, i, Task.Return, `Sent home to ${payee.name}`); log(s, i, day, `Sent home to ${payee.name} when the feud was settled.`); back.push(s.name[i]);
+  }
+  if (payee.grudge) payee.grudge[payer.id] = (payee.grudge[payer.id] ?? 0) * 0.25;
+  if (payer.grudge) payer.grudge[payee.id] = (payer.grudge[payee.id] ?? 0) * 0.5;
+  a.affinity[b.id] = Math.max(a.affinity[b.id] ?? 0, -0.1); b.affinity[a.id] = Math.max(b.affinity[a.id] ?? 0, -0.1);
+  shiftAffinity(s, a.id, b.id, 0.15);
+  const lead = payer.leader !== undefined && payer.leader >= 0 && s.alive[payer.leader] ? payer.leader : -1;
+  if (lead >= 0) s.standing[lead] += 0.03;
+  event(s, day, `${payer.name} paid ${payee.name} a blood price of ${paid}${back.length ? ` and sent home ${back.join(', ')}` : ''}; the feud between them was laid to rest.`);
+}
+
 // ── leaders and factions ─────────────────────────────────────────────────────
 //
 // Forager bands had no chiefs, but they did have people others listened to: a good hunter, a
@@ -2779,6 +3012,7 @@ function stockRaid(s: Society, thief: Band, victim: Band, day: number) {
   if (knowsHerding && tc.base && (!tc.herd || tc.herd.species === vc.herd.species)) { tc.herd = tc.herd ?? { species: vc.herd.species, n: 0 }; tc.herd.n += k; }
   else tc.meat += k * Math.min(sp.mass * 0.4, 60) * MEAT;
   victim.raided = day;
+  addGrudge(s, victim, thief.id, 0.4);
   shiftAffinity(s, thief.id, victim.id, -0.12);
   event(s, day, `Men of ${thief.name} drove off ${k} of the ${HERD_NAMES[sp.key] ?? sp.name.toLowerCase()} of ${victim.name} in the night.`);
   for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === victim.id && s.age[i] >= ADULT && r() < 0.5) feel(s, i, EMOTE.Anger);
@@ -3275,6 +3509,16 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       }
       break;
     }
+    case Task.Raid: {
+      const W = s.bands[s.band[i]]?.war;
+      const tc = W && !W.struck ? campOf(s, s.bands[W.target]) : undefined;
+      if (!W || !tc) { set(s, i, Task.Return, 'Home from the raid'); break; }
+      const k = W.members.indexOf(i);
+      // the party gathers on the way, then goes in together
+      if (Math.hypot(tc.x - s.x[i], tc.y - s.y[i]) > 2.5) step(s, w, i, tc.x + (k % 3 - 1) * 0.7, tc.y + 0.5 + (k >> 1) * 0.4, WALK);
+      else resolveRaid(s, s.bands[s.band[i]], s.bands[W.target], day);
+      break;
+    }
     case Task.Scout: {
       const P = s.bands[s.band[i]]?.party;
       if (!P || !c) { set(s, i, Task.Return, ''); break; }
@@ -3558,7 +3802,7 @@ export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n;
 
 /** Internals exposed for tests only. */
 export const _test = {
-  sendTrader, maybeSplit, stockRaid, campOf, useBand, farScore,
+  sendTrader, launchRaid, resolveRaid, feuds, makePeace, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
   forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {

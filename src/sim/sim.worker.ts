@@ -147,9 +147,9 @@ function sendPerson() {
   const years = s.age[i] / YEAR_DAYS;
   send({ type: 'person', person: {
     uid: selected, name: s.name[i], age: Math.floor(years), male: s.sex[i] === 1, alive: s.alive[i] === 1,
-    band: b?.name ?? '', bandColor: b?.color ?? 0, look: s.look[i],
+    band: (b?.name ?? '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
     flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
-    task: s.task[i], why: s.why[i],
+    task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
     partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
     knows: ALL_KNOWLEDGE.filter((_, k) => (kWord(k) ? s.knows2 : s.knows)[i] & kBit(k)).map((d) => d.key), standing: s.standing[i],
@@ -167,7 +167,7 @@ function sendDetail() {
     for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { size++; if (s.age[i] >= 15 * YEAR_DAYS) adults++; }
     const c = s.camps[b.camp];
     const herd = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
-    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
   }).filter((b) => b.size > 0);
   send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
   sentPaths = s.pathVersion;

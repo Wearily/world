@@ -168,6 +168,17 @@ How far people really moved: foragers shift camp often but short (a day's walk, 
 - Friendly bands (affinity > 0.1, within 60 tiles) exchange: the one with a surplus gives to the one without. Gatherings run several rounds of exchange. Goods travel with moves, splits (35%) and merges.
 - Shown in the Bands modal and `bandsim` status (`f/s/o`). Worn on the body: adults of a band with shells to spare (≥3) wear shell necklaces (about two in three), with ochre (≥2) red paint under the eyes.
 
+### 12. Feuds, raids, captives and peace (built)
+
+Most killing between forager bands was revenge; with stored food and herds, raiding for plunder grew, and farmers took captives who were worked hard but usually became members within a few years (Keeley, *War Before Civilization*; Neolithic massacre sites like Talheim). The model:
+
+- **Grudges** (`Band.grudge[other]`): a member killed ≈ +1, a captive taken +1, a raid +0.4–0.6, a stolen herd +0.4, a wound in a clash +0.25. They fade by half in about 12 years; gatherings cool them (×0.7).
+- **Revenge raid:** a band owing a death (grudge ≥ 0.9), within 80 tiles, no raid in 2 years, sends a war party of 2–6 of its men (up to half) — chance per day ≈ 0.8% × grudge × leader temper × odds. They walk there (seen on the map, `Task.Raid`), sleep rough, strike at first light. Success ∝ party / (defenders × 0.55; a palisade, bows, a built home count). Success: 1–2 defenders struck down (may die: a new blood debt), 25–50% of stores, 30% of goods, some beasts; the raiders' own grudge is mostly paid. Failure: driven off, often a raider wounded.
+- **Plunder raid:** a hungry (stress > 0.3) settled band against a hostile settled neighbour with full stores or a herd, ≈ 0.4%/day × temper.
+- **Captives:** 40% of successful raids by settled bands (8% by foragers; less on revenge raids) carry off one woman under 30 or child 6–12 (never a nursing mother). Captives have low standing and may escape home (adults, ~0.6%/day if home is within 90 tiles); children belong after 2 years, adults after 5 or once partnered there. Formal slavery belongs to later eras (chiefdoms, towns) and is not modelled yet.
+- **Peace:** a band pair with a grudge may settle (≈ 0.6%/day, more with peaceable leaders): the side that owes more pays a blood price (shells, ochre, flint or food), sends captives home; grudges drop sharply, relations reset to neutral.
+- Shown: chronicle events, the Bands modal (feuds, captives, war party out), the person card (captive of …).
+
 ## Sources this leans on (for whoever extends it)
 
 General ethnography and archaeology of foragers: Kelly, *The Lifeways of Hunter-Gatherers* (band size, mobility, sharing, time budgets); Lee and DeVore, *Man the Hunter*; Boehm, *Hierarchy in the Forest* (egalitarianism and its enforcement); Hill and Hurtado et al. (band composition, co-residence of non-kin); Dunbar (group-size layers); Keeley, *War Before Civilization*, and the Nataruk and Jebel Sahaba sites (early group violence); Hayden (feasting and the rise of inequality).
