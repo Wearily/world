@@ -11,7 +11,8 @@
     "shot": "node scripts/screenshot.mjs",
     "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts",
     "ecosim": "node --import ./scripts/ts-hook.mjs scripts/ecosim.ts",
-    "bandsim": "node --import ./scripts/ts-hook.mjs scripts/bandsim.ts"
+    "bandsim": "node --import ./scripts/ts-hook.mjs scripts/bandsim.ts",
+    "bench": "node --expose-gc --import ./scripts/ts-hook.mjs scripts/bench.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",
