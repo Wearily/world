@@ -344,8 +344,50 @@ export function house(lived: boolean): Painter {
   return p;
 }
 
-/** A raised granary: a small thatched store on four posts, out of the damp and the mice. */
-export /** A domed clay kiln with a dark firing mouth. */
+/**
+ * A Neolithic longhouse: a long, low wall of wattle (woven hazel) daubed with clay, the daub fallen
+ * away here and there to show the weave, under a big hipped roof of thatch with a smoke hole at
+ * the ridge; doors at the front.
+ */
+export function longhouse(lived: boolean): Painter {
+  const W = 48, H = 30;
+  const p = new Painter(W, H);
+  const daub = hex('#c9ae82'), daubL = hex('#dcc49a'), daubD = hex('#a88c62');
+  const wattle = hex('#7a5a36'), wattleL = hex('#9a7448'), post = hex('#5e4027');
+  const thatch = hex('#b8954c'), thatchL = hex('#d0ae62'), thatchD = hex('#8a6c34'), thatchDD = hex('#6e5428');
+  const x0 = 3, x1 = 44, wallTop = 20, wallBot = 27;
+  // the wall: daub over wattle, posts every few feet, lighter at the left
+  for (let x = x0; x <= x1; x++) {
+    const t = (x - x0) / (x1 - x0);
+    for (let y = wallTop; y <= wallBot; y++) p.set(x, y, t < 0.2 ? daubL : t < 0.8 ? daub : daubD);
+    if ((x - x0) % 7 === 0) p.vline(x, wallTop, wallBot, post);
+  }
+  // patches where the daub has fallen away: the woven hazel shows through
+  for (const [px, py, pw, ph] of [[8, 22, 4, 3], [33, 23, 5, 3], [23, 21, 3, 2]] as const)
+    for (let y = py; y < py + ph; y++) for (let x = px; x < px + pw; x++) p.set(x, y, (x + y) % 2 ? wattle : wattleL);
+  // two doors with lintels
+  for (const dx of [16, 29]) { p.rect(dx, wallTop + 2, 3, wallBot - wallTop - 1, hex('#2a1c12')); p.hline(dx - 1, dx + 3, wallTop + 1, post); }
+  if (lived) { p.set(17, wallBot, hex('#c8702a')); p.set(30, wallBot - 1, hex('#8a4a20')); }
+  // the hipped roof: long ridge, sloping ends; front slope lit, ends shaded
+  const ridgeY = 3, eaveY = wallTop + 1, rx0 = 13, rx1 = 34;
+  for (let y = ridgeY; y <= eaveY; y++) {
+    const f = (y - ridgeY) / (eaveY - ridgeY);
+    const a = Math.round(rx0 - f * (rx0 - (x0 - 2))), b = Math.round(rx1 + f * ((x1 + 2) - rx1));
+    for (let x = a; x <= b; x++) {
+      const leftHip = x < rx0 - f * 1 && x < rx0, rightHip = x > rx1;
+      let c = leftHip ? thatchL : rightHip ? thatchD : f < 0.15 ? thatchL : thatch;
+      if ((x * 3 + y * 7) % 5 === 0) c = rightHip ? thatchDD : thatchD; // straw lines
+      if (y === eaveY) c = thatchDD;
+      p.set(x, y, c);
+    }
+  }
+  p.hline(rx0, rx1, ridgeY, thatchDD); // the ridge
+  p.rect(23, ridgeY + 1, 2, 1, hex('#3a2a1a')); // smoke hole
+  p.outline(COL.outline);
+  return p;
+}
+
+/** A domed clay kiln with a dark firing mouth. */
 function kiln(): Painter {
   const p = new Painter(16, 16);
   for (let y = 3; y <= 13; y++) { const h = Math.sqrt(Math.max(0, 1 - ((13 - y) / 10.5) ** 2)) * 6.5; p.hline(Math.round(8 - h), Math.round(7 + h), y, y < 7 ? hex('#c07a4a') : y % 3 ? hex('#a8603a') : hex('#8a4a2a')); }
@@ -356,7 +398,8 @@ function kiln(): Painter {
   return p;
 }
 
-function granary(): Painter {
+/** A raised granary: a small thatched store on four posts, out of the damp and the mice. */
+export function granary(): Painter {
   const p = new Painter(18, 22);
   const post = hex('#5a3e26'), wall = hex('#a07a4a'), wallD = hex('#7e5c36'), thatch = hex('#c4a058'), thatchD = hex('#8a6c34');
   for (const x of [3, 14]) p.vline(x, 13, 20, post);
@@ -550,12 +593,13 @@ export class CampLayer {
           add(art(`field:${sown}:${g}:${stubble}`, () => field(st.progress === 0 && stubble ? 1 : sown, g, stubble)), px, py + 16, -1e6 + py - 1);
         } else if (st.kind === 'house') {
           add(art(`house:${c.active}`, () => house(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
-        } else if (st.kind === 'longhouse' || st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy') {
+        } else if (st.kind === 'longhouse') {
+          add(art(`longhouse:${c.active}`, () => longhouse(c.active)), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
+        } else if (st.kind === 'well' || st.kind === 'shrine' || st.kind === 'smithy') {
           // village buildings come from the building catalog art (stage follows the work done)
           const id = st.kind === 'smithy' ? 'workshop' : st.kind;
           const stage = (st.progress >= 1 ? 3 : st.progress > 0.6 ? 2 : st.progress > 0.2 ? 1 : 0) as 0 | 1 | 2 | 3;
-          const sp = add(buildingTexture(id, stage), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.5 + st.progress * 0.5);
-          if (st.kind === 'longhouse') sp.scale.set(0.7);
+          add(buildingTexture(id, stage), px, py + 8, py + 8, st.progress >= 1 ? 1 : 0.5 + st.progress * 0.5);
           if (st.kind === 'smithy' && c.active && st.progress >= 1) { const f = add(art('flame:0', () => flame(0)), px + 6, py + 2, py + 9); f.scale.set(0.5); this.flames.push({ s: f, seed: c.id + 7 }); }
         } else if (st.kind === 'kiln') {
           add(art('kiln', kiln), px, py + 6, py + 6, st.progress >= 1 ? 1 : 0.3 + st.progress * 0.6);
