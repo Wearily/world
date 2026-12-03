@@ -9,6 +9,8 @@ import { UI, S, T, font, el, img, frame, woodPanel, paperCard, inset, button, du
 import { KNOWLEDGE_ICON, eventIcon, icon } from './icons';
 
 const ERA_LABELS = ['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town', 'City', 'Borough', 'Capital'];
+/** the era strip under the history chart: earth tones darkening toward the cities */
+const ERA_COLOURS = ['#c8b07a', '#b8a060', '#8aa04c', '#6a8a3a', '#a07a3a', '#c08a2a', '#a8582a', '#8a3a2a', '#5a2a3a'];
 
 type Modal = 'knowledge' | 'chronicle' | 'bands' | 'settings';
 const MENU: { id: Modal; icon: string; name: string; key: string }[] = [
@@ -87,8 +89,8 @@ export class Hud {
     if (!d) return '';
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
-    if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}`; }
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.mood}/${x.crafts}`).join(',')}`;
+    if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}:${d.annals?.length}`; }
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -194,7 +196,42 @@ export class Hud {
       date.onmouseleave = () => this.hideTip();
       list.appendChild(el('div', { display: 'flex', gap: '8px', alignItems: 'flex-start' }, undefined, img(icon(eventIcon(text)), 9), date, el('div', { flex: '1' }, text)));
     }
-    return el('div', { display: 'flex', flexDirection: 'column', gap: '12px' }, undefined, ...(b ? [this.bandHeader(b)] : []), list);
+    const chart = this.history();
+    if (chart) list.style.maxHeight = '42vh';
+    return el('div', { display: 'flex', flexDirection: 'column', gap: '12px' }, undefined, ...(chart ? [chart] : []), ...(b ? [this.bandHeader(b)] : []), list);
+  }
+
+  /** The island year by year: people alive as a filled line, the highest era as a coloured strip under it. */
+  private history(): HTMLElement | null {
+    const a = this.detail?.annals ?? [];
+    if (a.length < 2) return null;
+    const W = 270, H = 36, S2 = 2; // about 2 px per pixel, like the rest of the kit
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    Object.assign(cv.style, { width: '100%', height: `${H * S2}px`, imageRendering: 'pixelated', display: 'block' });
+    const g = cv.getContext('2d')!;
+    const peak = Math.max(...a.map((x) => x.people), 1);
+    const strip = 5, top = 2, base = H - strip - 1;
+    for (let x = 0; x < W; x++) {
+      const k = Math.round((x / (W - 1)) * (a.length - 1)), y = a[k];
+      const h = Math.round((y.people / peak) * (base - top));
+      g.fillStyle = UI.paperDeep; g.fillRect(x, base - h, 1, h);
+      g.fillStyle = UI.woodDark; g.fillRect(x, base - h, 1, 1);
+      g.fillStyle = ERA_COLOURS[y.era] ?? UI.ink; g.fillRect(x, H - strip, 1, strip);
+    }
+    g.fillStyle = UI.woodDark; g.fillRect(0, base, W, 1);
+    cv.onmousemove = (e) => {
+      const r = cv.getBoundingClientRect();
+      const k = Math.max(0, Math.min(a.length - 1, Math.round(((e.clientX - r.left) / r.width) * (a.length - 1)))), y = a[k];
+      this.showTip(cv, [`Year ${y.year}`, `${y.people} people in ${y.bands} band${y.bands === 1 ? '' : 's'}`, `The most settled: ${ERA_LABELS[y.era] ?? 'Band'}`]);
+    };
+    cv.onmouseleave = () => this.hideTip();
+    const last = a[a.length - 1];
+    const label = (t: string) => el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, t);
+    return el('div', { display: 'flex', flexDirection: 'column', gap: '4px' }, undefined,
+      el('div', { display: 'flex', justifyContent: 'space-between' }, undefined, el('div', { font: `600 ${T.body} ${font}` }, 'The island'), label(`${last.people} people now, ${peak} at most`)),
+      cv,
+      el('div', { display: 'flex', justifyContent: 'space-between' }, undefined, label(`Year ${a[0].year}`), label(`Year ${last.year}`)));
   }
 
   // ── Bands: every band of the people, and a button to go and look ──────────

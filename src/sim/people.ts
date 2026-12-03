@@ -156,6 +156,8 @@ export interface Society {
   rosterDirty?: boolean;
   /** every event ever logged (the list above keeps only the latest 60) */
   eventsTotal: number;
+  /** the island year by year (taken at each new year): people alive, living bands, the highest era */
+  annals: { year: number; people: number; bands: number; era: number }[];
   /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
    *  that have any; `path` is 0 none, 1 faint track, 2 trail, 3 path; `pathVersion` bumps when a level changes */
   wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
@@ -494,7 +496,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), kx: new Uint32Array(N * KX), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
-    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0,
+    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [],
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
@@ -2120,6 +2122,10 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('maybeSplit', () => maybeSplit(s, w, eco, fauna, b, day, false, reformation(s, b))); timed('maybeMerge', () => maybeMerge(s, b, day)); } keepBand(s, b); }
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('settlingDown', () => settlingDown(s, w, fauna, day, phase)); timed('floodCheck', () => floodCheck(s, w, day)); } keepBand(s, b); }
+  if (daily && day % DAYS_PER_YEAR === 0) {
+    const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
+    s.annals.push({ year: Math.floor(day / DAYS_PER_YEAR) + 1, people: livingCount(s), bands: live.length, era: live.reduce((e, b) => Math.max(e, bandEra(s, b)), 0) });
+  }
   if (daily && day % 5 === 0) timed('leaders', () => leaders(s, day));
   if (daily) timed('ruins', () => ruins(s, day));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
