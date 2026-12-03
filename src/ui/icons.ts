@@ -14,6 +14,8 @@ const skin = C('#d9a477'), snow = C('#eef4f8'), meat = C('#9c3c30'), bone = C('#
 
 type Pt = [number, number];
 const pts = (p: Painter, list: Pt[], c: RGBA) => { for (const [x, y] of list) p.set(x, y, c); };
+/** Paint a 12x12 text grid: each char is a palette key, '.' is empty. */
+const grid = (p: Painter, rows: string[], pal: Record<string, RGBA>) => { rows.forEach((row, y) => [...row].forEach((ch, x) => { if (pal[ch]) p.set(x, y, pal[ch]); })); };
 const flameAt = (p: Painter, x: number, y: number) => {
   pts(p, [[x, y], [x - 1, y + 1], [x, y + 1], [x + 1, y + 1], [x - 2, y + 2], [x - 1, y + 2], [x, y + 2], [x + 1, y + 2], [x + 2, y + 2], [x - 1, y + 3], [x, y + 3], [x + 1, y + 3]], flame);
   pts(p, [[x, y + 2], [x, y + 3]], gold);
@@ -57,10 +59,49 @@ const DRAW: Record<string, (p: Painter) => void> = {
     pts(p, [[5, 4], [6, 7], [5, 8]], C('#8a9a6a'));
   },
   // needs
-  food: (p) => { p.ellipse(6, 7, 4, 3, red); p.set(5, 5, redL); p.vline(6, 1, 3, moss); p.set(7, 2, moss); },
-  water: (p) => { for (let y = 2; y < 11; y++) { const w = Math.max(0, Math.round((y - 2) * 0.6)); p.hline(6 - w, 6 + w, y, sky); } p.set(5, 7, skyL); },
-  rest: (p) => { p.ellipse(5, 6, 4, 4, gold); for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) if ((x - 8) ** 2 + (y - 4.5) ** 2 < 11) p.set(x, y, null); },
-  warm: (p) => flameAt(p, 6, 3),
+  food: (p) => grid(p, [ // a round apple: stem, leaf, the dip at the top
+    '............',
+    '.....s......',
+    '.....sll....',
+    '..rrrsrrr...',
+    '.rhhrrrrrr..',
+    '.rhrrrrrrrd.',
+    '.rrrrrrrrrd.',
+    '.rrrrrrrrrd.',
+    '..rrrrrrrd..',
+    '..rrrrrrdd..',
+    '...rrd.rd...',
+    '............'], { s: woodD, l: moss, r: red, h: redL, d: C('#7a2228') }),
+  water: (p) => grid(p, [ // a water drop
+    '............',
+    '.....b......',
+    '.....b......',
+    '....bbb.....',
+    '....bbb.....',
+    '...bbbbb....',
+    '..bhbbbbb...',
+    '..bhbbbbd...',
+    '..bhbbbbd...',
+    '..bbbbbdd...',
+    '...bbddd....',
+    '............'], { b: sky, h: skyL, d: C('#34607e') }),
+  rest: (p) => { // a crescent moon and a z
+    for (let y = 1; y < 11; y++) for (let x = 1; x < 9; x++) if ((x - 4.5) ** 2 + (y - 6.5) ** 2 < 17 && (x - 6.6) ** 2 + (y - 5) ** 2 > 10.5) p.set(x, y, (x + y) % 5 ? C('#f0d878') : gold);
+    pts(p, [[7, 1], [8, 1], [9, 1], [10, 1], [9, 2], [8, 3], [7, 4], [8, 4], [9, 4], [10, 4]], C('#4a5a8a'));
+  },
+  warm: (p) => grid(p, [ // a fire: licking flames, hot heart
+    '............',
+    '.....o......',
+    '.....oo.....',
+    '....ooo..o..',
+    '...oooo.oo..',
+    '...ooyoooo..',
+    '..ooyyyooo..',
+    '..oyyyyyoo..',
+    '..oyywwyyo..',
+    '..ryywwyyr..',
+    '...rryyrr...',
+    '............'], { o: flame, y: gold, w: C('#fff0b0'), r: C('#b8402a') }),
   // menu
   knowledge: (p) => { // a glowing idea: an ember-lit flint
     p.ellipse(6, 5, 3.5, 3.5, gold); p.set(5, 3, paper); p.rect(5, 8, 3, 3, stoneD); p.hline(4, 8, 8, stone);
@@ -90,7 +131,19 @@ const DRAW: Record<string, (p: Painter) => void> = {
   fire: (p) => { flameAt(p, 6, 2); p.hline(3, 9, 9, woodD); p.hline(4, 8, 10, wood); },
   fireout: (p) => { p.hline(3, 9, 9, woodD); p.hline(4, 8, 10, grey); pts(p, [[5, 6], [6, 4], [7, 6], [6, 2]], grey); },
   meat: (p) => { p.ellipse(4, 5, 3, 3, meat); p.set(3, 4, redL); pts(p, [[7, 7], [8, 8], [9, 9], [9, 8], [8, 9]], bone); },
-  sick: (p) => { p.vline(6, 2, 9, red); p.hline(3, 9, 6, red); p.vline(5, 2, 9, red); p.hline(3, 9, 5, red); },
+  sick: (p) => grid(p, [ // a bold red cross
+    '............',
+    '....hhhr....',
+    '....hrrd....',
+    '....hrrd....',
+    '.hhhhrrrrrr.',
+    '.hrrrrrrrrd.',
+    '.hrrrrrrrrd.',
+    '.rddddrrddd.',
+    '....hrrd....',
+    '....hrrd....',
+    '....rddd....',
+    '............'], { r: red, h: redL, d: C('#7a2228') }),
   hungry: (p) => { p.hline(1, 10, 5, wood); p.hline(2, 9, 6, wood); p.hline(3, 8, 7, woodD); },
   cold: (p) => { p.vline(6, 1, 10, skyL); p.hline(1, 10, 6, skyL); p.line(2, 2, 10, 10, skyL); p.line(10, 2, 2, 10, skyL); },
   burial: (p) => { p.ellipse(6, 9, 5, 2, stoneD); p.ellipse(6, 7, 3.5, 2, stone); p.ellipse(6, 5, 2, 1.5, stone); },
