@@ -111,7 +111,7 @@ function societySnapshot(): SocietySnapshot | undefined {
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
     out.uid[k] = s.uid[i]; out.x[k] = s.x[i]; out.y[k] = s.y[i]; out.dir[k] = s.dir[i]; out.moving[k] = s.moving[i];
-    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i]; out.band[k] = (s.bands[s.band[i]]?.color ?? 0) | (s.age[i] >= 15 * YEAR_DAYS ? (worn[s.band[i]] ?? 0) & (s.uid[i] % 3 ? 48 : 32) : 0);
+    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i]; out.band[k] = (s.bands[s.band[i]]?.color ?? 0) | (s.age[i] >= 15 * YEAR_DAYS ? (worn[s.band[i]] ?? 0) & (s.uid[i] % 3 ? 48 : 32) : 0) | (s.bands[s.band[i]]?.chief && s.bands[s.band[i]].leader === i ? 64 : 0);
     const years = s.age[i] / YEAR_DAYS;
     out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
       (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0) | (s.carryMeat[i] > 0.3 ? 64 : 0) |
@@ -147,7 +147,7 @@ function sendPerson() {
   const years = s.age[i] / YEAR_DAYS;
   send({ type: 'person', person: {
     uid: selected, name: s.name[i], age: Math.floor(years), male: s.sex[i] === 1, alive: s.alive[i] === 1,
-    band: (b?.name ?? '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
+    band: (b?.name ?? '') + (b?.chief && b.leader === i ? ' (chief)' : '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
     flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
     task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],

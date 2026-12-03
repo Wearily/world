@@ -16,7 +16,7 @@ const DIRS: Dir[] = ['down', 'up', 'right', 'left'];
 
 const sets = new Map<string, SpriteSet>();
 function setFor(look: number, flags: number, uid: number, band: number): SpriteSet {
-  const role: Role = flags & 4 ? 'elder' : flags & 2 ? 'villager' : flags & 8 ? 'hunter' : 'gatherer';
+  const role: Role = band & 64 ? 'leader' : flags & 4 ? 'elder' : flags & 2 ? 'villager' : flags & 8 ? 'hunter' : 'gatherer';
   const key = `${look}:${role}:${uid % 4}:${band}`;
   let s = sets.get(key);
   if (!s) {
