@@ -166,6 +166,8 @@ export interface Society {
   grief: Float32Array;
   /** happiness (0..1), drifting each day toward what their life gives them (moodFactors); days of gladness left after something good, and what (GLAD) */
   mood: Float32Array; cheer: Float32Array; cheerWhy: Uint8Array;
+  /** a specialist's craft (CRAFT: 0 none, smith, potter, priest, trader): fed from the store, they work at it all day */
+  craft: Uint8Array;
   /** a feeling shown over the head for a moment (EMOTE), and how much longer (days) */
   emote: Uint8Array; emoteT: Float32Array;
   /** the band's customs (rolled per seed, will drift per band): see docs/EARLY-LIFE.md §6 */
@@ -255,6 +257,8 @@ export interface Band {
   league?: number;
   /** mean happiness of its adults (refreshed daily) */
   mood?: number;
+  /** how many of its people work at each craft (by CRAFT index; refreshed daily) */
+  crafts?: number[];
 }
 export type Polity = 'king' | 'temple' | 'league';
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
@@ -457,7 +461,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
-    opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N), mood: new Float32Array(N).fill(0.55), cheer: new Float32Array(N), cheerWhy: new Uint8Array(N),
+    opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N), mood: new Float32Array(N).fill(0.55), cheer: new Float32Array(N), cheerWhy: new Uint8Array(N), craft: new Uint8Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
     bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), woundedBy: new Int32Array(N).fill(-1), captive: new Int32Array(N).fill(-1), captiveDay: new Int32Array(N), defected: new Int32Array(N).fill(-1),
@@ -507,7 +511,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
   s.temper[i] = Math.max(-1, Math.min(1, (r() + r() - 1) * 1.1));
-  s.standing[i] = 0; s.grief[i] = 0; s.mood[i] = 0.55; s.cheer[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0; s.woundedBy[i] = -1; s.captive[i] = -1;
+  s.standing[i] = 0; s.grief[i] = 0; s.mood[i] = 0.55; s.cheer[i] = 0; s.craft[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0; s.woundedBy[i] = -1; s.captive[i] = -1;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -787,6 +791,68 @@ function dailySocial(s: Society, day: number) {
   }
 }
 
+// ── specialists (docs/PROGRESSION.md §4, era 5) ───────────────────────────────
+// A big settled village with a smithy, a kiln, a temple or a market and food to spare frees a few
+// people from foraging and farming: smiths (better blades, sickles and hoes), potters (jars that
+// keep food), priests (the rites: comfort, and the faith grows), traders (more trips, carried by
+// someone who knows the road). They eat from the store, so a lean year sends them back to the
+// fields. Their skill earns them standing: the first gap between people who work the land and
+// people who do not.
+
+export const CRAFT = { smith: 1, potter: 2, priest: 3, trader: 4 } as const;
+export const CRAFT_NAMES = ['', 'smith', 'potter', 'priest', 'trader'];
+const CRAFT_WHY = ['', 'At the forge', 'At the kiln, throwing pots', 'Keeping the rites', 'Minding the market'];
+const CRAFT_AT: StructureKind[][] = [[], ['smithy'], ['kiln'], ['temple', 'shrine'], ['market']];
+
+function specialists(s: Society, day: number) {
+  const r = s.rng;
+  for (const b of s.bands) {
+    const size = bandSize(s, b.id);
+    const have = [0, 0, 0, 0, 0];
+    const mine: number[] = [];
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id) { mine.push(i); if (s.craft[i]) have[s.craft[i]]++; }
+    const c = campOf(s, b);
+    const settled = !!c && c.base && c.left < 0 && !b.move && size >= 30;
+    const store = c ? (c.food + c.dried) / Math.max(1, size) : 0;
+    const want = [0, 0, 0, 0, 0];
+    if (settled && store >= 1.2) {
+      const built = (k: StructureKind) => c!.structures.some((t) => t.kind === k && t.progress >= 1);
+      if (built('smithy')) want[CRAFT.smith] = Math.min(3, Math.floor(size / 25));
+      if (built('kiln')) want[CRAFT.potter] = Math.min(3, Math.floor(size / 30));
+      if (built('temple')) want[CRAFT.priest] = Math.min(3, 1 + Math.floor(size / 50)); else if (built('shrine') && size >= 40) want[CRAFT.priest] = 1;
+      if (built('market')) want[CRAFT.trader] = Math.min(3, Math.floor(size / 35));
+    }
+    const say = (text: string) => { const prev = s.cur; s.cur = b.id; event(s, day, text); s.cur = prev; };
+    // too many (a lean year, the building gone, the band smaller): the youngest go back to the fields
+    const released: number[] = [];
+    for (let k = 1; k < 5; k++) while (have[k] > want[k]) {
+      let y = -1;
+      for (const i of mine) if (s.craft[i] === k && (y < 0 || s.age[i] < s.age[y])) y = i;
+      if (y < 0) break;
+      s.craft[y] = 0; have[k]--; released.push(y);
+      log(s, y, day, `Went back to the fields: the store cannot feed a ${CRAFT_NAMES[k]} now.`);
+    }
+    if (released.length >= 2 && store < 1.2) say(`A lean season at ${b.name}: ${released.map((i) => s.name[i]).join(' and ')} put down their crafts and went back to the fields.`);
+    // too few: the most able take it up (for the rites, the old; for the rest, those in their prime)
+    for (let k = 1; k < 5; k++) while (have[k] < want[k]) {
+      let best = -1, bv = -Infinity;
+      for (const i of mine) {
+        if (s.craft[i] || s.age[i] < 18 * YEAR || s.age[i] > 60 * YEAR || i === b.leader || s.captive[i] >= 0 || s.pregnant[i] > 0) continue;
+        const v = (k === CRAFT.priest ? s.age[i] / YEAR / 40 : 1 - Math.abs(s.age[i] / YEAR - 32) / 30) + s.standing[i] + r() * 0.5 - s.hunterPref[i] * 0.5;
+        if (v > bv) { bv = v; best = i; }
+      }
+      if (best < 0) break;
+      s.craft[best] = k; have[k]++;
+      log(s, best, day, `Became the ${CRAFT_NAMES[k]} of ${b.name}: the store feeds me, and I work at it all day.`);
+      if (first(s, `craft${k}:${b.id}`)) say(`${s.name[best]} became the first ${CRAFT_NAMES[k]} of ${b.name}, fed from the store and freed from the fields.`);
+    }
+    b.crafts = have;
+    // skill earns standing; the rites strengthen the faith
+    for (const i of mine) if (s.craft[i]) s.standing[i] = Math.min(1, s.standing[i] + 0.002);
+    if (have[CRAFT.priest]) markWay(b.culture, 'faith', 0.004 * have[CRAFT.priest]);
+  }
+}
+
 // ── happiness ─────────────────────────────────────────────────────────────────
 // Each person's mood drifts toward what their life actually gives them: food, water, warmth,
 // health, the people they love and the ones they quarrel with, respect, freedom, rest, shelter,
@@ -798,7 +864,7 @@ export const GLAD = { paired: 1, child: 2, feast: 3, free: 4, harvest: 5 } as co
 const GLAD_WHY = ['', 'newly paired', 'a new child', 'the feast', 'free again', 'a good harvest'];
 export function glad(s: Society, i: number, why: number, days: number) { if (days >= s.cheer[i]) { s.cheer[i] = days; s.cheerWhy[i] = why; } }
 
-interface BandMood { hunger: number; fear: boolean; sick: boolean; crowd: number; shelter: boolean; house: boolean; ale: boolean; winter: boolean }
+interface BandMood { hunger: number; fear: boolean; sick: boolean; crowd: number; shelter: boolean; house: boolean; ale: boolean; winter: boolean; rites: boolean }
 function bandMoodCtx(s: Society, b: Band, day: number): BandMood {
   const c = campOf(s, b);
   const size = bandSize(s, b.id);
@@ -812,6 +878,7 @@ function bandMoodCtx(s: Society, b: Band, day: number): BandMood {
     house: done('house') || done('longhouse'),
     ale: bt(b, 'brewing'),
     winter: Math.floor((day % DAYS_PER_YEAR) / DAYS_PER_SEASON) === 3,
+    rites: (b.crafts?.[CRAFT.priest] ?? 0) > 0,
   };
 }
 
@@ -855,6 +922,7 @@ export function moodFactors(s: Society, i: number, day: number, ctx?: BandMood):
     if (x.crowd > 1) add('crowded', -Math.min(0.12, (x.crowd - 1) * 0.15));
     if (x.winter && !x.shelter) add('no warm shelter', -0.08); else if (x.house) add('a good house', 0.04);
     if (x.ale && adult) add('ale', 0.03);
+    if (x.rites) add('the rites', 0.03);
   }
   return f;
 }
@@ -1412,7 +1480,7 @@ function strength(s: Society, b: Band): number {
     n += s.sex[i] === 1 ? 1 : 0.5;
     mask |= s.knows[i]; mask2 |= s.knows2[i];
   }
-  n *= (bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (b.polity === 'king' ? 1.25 : 1) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; a king's war band; riders
+  n *= (bt(b, 'bronze') ? 1.35 : bt(b, 'arsenic') ? 1.25 : mask2 & K2.copper ? 1.15 : 1) * (b.chief ? 1.2 : 1) * (b.polity === 'king' ? 1.25 : 1) * (1 + 0.06 * Math.min(3, b.crafts?.[CRAFT.smith] ?? 0)) * (bt(b, 'riding') ? 1.1 : 1); // metal blades; a chief's men answer one call; a king's war band; riders
   const c = campOf(s, b);
   return n * (knows(mask, K.bow) ? 1.3 : 1) * (knows(mask, K.dogs) ? 1.1 : 1) * (c?.base ? 1.3 : 1) * (c?.structures.some((t) => t.kind === 'wall' && t.progress >= 1) ? 1.9 : c?.structures.some((t) => t.kind === 'palisade' && t.progress >= 1) ? 1.5 : 1);
 }
@@ -1526,7 +1594,7 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
     }
     // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
     const reach = 60 * (bt(a, 'wheel') || bt(b, 'wheel') ? 1.4 : 1) * (bt(a, 'sail') || bt(b, 'sail') ? 1.5 : 1) * (bt(a, 'riding') || bt(b, 'riding') ? 1.3 : 1);
-    if (d < reach && aff > 0.1 && r() < 0.1 * (bt(a, 'market') || bt(b, 'market') ? 1.6 : 1) * (a.league !== undefined && a.league === b.league ? 1.5 : 1) * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
+    if (d < reach && aff > 0.1 && r() < 0.1 * (bt(a, 'market') || bt(b, 'market') ? 1.6 : 1) * (a.league !== undefined && a.league === b.league ? 1.5 : 1) * (a.crafts?.[CRAFT.trader] || b.crafts?.[CRAFT.trader] ? 1.3 : 1) * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -1874,7 +1942,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   phaseNow = phase;
   ecoRef = eco;
   const daily = tick % TICKS_PER_DAY === Math.floor(TICKS_PER_DAY * 0.25);
-  if (daily) { computeFamilies(s); dailySocial(s, day); moodDaily(s, day); }
+  if (daily) { computeFamilies(s); dailySocial(s, day); moodDaily(s, day); specialists(s, day); }
   for (const b of s.bands) {
     useBand(s, b);
     if (bandSize(s, b.id) === 0) continue;
@@ -1904,7 +1972,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // food keeps far better in the cold (frozen meat, dried berries)
     const ct = tileOf(w, c.x, c.y);
     const cold = ct >= 0 && w.temperature[ct] + season < 0.25;
-    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1) * (bt(s.bands[s.cur], 'salt') ? 0.75 : 1) * (bt(s.bands[s.cur], 'cheese') ? 0.85 : 1) * (bt(s.bands[s.cur], 'tally') ? 0.9 : 1) * (s.bands[s.cur]?.polity === 'temple' ? 0.85 : 1); // pits, pots, kiln-fired jars, salt, cheese and a counted store keep food longer
+    const cache = (bandKnows(s, K.caching) ? 0.6 : 1) * (bandKnows(s, K.pottery) ? 0.75 : 1) * (c.structures.some((t) => t.kind === 'granary' && t.progress >= 1) ? 0.5 : 1) * (c.structures.some((t) => t.kind === 'kiln' && t.progress >= 1) ? 0.8 : 1) * (bt(s.bands[s.cur], 'salt') ? 0.75 : 1) * (bt(s.bands[s.cur], 'cheese') ? 0.85 : 1) * (bt(s.bands[s.cur], 'tally') ? 0.9 : 1) * (s.bands[s.cur]?.polity === 'temple' ? 0.85 : 1) * (s.bands[s.cur]?.crafts?.[CRAFT.potter] ? 0.9 : 1); // pits, pots, kiln-fired jars, salt, cheese and a counted store keep food longer
     c.food = Math.max(0, c.food - c.food * (cold ? 0.02 : 0.07) * cache * DAY);
     // raw meat goes off in days in the warm; dried meat keeps through the winter
     c.meat = Math.max(0, c.meat - c.meat * (cold ? 0.06 : 0.25) * DAY);
@@ -2235,6 +2303,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   // summer and autumn: hunters go out for hides as well as meat (tents, winter clothes)
   if (adult && c.hides < 6 && phase > 0.2 && phase < 0.75 && dp > 0.16 && dp < 0.7 && busy(s, Task.Hunt) < 2) options.push([Task.Hunt, 0.25 + s.hunterPref[i] * 0.45, 'Hunting for hides']);
   if (adult && !night && dp < 0.78) options.push([Task.Knap, 0.25 + r() * 0.15, 'Making stone tools']);
+  if (s.craft[i] && adult && !night && dp > 0.16 && dp < 0.78) options.push([Task.Knap, 0.85, CRAFT_WHY[s.craft[i]]]); // the specialist's day: at the forge, the kiln, the temple, the market
   if (dp > 0.8 || dp < 0.16) options.push([Task.Socialize, 0.45, 'Evening at the fire']);
   options.push([Task.Idle, 0.2, 'Resting']);
   options.sort((a, b) => b[1] + r() * 0.08 - a[1]);
@@ -2379,6 +2448,17 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
     c.base = true;
     event(s, day, 'They chose this place for their winter home and began to dig pit houses.');
   }
+  // the other way to stop moving: in rich country no one needs to dig in for the winter, but where
+  // the fish run and the nuts and roots never fail, a place they keep coming back to becomes home
+  // (the Natufians, the Jomon, the salmon rivers): a remembered place, visited again and again,
+  // still rich, with food put by
+  if (!c.base && stayed >= 5 && s.forage > 0.45 && c.food + c.dried >= adults.length * 1 && !oldBase(s, c.x, c.y, 60)) {
+    const p = s.places.find((q) => Math.hypot(q.x - c.x, q.y - c.y) < 5 && q.visits >= 4);
+    if (p && r() < s.pace / 30) {
+      c.base = true;
+      event(s, day, 'They kept coming back to this place, where the food never failed; now they stay: their first home.');
+    }
+  }
   // dogs: wolves scavenge round a camp with a midden; one day a pup is raised by the fire
   if (!knows(mask, K.dogs) && stayed >= 6 && s.marks.some((m) => m.kind === 'midden' && Math.hypot(m.x - c.x, m.y - c.y) < 25)) {
     let wolf = false;
@@ -2471,7 +2551,7 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
-      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1);
+      const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)); // metal sickles and hoes
       c.food += crop;
       s.foodIn += crop;
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
@@ -2675,7 +2755,7 @@ function sendTrader(s: Society, from: Band, to: Band, cf: Camp, ct: Camp, day: n
     if (!s.alive[i] || s.band[i] !== from.id || s.age[i] < ADULT || s.age[i] > 50 * YEAR || s.pregnant[i] > 0 || s.visiting[i] >= 0) continue;
     const t = s.task[i];
     if (t === Task.Hunt || t === Task.Travel || t === Task.Flee || t === Task.Build || t === Task.Scout || s.energy[i] < 0.5 || s.health[i] < 0.6) continue;
-    const v = s.standing[i] + s.rng() * 0.3; // a known face trades best
+    const v = s.standing[i] + s.rng() * 0.3 + (s.craft[i] === CRAFT.trader ? 1 : 0); // the trader, or a known face
     if (v > best) { best = v; who = i; }
   }
   if (who < 0) return false;
@@ -3016,7 +3096,7 @@ function tallyWays(s: Society) {
     if (!member(s, i) || s.age[i] < ADULT || s.task[i] === Task.Sleep) continue;
     t[0]++;
     const k = s.task[i];
-    if (k === Task.Fish) t[1]++; else if (k === Task.Hunt || k === Task.Scavenge || k === Task.Dry) t[2]++; else if (k === Task.Knap) t[3]++; else if (k === Task.Tend) t[4]++;
+    if (k === Task.Fish) t[1]++; else if (k === Task.Hunt || k === Task.Scavenge || k === Task.Dry) t[2]++; else if (k === Task.Knap && s.craft[i] !== CRAFT.priest && s.craft[i] !== CRAFT.trader) t[3]++; else if (k === Task.Tend) t[4]++; // priests and traders show in faith and trade, not craft
   }
 }
 
@@ -3918,7 +3998,9 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     case Task.Knap: {
       if (!c) break;
       let [hx, hy] = campSpot(s, i);
-      if (s.task[i] === Task.Knap) {
+      const shop = s.craft[i] && s.task[i] === Task.Knap ? c.structures.find((t) => CRAFT_AT[s.craft[i]].includes(t.kind) && t.progress >= 1) : undefined;
+      if (shop) { hx = shop.x + ((i % 3) - 1) * 0.6; hy = shop.y + 0.7; }
+      else if (s.task[i] === Task.Knap) {
         // stone is worked at the knapping floor, a little downwind of the hearth; flakes pile up
         let floor = c.structures.find((t) => t.kind === 'knap');
         if (!floor) {
@@ -4543,7 +4625,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { polityDaily, moodDaily, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { polityDaily, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
