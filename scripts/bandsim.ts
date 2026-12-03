@@ -8,7 +8,7 @@ import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { ALL_KNOWLEDGE } from '../src/sim/knowledge.ts';
-import { TASK_NAMES, bandEra, bandSize, landKnownShare, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
+import { TASK_NAMES, bandEra, bandSize, landKnownShare, personKnows, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
 import { generateWorld } from '../src/sim/worldgen.ts';
 
 const seed = process.argv[2] ?? 'adrian';
