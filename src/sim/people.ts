@@ -1282,13 +1282,13 @@ function bandRelations(s: Society, day: number) {
     //   keep them friendly; once those are dead, a daughter band is just a neighbour;
     // - pressure on the same land (the wild food round both homes stripped, hunger) sours them;
     // - one going hungry next to one with full stores breeds envy;
-    // - the leaders' tempers: fierce ones make enemies, peaceable ones friends; a league binds them.
+    // - the leaders' tempers: fierce ones make enemies, peaceable ones friends; a league or an alliance binds them.
     const ta = leadTemper(s, a) + leadTemper(s, b);
     const dd = ca && cb ? Math.hypot(ca.x - cb.x, ca.y - cb.y) : 999;
     const close = dd < 50;
     const pressure = close ? Math.min(1, Math.max(0, ((a.stress ?? 0) + (b.stress ?? 0) - 0.3) / 0.9)) : 0;
     const envy = close && (hunger(s, a) > 0.3) !== (hunger(s, b) > 0.3) ? 0.15 : 0;
-    const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0);
+    const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0) + (a.allies?.includes(b.id) ? 0.3 : 0);
     shiftAffinity(s, a.id, b.id, (target - ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2) * 0.025);
     if (!ca || !cb) continue;
     const d = dd;
@@ -3708,7 +3708,7 @@ function diplomacyDaily(s: Society, w: WorldData, day: number) {
     for (const k of [...(a.allies ?? [])]) {
       const b = s.bands[k];
       if (!b || !bandSize(s, k) || !na) { if (b) unally(a, b); else a.allies = a.allies?.filter((x) => x !== k); continue; }
-      if (Math.min(a.affinity[k] ?? 0, b.affinity[a.id] ?? 0) < 0.15 || grudgeOf(a, k) >= 0.5 || grudgeOf(b, a.id) >= 0.5) {
+      if (Math.min(a.affinity[k] ?? 0, b.affinity[a.id] ?? 0) < 0.05 || grudgeOf(a, k) >= 0.5 || grudgeOf(b, a.id) >= 0.5) {
         unally(a, b);
         say(`The alliance between ${a.name} and ${b.name} is over: they no longer trust each other.`);
       } else shiftAffinity(s, a.id, k, 0.015);
