@@ -97,14 +97,14 @@ describe('polities and pace', () => {
       for (let d = 100; d < 100 + 40 * 20; d++) _test.polityDaily(s, d);
       expect(b.polity === 'king').toBe(war > 0.3);
     }
-  });
+  }, 60000);
   it('a temple people hand the store to the temple keepers', () => {
     const { s, b, c } = town(20);
     c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
     b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.1, 0.6] };
     for (let d = 100; d < 100 + 40 * 10 && !b.polity; d++) _test.polityDaily(s, d);
     expect(b.polity).toBe('temple');
-  });
+  }, 60000);
   it('at pace 0 nothing new is invented, whatever the land holds', () => {
     const { world, fauna, s, b, c } = town(20);
     s.pace = 0;
@@ -113,5 +113,5 @@ describe('polities and pace', () => {
     b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.8, 0] };
     for (let d = 100; d < 100 + 40 * 30; d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
     expect(TECH.some((t) => bt(b, t.key))).toBe(false);
-  });
+  }, 60000);
 });

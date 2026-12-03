@@ -27,6 +27,7 @@ export interface CardHooks {
 export class PersonCard {
   private knownScroll = { uid: -1, top: 0 };
   private box = el('div', { position: 'fixed', left: '10px', bottom: '10px', width: '400px', display: 'none', pointerEvents: 'auto', zIndex: '15', font: `${T.body} ${font}`, color: UI.text });
+  private moodWhy: string[] = [];
   private shownKey = '';
 
   constructor(private hooks: CardHooks) { document.body.appendChild(this.box); }
@@ -72,14 +73,14 @@ export class PersonCard {
     // needs (filled in by bars())
     const needs = el('div', { display: 'flex', flexDirection: 'column', gap: '4px' });
     needs.dataset.needs = '1';
-    for (const [k, ic, name, color] of [['food', 'food', 'Fed', UI.berry], ['water', 'water', 'Water', UI.sky], ['rest', 'rest', 'Rested', UI.gold], ['warm', 'warm', 'Warm', UI.ochre], ['health', 'sick', 'Health', UI.moss]] as const) {
+    for (const [k, ic, name, color] of [['food', 'food', 'Fed', UI.berry], ['water', 'water', 'Water', UI.sky], ['rest', 'rest', 'Rested', UI.gold], ['warm', 'warm', 'Warm', UI.ochre], ['health', 'sick', 'Health', UI.moss], ['mood', 'love', 'Happiness', '#d4708a']] as const) {
       const track = el('div', { flex: '1', height: '36px', position: 'relative' });
       frame(track, inset());
       const fill = el('div', { position: 'absolute', left: '0', top: '0', bottom: '0', width: '0%', background: color, boxShadow: 'inset 0 3px 0 rgba(255,255,255,0.35)' });
       fill.dataset.bar = k;
       track.appendChild(fill);
       const row = el('div', { display: 'flex', alignItems: 'center', gap: '6px' }, undefined, img(icon(ic), 8), track);
-      row.onmouseenter = () => this.hooks.tip(row, [name]);
+      row.onmouseenter = () => this.hooks.tip(row, k === 'mood' ? [name, ...(this.moodWhy.length ? this.moodWhy.map((w) => (w[0] === '+' ? '▲ ' : '▼ ') + w.slice(1)) : ['nothing much either way'])] : [name]);
       row.onmouseleave = () => this.hooks.untip();
       needs.appendChild(row);
     }
@@ -119,7 +120,8 @@ export class PersonCard {
   }
 
   private bars(p: PersonDetail) {
-    const v: Record<string, number> = { food: p.energy, water: 1 - p.thirst, rest: 1 - p.fatigue, warm: 1 - Math.min(1, p.cold * 2), health: p.health };
+    this.moodWhy = p.moodWhy;
+    const v: Record<string, number> = { mood: p.mood, food: p.energy, water: 1 - p.thirst, rest: 1 - p.fatigue, warm: 1 - Math.min(1, p.cold * 2), health: p.health };
     for (const f of this.box.querySelectorAll<HTMLElement>('[data-bar]')) f.style.width = `${Math.round(Math.max(0, Math.min(1, v[f.dataset.bar!] ?? 0)) * 100)}%`;
   }
 }

@@ -178,7 +178,14 @@ None of these is required. A seed may end in a collapse that returns the island 
 Innovation also rises on its own with population, contact and records, because more people roll the dice and writing keeps what they find. The default will be tuned from long runs, aiming at bronze around game year 250–400 on a tin island rather than 150.
 
 **Simulation LOD (design, next):**
-1. **Cheap wins first.** Profile the per-tick and daily loops. Several are O(people²) or O(people × bands), e.g. kin counting in `bandRelations` and `bandSize` calls inside loops. Cache per-band member lists once a tick.
+1. **Cheap wins first.** Measured 2026-12-03, at 400 people in 4 bands:
+   - People cost ~1.1 ms/tick (~3 µs per person per tick); animals ~1.8 ms; ecology ~0.25 ms.
+   - **At the current cap (400) people are not the bottleneck; animals are.**
+   - The daily tick spiked (~80 ms) because the split check built a family-opinion table on every call. It is now weighed only every third day, over member lists: about 30–50 ms worst.
+   - What breaks past 400 people:
+     - `opinion` is a dense N×N matrix (5,000 people = 100 MB): it must become sparse (each person's ~30 strongest ties).
+     - `stepBand` loops over everyone once per band (O(people × bands)): use per-band member lists.
+     - `bandRelations` counts kin across bands in O(people²).
 2. **Home-day people.** In a settled band past about 40 people, members whose day is spent at home are not steered tick by tick. That covers fields, gathering near home, crafts, building, childcare and the old. Instead their day resolves once, from the same ecology fields and the same per-day yields as the full model: the food they bring in, wood, water, wear on the home paths, fatigue and needs. They stay individuals, with age, family, health, knowledge, opinions and diary; only their footsteps are skipped. The renderer animates them as puppets walking between home and their work spot, so a village still looks alive.
 3. **Always full:** leaders, chiefs, hunters and hunting parties (they meet real animals), fishers out, traders, visitors, scouts, war parties, people on a trek, and anyone fleeing or fighting.
 4. **Deterministic.** Which people are simplified depends only on the sim state (band size, era, task), never on the camera, so the same seed still gives the same history.
