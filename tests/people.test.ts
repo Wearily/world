@@ -54,5 +54,13 @@ describe('people (the founding band)', () => {
       expect(bad).toBeLessThanOrEqual(1);
     });
     it('keeps a chronicle', () => expect(soc.events.length).toBeGreaterThan(2));
+    it('keeps annals: deaths by cause add up, and the leaders are listed', () => {
+      expect(soc.annals.length).toBeGreaterThanOrEqual(1);
+      const sum = (k: 'starved' | 'ill' | 'killed') => soc.annals.reduce((a, y) => a + (y[k] ?? 0), 0);
+      for (const k of ['starved', 'ill', 'killed'] as const) expect(sum(k)).toBeGreaterThanOrEqual(0);
+      expect(sum('killed')).toBeLessThanOrEqual(soc.deaths[6]);
+      expect(sum('ill')).toBeLessThanOrEqual(soc.deaths[5]);
+      expect(soc.bands[0].reigns?.length ?? 0).toBeGreaterThanOrEqual(1);
+    });
   });
 });

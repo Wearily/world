@@ -294,7 +294,7 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 8: Legibility (the thinking is visible). Cap: none
 
-- **History view** (built: people by year with an era strip, in the Chronicle):
+- **History view** (built: people by year with an era strip, and years of war, plague and famine marked along the top, in the Chronicle; each band's last rulers in the Bands view):
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
 - **Family trees and dynasties** on the person card.
