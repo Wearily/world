@@ -53,7 +53,7 @@ export function showSpriteSheet(app: Application) {
   const crowdY = top + ROLES.length * cellH + 40;
   label('random tribe (skin × hair × style × role)', 20, crowdY - 26);
   for (let i = 0; i < 18; i++) {
-    const set = bakeTribesman(randomLook(rand, i % 9 === 0 ? 'leader' : i % 7 === 0 ? 'elder' : undefined));
+    const set = bakeTribesman({ ...randomLook(rand, i % 9 === 0 ? 'leader' : i % 7 === 0 ? 'elder' : undefined), hide: i % 4, band: i % 8, shells: i % 3 === 1, ochre: i % 4 === 2 });
     const s = new Sprite(set.down[0]);
     s.scale.set(SCALE);
     s.position.set(20 + i * cellW, crowdY);

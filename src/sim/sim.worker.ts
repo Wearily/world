@@ -105,11 +105,13 @@ function societySnapshot(): SocietySnapshot | undefined {
   // bands that keep dogs: some of their adults have one at heel
   const dogs = new Set<number>();
   for (let i = 0; i < s.n; i++) if (s.alive[i] && s.knows[i] & K.dogs) dogs.add(s.band[i]);
+  // goods worn: adults of bands with shells to spare wear necklaces, with ochre some paint their faces
+  const worn = s.bands.map((b) => { const g = s.camps[b.camp]?.goods; return g ? (g.shells >= 3 ? 16 : 0) | (g.ochre >= 2 ? 32 : 0) : 0; });
   let k = 0;
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
     out.uid[k] = s.uid[i]; out.x[k] = s.x[i]; out.y[k] = s.y[i]; out.dir[k] = s.dir[i]; out.moving[k] = s.moving[i];
-    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i]; out.band[k] = s.bands[s.band[i]]?.color ?? 0;
+    out.task[k] = s.task[i]; out.look[k] = s.look[i]; out.emote[k] = s.emote[i]; out.band[k] = (s.bands[s.band[i]]?.color ?? 0) | (s.age[i] >= 15 * YEAR_DAYS ? (worn[s.band[i]] ?? 0) & (s.uid[i] % 3 ? 48 : 32) : 0);
     const years = s.age[i] / YEAR_DAYS;
     out.flags[k] = (s.sex[i] ? 1 : 0) | (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) |
       (s.hunterPref[i] > 0.5 || s.task[i] === Task.Hunt ? 8 : 0) | (s.carryFood[i] > 0.3 ? 16 : 0) | (s.carryWood[i] > 0.3 ? 32 : 0) | (s.carryMeat[i] > 0.3 ? 64 : 0) |
