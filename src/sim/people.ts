@@ -4276,8 +4276,12 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
           const give = firstGap(s, i, j), get = firstGap(s, j, i);
           if (give >= 0 || get >= 0) {
             const [from, to, k] = give >= 0 && (get < 0 || s.rng() < 0.5) ? [i, j, give] : [j, i, get];
+            // news only when it is new to the learner's band (a child picking up what their own people know is not)
+            let known = false;
+            for (let q = 0; q < s.n && !known; q++) if (q !== to && s.alive[q] && s.band[q] === s.band[to] && hasK(s, q, k)) known = true;
             giveK(s, to, k);
-            event(s, day, `${s.name[to]} learned ${ALL_KNOWLEDGE[k].name.toLowerCase()} from ${s.name[from]} of ${s.bands[s.band[from]].name}.`);
+            const text = `${s.name[to]} learned ${ALL_KNOWLEDGE[k].name.toLowerCase()} from ${s.name[from]} of ${s.bands[s.band[from]].name}.`;
+            if (known) log(s, to, day, text); else event(s, day, text);
           }
         }
       }
