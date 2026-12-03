@@ -10,6 +10,10 @@ export function showUiKit() {
   link.rel = 'stylesheet';
   link.href = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap';
   document.head.appendChild(link);
+  // Pixelify Sans joins fi/fl into one glyph that reads as an A ('Aint', 'Arewood'): no ligatures
+  const noLig = document.createElement('style');
+  noLig.textContent = '* { font-variant-ligatures: none !important; }'; // inline font shorthands reset it per element
+  document.head.appendChild(noLig);
   // the game page locks scrolling; this page scrolls
   for (const e of [document.documentElement, document.body]) Object.assign(e.style, { margin: '0', overflow: 'auto', height: 'auto', background: '#1c2414' });
   const app = document.getElementById('app');

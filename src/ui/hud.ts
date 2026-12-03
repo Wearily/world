@@ -41,6 +41,10 @@ export class Hud {
     link.rel = 'stylesheet';
     link.href = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap';
     document.head.appendChild(link);
+    // Pixelify Sans joins fi/fl into one glyph that reads as an A ('Aint', 'Arewood'): no ligatures
+    const noLig = document.createElement('style');
+    noLig.textContent = '* { font-variant-ligatures: none !important; }'; // inline font shorthands reset it per element
+    document.head.appendChild(noLig);
     frame(this.tip, paperCard(), 2);
     // the menu: icon buttons, top-left
     const bar = el('div', { position: 'fixed', left: '10px', top: '10px', display: 'flex', gap: '6px', pointerEvents: 'auto' });
@@ -204,6 +208,7 @@ export class Hud {
         el('div', { minWidth: '180px' }, undefined,
           el('div', { font: `600 ${T.body} ${font}` }, b.name),
           b.leader ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Led by ${b.leader}`) : el('div', {}),
+          b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}`)),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);
