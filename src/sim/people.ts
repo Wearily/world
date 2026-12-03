@@ -196,6 +196,8 @@ export interface Band {
   tradition: Society['tradition']; places: Place[];
   /** the one it listens to (person index, −1 none) and their name (for the chronicle) */
   leader?: number; leaderName?: string;
+  /** where to go back to when a gathering ends (its home camp, if it had one) */
+  returnTo?: { x: number; y: number } | null;
   /** the land it knows (cells of RC tiles: 0 unknown, 1 heard of, 2 seen, 3 walked) */
   range: Uint8Array;
   /** pressure to leave (0..1, remembered over a season), scouts out, their last word, when last sent */
@@ -512,7 +514,11 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
     }
     home.structures = home.structures.filter((t) => !lasting(t.kind));
     home.base = false;
-    event(s, day, c.structures.some((t) => t.kind === 'house') ? 'They came home to their houses.' : 'They came home to their pit houses.');
+    const houses = c.structures.some((t) => t.kind === 'house') ? 'houses' : 'pit houses';
+    if (home.band !== s.cur) {
+      event(s, day, `They moved into the empty ${houses} that ${s.bands[home.band]?.name ?? 'another band'} had left, and set about mending them.`);
+      for (const t of c.structures) if (t.kind !== 'field') t.progress = Math.min(t.progress, 0.85);
+    } else event(s, day, `They came home to their ${houses}.`);
   }
   if (prev) {
     prev.left = day; prev.fire = 0;
@@ -740,6 +746,13 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
       if (!b) continue;
       useBand(s, b);
       event(s, day, early ? 'Old grudges flared at the gathering; it broke up early.' : 'The gathering broke up; the bands went their own ways.');
+      // those who walked over from a home go back to it (the stay-at-homes' visitors walk back alone)
+      const c = s.camps[s.camp], home = b.returnTo;
+      if (home && c && !s.move && Math.hypot(c.x - home.x, c.y - home.y) > 4) {
+        s.move = { x: home.x, y: home.y, shelter: 0, ember: c.fire > 0, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [] };
+        event(s, day, 'They set off home tomorrow.');
+      }
+      b.returnTo = null;
       keepBand(s, b);
     }
     s.gathering = null;
@@ -761,7 +774,8 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
   const spot = caller.places.filter((p) => p.season === 1 && Math.hypot(p.x - cc.x, p.y - cc.y) < 40).sort((a, b) => b.yield - a.yield)[0];
   // a standing stone near the caller is where the bands meet (the ancestors' place)
   const stone = stoneNear(s, cc.x, cc.y, 40);
-  const gx = stone ? stone.x + 3 : spot ? spot.x : cc.x, gy = stone ? stone.y + 2 : spot ? spot.y : cc.y;
+  const atHome = isHome(cc) && !(stone && Math.hypot(stone.x - cc.x, stone.y - cc.y) < 15);
+  const gx = atHome ? cc.x : stone ? stone.x + 3 : spot ? spot.x : cc.x, gy = atHome ? cc.y : stone ? stone.y + 2 : spot ? spot.y : cc.y;
   const grieving = (b: Band) => { for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === b.id && s.grief[i] > 1) return true; return false; };
   const comers = live.filter((b) => {
     if (b.id === caller.id) return false;
@@ -774,7 +788,7 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
   if (!comers.length) return; // nobody came this time; maybe later in the summer
   s.lastGathering = year;
   s.gathering = { x: gx, y: gy, host: caller.id, until: day + 6 + Math.floor(r() * 7), bands: [caller.id, ...comers.map((b) => b.id)], year, feasted: false, stone: !!stone };
-  const placeName = stone ? `the standing stone of ${stone.name}` : spot ? 'the rich summer ground they know' : `the camp of ${caller.name}`;
+  const placeName = atHome ? `the houses of ${caller.name}` : stone ? `the standing stone of ${stone.name}` : spot ? 'the rich summer ground they know' : `the camp of ${caller.name}`;
   // everyone (the caller too, if the place is elsewhere) breaks camp tomorrow and camps near the spot
   [caller, ...comers].forEach((b, k) => {
     useBand(s, b);
@@ -782,6 +796,15 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
     else event(s, day, `The band agreed to go to the gathering called by ${caller.name}.`);
     const c = campOf(s, b)!;
     if (k === 0 && Math.hypot(c.x - gx, c.y - gy) < 3) { keepBand(s, b); return; }
+    // people with a home don't pack it up: a few go as their band's guests, the rest stay
+    if (isHome(c) && Math.hypot(c.x - gx, c.y - gy) > 3) {
+      const host = k === 0 ? null : caller;
+      const go = [...Array(s.n).keys()].filter((i) => member(s, i) && s.age[i] >= ADULT && s.health[i] > 0.6 && s.visiting[i] < 0).sort(() => r() - 0.5).slice(0, 3);
+      if (host) for (const i of go) { s.visiting[i] = host.id; s.visitT[i] = 0; s.visitDay[i] = day; set(s, i, Task.Visit, `At the gathering of ${host.name}`); log(s, i, day, `Went to the gathering of ${host.name} for our people.`); }
+      event(s, day, host ? `${go.map((i) => s.name[i]).join(', ')} went for the band; the rest stayed with the houses.` : 'They stayed with their houses; the others come to them.');
+      keepBand(s, b); return;
+    }
+    b.returnTo = c.base && c.structures.some((t) => lasting(t.kind)) ? { x: c.x, y: c.y } : null;
     const a = (k / (comers.length + 1)) * Math.PI * 2 + r();
     let x = gx + Math.cos(a) * (k === 0 ? 0 : 8), y = gy + Math.sin(a) * (k === 0 ? 0 : 8);
     if (!dryGround(w, x, y, 1)) { x = gx + Math.cos(a + 1.5) * 9; y = gy + Math.sin(a + 1.5) * 9; }
@@ -789,6 +812,9 @@ function gatherings(s: Society, w: WorldData, day: number, phase: number) {
     keepBand(s, b);
   });
 }
+
+/** A real home: a base with a finished house or pit house standing. */
+const isHome = (c: Camp | undefined) => !!c && !!c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress >= 1);
 
 /** When everyone has arrived: a feast if there is food for one, and the bands warm to each other. */
 function feast(s: Society, day: number) {
@@ -1481,6 +1507,44 @@ function planShelters(s: Society, w: WorldData, c: Camp) {
   }
 }
 
+/**
+ * Once a day at the current camp: empty homes within a short walk (the band's own old ones, or
+ * others' it may claim) are taken over. Families still under boughs or hides move into the empty
+ * houses (their old shelter comes down); fields, store, pen and racks are taken in too. Slumped
+ * roofs are mended by the builders like anything half built.
+ */
+function adoptNearby(s: Society, c: Camp, day: number) {
+  if (c.left >= 0 || c.shelter !== 0 || s.move) return;
+  const taken: Structure[] = [];
+  let from: Camp | null = null;
+  for (const o of s.camps) {
+    if (o === c || o.left < 0 || !o.structures.some((t) => lasting(t.kind) && t.kind !== 'palisade')) continue;
+    if (Math.hypot(o.x - c.x, o.y - c.y) > 10 || !claimable(s, o)) continue;
+    for (const t of o.structures) if (lasting(t.kind) && t.kind !== 'palisade' && !(t.kind === 'pen' && c.structures.some((u) => u.kind === 'pen')) && !(t.kind === 'granary' && c.structures.some((u) => u.kind === 'granary'))) { taken.push(t); if (!from) from = o; }
+    o.structures = o.structures.filter((t) => !taken.includes(t));
+    if (!o.structures.some((t) => lasting(t.kind))) o.base = false;
+  }
+  if (!taken.length) return;
+  // the houses go to families with the poorest roofs first
+  const sizes = familySizes(s);
+  const rank = (k: string) => (k === 'house' ? 3 : k === 'pithouse' ? 2 : k === 'tent' ? 1 : 0);
+  const roofs = taken.filter((t) => t.kind === 'house' || t.kind === 'pithouse').sort((a, b) => rank(b.kind) - rank(a.kind));
+  for (const t of roofs) t.owner = -1;
+  const fams = [...sizes.entries()].filter(([, n]) => n >= 2).map(([f]) => f)
+    .map((f) => ({ f, own: c.structures.find((t) => isShelter(t.kind) && t.owner === f) }))
+    .sort((a, b) => rank(a.own?.kind ?? '') - rank(b.own?.kind ?? ''));
+  for (const { f, own } of fams) {
+    const better = roofs.find((t) => t.owner === -1 && rank(t.kind) > rank(own?.kind ?? ''));
+    if (!better) continue;
+    better.owner = f;
+    if (own) { if (own.kind === 'tent' && own.progress >= 1) c.hides += TENT_HIDES; c.structures.splice(c.structures.indexOf(own), 1); }
+  }
+  c.structures.push(...taken);
+  if (roofs.length || taken.some((t) => t.kind === 'field')) c.base = true;
+  const what = roofs.length ? `${roofs.length > 1 ? `${roofs.length} empty houses` : 'an empty house'}` : 'the empty fields and stores';
+  event(s, day, `They took over ${what} beside their camp${from && from.band !== s.cur ? `, left by ${s.bands[from.band]?.name ?? 'another band'}` : ''}.`);
+}
+
 function planBeds(s: Society, w: WorldData, c: Camp) {
   if (c.shelter === 0) return; // in the open they sleep under lean-tos and tents (planShelters)
   const want = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.age[i] > 12 * YEAR).length;
@@ -1526,6 +1590,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { maybeSplit(s, w, eco, fauna, b, day); maybeMerge(s, b, day); } keepBand(s, b); }
   if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { settlingDown(s, w, fauna, day, phase); floodCheck(s, w, day); } keepBand(s, b); }
   if (daily && day % 5 === 0) leaders(s, day);
+  if (daily) ruins(s, day);
   if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
   if (daily) { noteKnowledge(s, day); wearDaily(s); }
   updatePresence(s);
@@ -1553,7 +1618,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     c.hides = Math.max(0, c.hides - (c.hides * 0.01 + (bandKnows(s, K.sewnClothing) ? crowd * 0.01 : 0)) * DAY);
   }
   if (daily) { snareRound(s, fauna, day); rangeDaily(s, w, eco, fauna, day, phase); trekDaily(s, w, eco); }
-  if (daily) { bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
+  if (daily) { if (s.camps[s.camp]) adoptNearby(s, s.camps[s.camp], day); bandCouncil(s, w, eco, fauna, day, phase); buildHomeField(s, w); pairUp(s, day); if (s.camps[s.camp]) { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); } if (s.camps[s.camp]) s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
   crowd = bandSize(s, s.cur);
@@ -2578,8 +2643,43 @@ function first(s: Society, key: string): boolean {
 }
 
 /** An abandoned base camp of this band near (x, y): the pit houses still stand there. */
-function oldBase(s: Society, x: number, y: number, r = 4): Camp | undefined {
-  return s.camps.find((o) => o.band === s.cur && o.left >= 0 && o.base && o.structures.some((t) => t.kind === 'pithouse' || t.kind === 'house') && Math.hypot(o.x - x, o.y - y) < r);
+function oldBase(s: Society, x: number, y: number, r = 4, own = false): Camp | undefined {
+  return s.camps.find((o) => o.left >= 0 && o.base && (own ? o.band === s.cur : claimable(s, o)) && o.structures.some((t) => t.kind === 'pithouse' || t.kind === 'house') && Math.hypot(o.x - x, o.y - y) < r);
+}
+
+/**
+ * May this band move into an empty home? Its own, always; one whose band is gone (died out,
+ * merged, moved far off), yes; another band's, only once it has stood empty a year and they are
+ * not enemies (a home left for the summer round is still theirs). Not if someone lives by it.
+ */
+function claimable(s: Society, o: Camp): boolean {
+  if (o.band === s.cur) return true;
+  const owner = s.bands[o.band];
+  const gone = !owner || bandSize(s, owner.id) === 0;
+  if (!gone) {
+    if (dayNow - o.left < DAYS_PER_YEAR) return false;
+    if ((s.bands[s.cur]?.affinity[o.band] ?? 0) < -0.1) return false;
+    const oc = campOf(s, owner);
+    if (oc && Math.hypot(oc.x - o.x, oc.y - o.y) < 12) return false;
+  }
+  for (const b of s.bands) if (b.id !== s.cur && bandSize(s, b.id) > 0) { const bc = campOf(s, b); if (bc && Math.hypot(bc.x - o.x, bc.y - o.y) < 8) return false; }
+  return true;
+}
+
+/**
+ * Once a day: homes nobody lives in fall to ruin. After a year empty, fields go back to grass within
+ * about a year more; roofs and walls slump, and in about five years more they are gone.
+ */
+function ruins(s: Society, day: number) {
+  for (const o of s.camps) {
+    if (o.left < 0 || !o.structures.length) continue;
+    const away = day - o.left;
+    if (away < DAYS_PER_YEAR) continue;
+    for (const t of o.structures) if (lasting(t.kind)) t.progress -= t.kind === 'field' ? 1 / DAYS_PER_YEAR : 1 / (6 * DAYS_PER_YEAR);
+    const before = o.structures.length;
+    o.structures = o.structures.filter((t) => !lasting(t.kind) || t.progress > 0.2);
+    if (before && !o.structures.some((t) => lasting(t.kind))) o.base = false;
+  }
 }
 
 // ── paths ───────────────────────────────────────────────────────────────────
@@ -3147,6 +3247,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const r = s.rng;
   let best = current + neighbours(s, c.x, c.y), bx = 0, by = 0, bsh = 0;
   let remembered: (typeof s.places)[number] | null = null;
+  let empty: Camp | null = null;
   const consider = (x: number, y: number, sh: number) => {
     const d = Math.hypot(x - c.x, y - c.y);
     if (d < 8 || d > 32) return;
@@ -3171,7 +3272,20 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     if (sc > best) { best = sc; bx = p.x; by = p.y; bsh = p.shelter; remembered = p; }
   }
   // the winter home: when the cold is coming, the band goes back to its pit houses
-  const homeBase = phase > 0.55 && phase < 0.95 ? oldBase(s, c.x, c.y, 60) : undefined;
+  const homeBase = phase > 0.55 && phase < 0.95 ? oldBase(s, c.x, c.y, 60, true) : undefined;
+  // empty homes of others (a band died out or moved on): people who know houses move in readily
+  // (the walls stand, the fields are cleared); in the cold season any band will take a roof
+  const settled = bandKnows(s, K.pitHouse) || cold > 0.1;
+  if (settled && !c.base) for (const o of s.camps) {
+    if (o.left < 0 || !o.base || o.band === s.cur || !claimable(s, o)) continue;
+    const houses = o.structures.filter((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress > 0.4).length;
+    if (!houses) continue;
+    const d = Math.hypot(o.x - c.x, o.y - c.y);
+    if (d < 4 || d > 60 || landAt(s.bands[s.cur], o.x, o.y) < 1 || !reachable(w, c.x, c.y, o.x, o.y, START_KNOWLEDGE)) continue;
+    const fields = bandKnows(s, K.sowing) ? o.structures.filter((t) => t.kind === 'field').length * 0.08 : 0;
+    const sc = siteScore(s, w, eco, fauna, o.x, o.y, 0, cold) * (1.25 + Math.min(0.3, houses * 0.05)) + fields - d * 0.003 + neighbours(s, o.x, o.y);
+    if (sc > best) { best = sc; bx = o.x; by = o.y; bsh = 0; remembered = null; empty = o; }
+  }
   if (homeBase && reachable(w, c.x, c.y, homeBase.x, homeBase.y, START_KNOWLEDGE)) {
     const d = Math.hypot(homeBase.x - c.x, homeBase.y - c.y);
     const sc = siteScore(s, w, eco, fauna, homeBase.x, homeBase.y, 0, cold) * 1.6 + 0.05 - d * 0.003 + neighbours(s, homeBase.x, homeBase.y);
@@ -3190,9 +3304,15 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1) * (c.structures.some((t) => t.kind === 'house') ? 2 : 1) * (c.herd ? 1.3 : 1);
   const margin = hungry || crowded || flooded ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
   if (!flooded && considerTrek(s, w, eco, fauna, c, day, phase, Math.max(best, current))) return;
+  // a year-round home (houses and fields) is not left for a better camp nearby: farmers stay, and
+  // send foragers and hunters out instead. Only flood, hunger or enemies on their ground move them.
+  const yearRound = c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress >= 1) && c.structures.some((t) => t.kind === 'field');
+  const starving = c.food + c.dried + c.meat < bandSize(s, s.cur) * 0.3 && s.forage < 0.3;
+  if (yearRound && !flooded && !starving && !crowded) return;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
-  const reason = remembered && oldBase(s, bx, by) ? 'winter is coming and their pit houses wait for them'
+  const reason = empty ? `the houses of ${s.bands[empty.band]?.name ?? 'another band'} stand empty, and they would make a home of them`
+    : remembered && oldBase(s, bx, by, 4, true) ? 'winter is coming and their pit houses wait for them'
     : remembered ? `it is time for the ${SEASONS[remembered.season]} camp they know${remembered.visits > 1 ? ' well' : ''}`
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
