@@ -91,7 +91,9 @@ export interface CampSnapshot {
 
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
-  | { type: 'generate'; seed: string; size: number; startDay?: number }
+  | { type: 'generate'; seed: string; size: number; startDay?: number; /** history pace (Society.pace) */ pace?: number }
+  /** how fast inventions come (Society.pace): a setting, applied from now on */
+  | { type: 'setPace'; pace: number }
   | { type: 'setSpeed'; speed: number } // 0 = paused
   /** the person the player is looking at (uid), or 0 for none: the worker sends their PersonDetail */
   | { type: 'select'; uid: number };
@@ -106,7 +108,7 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; x: number; y: number; known: number[]; adults: number; children: number }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** graves and middens on the land */

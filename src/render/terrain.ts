@@ -38,6 +38,8 @@ export const DETAIL_ZOOM = 0.5;
 const MAX_CHUNKS = 64;
 /** River half-widths in px by class (0 = none, 1 stream, 2 river, 3 big river). */
 const RIVER_W = [0, 1.6, 2.6, 4.2];
+/** roads: pale packed gravel, a darker kerb of turned earth, the odd stone */
+const ROAD: RGB = [176, 156, 120], ROAD_EDGE: RGB = [120, 98, 70], ROAD_STONE: RGB = [148, 140, 128];
 
 /** Smooth value noise in [0,1): bilinear between hashed lattice points `cell` px apart. */
 function vnoise(x: number, y: number, cell: number, seed: number): number {
@@ -83,7 +85,7 @@ export class TerrainRenderer {
   /** 1 where every tile within 2 tiles has the same biome: the border warp can be skipped */
   private readonly uniform: Uint8Array;
   private cleared: Uint8Array;
-  /** foot wear per tile from the sim: 0 none, 1 faint track, 2 trail, 3 path */
+  /** foot wear per tile from the sim: 0 none, 1 faint track, 2 trail, 3 path, 4 road (gravel, for carts) */
   private worn: Uint8Array;
   private overview!: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData; tex: Texture; sprite: Sprite };
   /** progressive overview repaint: next overview row, or -1 when idle */
@@ -241,11 +243,11 @@ export class TerrainRenderer {
     this.invalidate(dirty);
   }
 
-  /** Trails and paths worn by feet (list of tile * 4 + level). Repaints only chunks that changed. */
+  /** Trails and paths worn by feet, and roads (list of tile * 8 + level). Repaints only chunks that changed. */
   setPaths(list: number[]) {
     const { width, height } = this.world;
     const next = new Uint8Array(width * height);
-    for (const v of list) next[v >> 2] = v & 3;
+    for (const v of list) next[v >> 3] = v & 7;
     const dirty = new Set<number>();
     const mark = (i: number) => {
       const tx = i % width, ty = (i / width) | 0;
@@ -254,7 +256,7 @@ export class TerrainRenderer {
         if (x >= 0 && y >= 0 && x < width && y < height) dirty.add(Math.floor(y / CHUNK) * this.chunksX + Math.floor(x / CHUNK));
       }
     };
-    for (const v of list) if (this.worn[v >> 2] !== (v & 3)) mark(v >> 2);
+    for (const v of list) if (this.worn[v >> 3] !== (v & 7)) mark(v >> 3);
     for (let i = 0; i < this.worn.length; i++) if (this.worn[i] && !next[i]) mark(i);
     this.worn = next;
     if (dirty.size) this.invalidate(dirty);
@@ -286,7 +288,8 @@ export class TerrainRenderer {
       const x = j % w.width, y = (j / w.width) | 0;
       return [x * TILE + 8 + (hash2(x, y, 91) - 0.5) * 7, y * TILE + 8 + (hash2(x, y, 92) - 0.5) * 7];
     };
-    const HW = [0, 0.9, 1.5, 2.3], STR = [0, 0.4, 0.7, 0.95];
+    // strength above 1 marks a road (gravel, with a darker edge); roads keep a straighter line
+    const HW = [0, 0.9, 1.5, 2.3, 3.4], STR = [0, 0.4, 0.7, 0.95, 2];
     const seg = (a: [number, number], b: [number, number], lvl: number) => {
       const hw = HW[lvl], r = hw + 1.5;
       const lx0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - r - gx0)), lx1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0]) + r - gx0));
@@ -295,8 +298,8 @@ export class TerrainRenderer {
       for (let ly = ly0; ly <= ly1; ly++) for (let lx = lx0; lx <= lx1; lx++) {
         const px = lx + gx0 + 0.5, py = ly + gy0 + 0.5;
         const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / L2));
-        const d = Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t) + (hash2(lx + gx0, ly + gy0, 94) - 0.5) * 1.2;
-        const v = d < hw ? STR[lvl] : d < hw + 1 ? STR[lvl] * 0.35 : 0;
+        const d = Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t) + (hash2(lx + gx0, ly + gy0, 94) - 0.5) * (lvl === 4 ? 0.5 : 1.2);
+        const v = d < hw ? STR[lvl] : d < hw + 1 ? (lvl === 4 ? 1.5 : STR[lvl] * 0.35) : 0;
         const o = ly * size + lx;
         if (v > mask[o]) mask[o] = v;
       }
@@ -925,7 +928,8 @@ export class TerrainRenderer {
           const fw = rv === 0 ? this.floodAt(gx, gy, col) : null;
           if (fw) col = fw;
           const tv = trails && !fw ? trails[ly * size + lx] : 0;
-          if (tv > 0 && rv === 0) col = mix(col, this.snowOver(COLORS.dirt[hash2(gx, gy, 95) < 0.35 ? 0 : 1], gx, gy, 0.6), tv);
+          if (tv > 1 && rv === 0) col = this.snowOver(tv < 1.8 ? ROAD_EDGE : hash2(gx, gy, 96) < 0.18 ? ROAD_STONE : ROAD, gx, gy, 0.5);
+          else if (tv > 0 && rv === 0) col = mix(col, this.snowOver(COLORS.dirt[hash2(gx, gy, 95) < 0.35 ? 0 : 1], gx, gy, 0.6), tv);
           // steep ground and cliffs: rock shows through (cliff faces hold only a little snow)
           const rock = this.rockAt(gx, gy, l, col);
           if (rock) col = this.steepAt(gx, gy) >= 0.72 ? this.snowOver(rock, gx, gy, 0.35) : rock;

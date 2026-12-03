@@ -1,7 +1,7 @@
 // Headless run of the founding band: prints the band's chronicle (events) and a status line
 // each half-season: people alive, food store, fire, camp, what people are doing.
 //
-//   npm run bandsim -- <seed> [years]
+//   npm run bandsim -- <seed> [years] [--why] [--pace=1]
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
 import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
@@ -16,6 +16,8 @@ const years = Number(process.argv[3] ?? 2);
 const world = generateWorld(seed);
 const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
 const soc = createSociety(world, eco, fauna);
+const paceArg = process.argv.find((a) => a.startsWith('--pace='));
+if (paceArg) soc.pace = Number(paceArg.slice(7));
 settleIn(soc, world);
 let shown = 0;
 const share: Record<string, number> = {};
@@ -37,7 +39,7 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
     for (let i = 0; i < soc.n; i++) if (soc.alive[i]) tasks[TASK_NAMES[soc.task[i]]] = (tasks[TASK_NAMES[soc.task[i]]] ?? 0) + 1;
     let e = 0, n = 0; for (let i = 0; i < soc.n; i++) if (soc.alive[i]) { e += soc.energy[i]; n++; }
     const known = ALL_KNOWLEDGE.filter((_, k) => [...Array(soc.n).keys()].some((i) => soc.alive[i] && personKnows(soc, i, k))).map((d) => d.key);
-    const bands = ` [bands: ${soc.bands.filter((b) => bandSize(soc, b.id) > 0).map((b) => `${b.name} ${bandSize(soc, b.id)} (land ${Math.round(landKnownShare(world, b) * 100)}%, stress ${(b.stress ?? 0).toFixed(2)}${b.party ? ', scouts out' : ''}, era ${bandEra(soc, b)}${b.chief ? ' chief' : ''}${(b.grudge ?? []).some((g) => g >= 0.8) ? ' feud' : ''}${[...Array(soc.n).keys()].filter((i) => soc.alive[i] && soc.band[i] === b.id && soc.captive[i] >= 0).length ? ' captives' : ''}${soc.camps[b.camp]?.goods ? `, f${Math.round(soc.camps[b.camp].goods!.stone)}/s${Math.round(soc.camps[b.camp].goods!.shells)}/o${Math.round(soc.camps[b.camp].goods!.ochre)}` : ''})`).join(', ')}]`;
+    const bands = ` [bands: ${soc.bands.filter((b) => bandSize(soc, b.id) > 0).map((b) => `${b.name} ${bandSize(soc, b.id)} (land ${Math.round(landKnownShare(world, b) * 100)}%, stress ${(b.stress ?? 0).toFixed(2)}${b.party ? ', scouts out' : ''}, era ${bandEra(soc, b)}${b.chief ? ' chief' : ''}${b.polity ? ' ' + b.polity : ''}${(b.grudge ?? []).some((g) => g >= 0.8) ? ' feud' : ''}${[...Array(soc.n).keys()].filter((i) => soc.alive[i] && soc.band[i] === b.id && soc.captive[i] >= 0).length ? ' captives' : ''}${soc.camps[b.camp]?.goods ? `, f${Math.round(soc.camps[b.camp].goods!.stone)}/s${Math.round(soc.camps[b.camp].goods!.shells)}/o${Math.round(soc.camps[b.camp].goods!.ochre)}` : ''})`).join(', ')}]`;
     console.log(`Y${t.year} ${t.season.padEnd(6)} d${t.day}: ${livingCount(soc)} alive${bands}, forage ${soc.forage.toFixed(2)}, energy ${(e / Math.max(1, n)).toFixed(2)}, food ${c.food.toFixed(1)}, meat ${c.meat.toFixed(1)}, dried ${c.dried.toFixed(1)}, wood ${c.wood.toFixed(1)}, hides ${c.hides.toFixed(1)}, shelters ${c.structures.filter((t) => (t.kind === 'leanto' || t.kind === 'tent' || t.kind === 'pithouse' || t.kind === 'house') && t.progress >= 1).map((t) => t.kind).join('+') || '-'}, fields ${c.structures.filter((t) => t.kind === 'field').length}, herd ${c.herd ? c.herd.n : 0}, granary ${c.structures.some((t) => t.kind === 'granary') ? 1 : 0}, fire ${c.fire.toFixed(2)}, paths ${[1, 2, 3].map((l) => [...soc.worn].filter((t) => soc.path[t] === l).length).join("/")}, camp #${c.id} ${['open', 'overhang', 'cave'][c.shelter]} | ${Object.entries(tasks).map(([k, v]) => `${k} ${v}`).join(', ')} | knows: ${known.join(' ')}`);
     if (process.argv.includes('--why')) {
       const tot = Object.values(share).reduce((a, b) => a + b, 0) || 1;
