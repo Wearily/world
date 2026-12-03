@@ -84,7 +84,7 @@ export interface CampSnapshot {
   food: number; wood: number; hides: number;
   /** raw and dried meat; someone roasting at the fire right now */
   meat: number; dried: number; cooking: boolean;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour'; grow?: number; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour'; grow?: number; fallow?: boolean; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
   /** tame beasts kept here: species key (as in species.ts) and how many */
   herd?: { key: string; n: number };
 }

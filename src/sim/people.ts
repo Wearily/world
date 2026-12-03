@@ -74,6 +74,12 @@ export interface Structure {
   style?: number;
   /** a field: how far the crop has grown (0 bare … 1 ripe); its progress is the sowing */
   grow?: number;
+  /** a field: how much the soil still gives (1 fresh … 0 worn out; undefined = 1); each crop takes some, rest and dung give it back */
+  fert?: number;
+  /** a field left to rest under weeds this year (not sown) */
+  fallow?: boolean;
+  /** a field: salt left by irrigation water in dry country (0 … 1); past ~0.6 the field is given up */
+  salt?: number;
   /** a palisade: the radius of its ring round the camp centre (tiles) */
   radius?: number;
 }
@@ -2144,7 +2150,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     // hides go hard and rot unless worked; clothing, bags and covers use them up
     c.hides = Math.max(0, c.hides - (c.hides * 0.01 + (bandKnows(s, K.sewnClothing) ? crowd * 0.01 : 0)) * DAY);
   }
-  if (daily) { timed('snareRound', () => snareRound(s, fauna, day)); timed('rangeDaily', () => rangeDaily(s, w, eco, fauna, day, phase)); timed('trekDaily', () => trekDaily(s, w, eco)); timed('goodsDaily', () => goodsDaily(s, w)); }
+  if (daily) { timed('snareRound', () => snareRound(s, fauna, day)); timed('rangeDaily', () => rangeDaily(s, w, eco, fauna, day, phase)); timed('trekDaily', () => trekDaily(s, w, eco)); timed('goodsDaily', () => goodsDaily(s, w)); timed('woodDaily', () => woodDaily(s, w, eco, day)); }
   if (daily) { if (s.camps[s.camp]) timed('adoptNearby', () => adoptNearby(s, s.camps[s.camp], day)); timed('bandCouncil', () => bandCouncil(s, w, eco, fauna, day, phase)); timed('buildHomeField', () => buildHomeField(s, w)); timed('pairUp', () => pairUp(s, day)); if (s.camps[s.camp]) timed('planShelters', () => { planShelters(s, w, s.camps[s.camp]); planRack(s, w, s.camps[s.camp]); }); if (s.camps[s.camp]) timed('siteFood', () => { s.forage = siteFood(w, eco, s.camps[s.camp].x, s.camps[s.camp].y, s.rng); }); }
 
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
@@ -2542,6 +2548,15 @@ function pickSpot(s: Society, w: WorldData, eco: Ecology, i: number, task: numbe
     const score = v - d * 0.01;
     if (score > best) { best = score; bx = x; by = y; }
   }
+  // the near woods cut back: wood is fetched from further off (a long walk with a load)
+  if (task === Task.Wood && !fromHere && best < 0.3 && s.age[i] >= ADULT) for (let k = 0; k < 12; k++) {
+    const a = r() * Math.PI * 2, d = 6 + r() * 10;
+    const x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+    const ti = tileOf(w, x, y);
+    if (ti < 0 || isWater(w.biome[ti]) || !reachable(w, c.x, c.y, x, y, s.knows[i])) continue;
+    const score = eco.trees[ti] + eco.shrub[ti] * 0.5 - d * 0.01;
+    if (score > best + 0.15) { best = score; bx = x; by = y; }
+  }
   s.tx[i] = bx; s.ty[i] = by;
 }
 
@@ -2686,15 +2701,19 @@ function settlingDown(s: Society, w: WorldData, fauna: Fauna, day: number, phase
 const sowingTime = (phase: number) => phase > 0.02 && phase < 0.3;
 function needsWork(st: Structure): boolean {
   if (st.kind === 'knap' || st.progress >= 1) return false;
-  return st.kind !== 'field' || sowingTime(phaseNow);
+  return st.kind !== 'field' || (sowingTime(phaseNow) && !st.fallow);
 }
 
 function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number, day: number, phase: number) {
   const mine = c.structures.filter((t) => t.kind === 'field');
+  const b = s.bands[s.cur];
   // in spring, clear one more plot if there are hands for it (about one per three adults)
-  // more plots when the wild food round a long-lived home has been stripped
+  // more plots when the wild food round a long-lived home has been stripped; fields resting
+  // under weeds don't count, so a tired field is replaced by new ground (up to half as many again)
   const ard = bandKnows2(s, K2.ard) && (!!c.herd || !!c.oxen);
-  if (sowingTime(phase) && mine.length < Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0) + (bt(s.bands[s.cur], 'terraces') ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3))) && !mine.some((t) => t.progress < 1)) {
+  const want = Math.min((s.forage < 0.5 ? 10 : 6) + (ard ? 4 : 0) + (bt(b, 'terraces') ? 4 : 0), Math.ceil(adults / (s.forage < 0.5 || ard ? 2 : 3)));
+  const working = mine.filter((t) => !t.fallow).length;
+  if (sowingTime(phase) && working < want && mine.length < want * 1.5 && !mine.some((t) => t.progress < 1 && !t.fallow)) {
     const r = s.rng;
     let bx = 0, by = 0, bestF = -1;
     for (let k = 0; k < 30; k++) {
@@ -2711,7 +2730,17 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     }
     if (bestF > 0) c.structures.push({ kind: 'field', x: bx, y: by, progress: 0, angle: 0, grow: 0 });
   }
+  // the soil: each crop takes some of it; dung from the herd and oxen, and crops grown in turn
+  // (rotation), take less; flood silt gives some back
+  const dung = (c.herd?.n ?? 0) >= 4 || !!c.oxen;
+  const tire = 0.11 * (bt(b, 'rotation') ? 0.45 : 1) * (dung ? 0.65 : 1);
   for (const f of mine) {
+    if (f.fallow) {
+      // weeds, grazing beasts and their dung bring a rested field back in a year or two
+      f.fert = Math.min(1, (f.fert ?? 1) + (0.4 / DAYS_PER_YEAR) * (dung ? 1.4 : 1));
+      if (f.fert >= 0.85 && !sowingTime(phase)) f.fallow = false; // sown again next spring
+      continue;
+    }
     if (f.progress < 1) continue;
     const t = tileOf(w, f.x, f.y);
     const water = t >= 0 ? eco.soil[t] : 0.4;
@@ -2720,8 +2749,23 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
       const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(bt(s.bands[s.cur], 'manufactory') ? 10 : bt(s.bands[s.cur], 'guild') ? 6 : 3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)) * (bt(s.bands[s.cur], 'iron') ? 1.1 : 1) * (bt(s.bands[s.cur], 'mill') || bt(s.bands[s.cur], 'windmill') ? 1.1 : 1) * (bt(s.bands[s.cur], 'heavyPlough') ? 1.15 : 1) * (bt(s.bands[s.cur], 'rotation') ? 1.1 : 1) * (bt(s.bands[s.cur], 'enclosure') ? 1.12 : 1); // metal sickles and hoes; iron ploughshares; flour from the mill; the heavy clay turned; rested fields
-      c.food += crop;
-      s.foodIn += crop;
+      const fert = f.fert ?? 1, salt = f.salt ?? 0;
+      const got = crop * (0.35 + 0.65 * fert) * (1 - salt);
+      c.food += got;
+      s.foodIn += got;
+      f.fert = Math.max(0, Math.min(1, fert - tire + (t >= 0 ? eco.silt[t] : 0) * 0.25));
+      // water led onto dry land leaves its salt behind, crop after crop
+      if (bt(b, 'irrigation') && water < 0.35) f.salt = salt + 0.006 * (0.35 - water) / 0.35;
+      if ((f.salt ?? 0) > 0.6) {
+        c.structures.splice(c.structures.indexOf(f), 1);
+        event(s, day, 'One of the old irrigated fields has turned white with salt; nothing will grow there now, and it is left bare.');
+        continue;
+      }
+      // a worn field rests a year under weeds, unless the band is too hungry to spare it
+      if (f.fert < 0.4 && working > 1 && (c.food + c.dried) / Math.max(1, adults) > 2) {
+        f.fallow = true;
+        if (first(s, `fallow:${s.cur}`)) event(s, day, 'The oldest field gave a thin crop; they will leave it to rest under the weeds and clear fresh ground.');
+      }
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
       if ((f.grow ?? 0) > 0.75) for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT) glad(s, i, GLAD.harvest, 5); // a full field
       f.grow = 0; f.progress = 0; // stubble until spring
@@ -2901,6 +2945,64 @@ function campSources(w: WorldData, x: number, y: number): number {
 const goodsOf = (c: Camp): Goods => (c.goods ??= { stone: 4, shells: 0, ochre: 0 });
 
 /** Once a day per band: pick up what is to hand, wear out flint, lose a little of the rest. */
+/** Timber a building takes from the woods round home (tree cover, summed over tiles). */
+const TIMBER: Partial<Record<StructureKind, number>> = {
+  pithouse: 0.6, house: 1.2, longhouse: 2.5, granary: 0.6, pen: 0.8, palisade: 4, kiln: 0.3, smithy: 0.4, shrine: 0.3,
+  temple: 2, market: 1, wall: 1, mill: 1.5, windmill: 2, castle: 4, monastery: 3, harbour: 3,
+};
+/** Tiles round a point, nearest first (for felling the closest woods). */
+const WOODLOT_R = 16;
+const WOODLOT = (() => {
+  const o: [number, number][] = [];
+  for (let dy = -WOODLOT_R; dy <= WOODLOT_R; dy++) for (let dx = -WOODLOT_R; dx <= WOODLOT_R; dx++) if (dx * dx + dy * dy <= WOODLOT_R * WOODLOT_R) o.push([dx, dy]);
+  return o.sort((a, b) => a[0] * a[0] + a[1] * a[1] - b[0] * b[0] - b[1] * b[1] || a[1] - b[1] || a[0] - b[0]);
+})();
+/** Cut `amount` of tree cover from the woods nearest (x, y), a tile at a time. Returns what was found. */
+function fell(w: WorldData, eco: Ecology, x: number, y: number, amount: number): number {
+  const cx = Math.floor(x), cy = Math.floor(y);
+  let left = amount;
+  for (const [dx, dy] of WOODLOT) {
+    const tx = cx + dx, ty = cy + dy;
+    if (tx < 0 || ty < 0 || tx >= w.width || ty >= w.height) continue;
+    const t = ty * w.width + tx, T = eco.trees[t];
+    if (T < 0.15) continue;
+    const take = Math.min(left, T - 0.03, 0.35);
+    eco.trees[t] = T - take; left -= take;
+    if (left <= 1e-6) break;
+  }
+  return amount - left;
+}
+
+/**
+ * Once a day per settled band: the hearths of a village, and kilns and forges (charcoal), burn the
+ * woods round home, nearest first. Trees grow back over decades, so a big old town ends up
+ * ringed by open country and fetches its wood from far off (docs/PROGRESSION.md §7, track 1).
+ */
+function woodDaily(s: Society, w: WorldData, eco: Ecology, day: number) {
+  const c = s.camps[s.camp];
+  if (!c || !c.base || c.left >= 0 || s.move) return;
+  let houses = 0, fires = 0;
+  for (const t of c.structures) {
+    if (t.progress < 1) continue;
+    if (t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') houses++;
+    else if (t.kind === 'kiln') fires += 0.05;
+    else if (t.kind === 'smithy') fires += 0.08;
+  }
+  const burn = houses * 0.03 + fires;
+  if (burn <= 0) return;
+  fell(w, eco, c.x, c.y, burn);
+  // once, when the near woods are mostly gone
+  if (day % DAYS_PER_YEAR === 11 && houses >= 8) {
+    let T = 0, K = 0;
+    for (const [dx, dy] of WOODLOT) {
+      if (dx * dx + dy * dy > 64) break;
+      const t = tileOf(w, c.x + dx, c.y + dy);
+      if (t >= 0) { T += eco.trees[t]; K += eco.capT[t]; }
+    }
+    if (K > 20 && T / K < 0.25 && first(s, `woods:${s.cur}`)) event(s, day, 'The woods round the village are cut back to stumps and scrub; firewood and timber are fetched from far off now.');
+  }
+}
+
 function goodsDaily(s: Society, w: WorldData) {
   const c = s.camps[s.camp];
   if (!c || c.left >= 0) return;
@@ -4526,6 +4628,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const secs = (bandKnows2(s, K2.copper) ? 0.7 : 1) * (bt(s.bands[s.cur], 'bronze') ? 0.85 : 1) * (bt(s.bands[s.cur], 'wheel') ? 0.8 : 1) * (st.kind === 'temple' ? 600 : st.kind === 'castle' ? 900 : st.kind === 'monastery' ? 600 : st.kind === 'harbour' ? 500 : st.kind === 'mill' ? 250 : st.kind === 'windmill' ? 300 : st.kind === 'market' ? 200 : st.kind === 'wall' ? 700 : st.kind === 'longhouse' ? 300 : st.kind === 'kiln' ? 90 : st.kind === 'well' ? 160 : st.kind === 'shrine' ? 220 : st.kind === 'smithy' ? 140 : st.kind === 'field' ? 50 : st.kind === 'hearth' ? 8 : st.kind === 'windbreak' ? 20 : st.kind === 'leanto' ? 25 : st.kind === 'tent' ? 35 : st.kind === 'pithouse' ? 110 : st.kind === 'house' ? 170 : st.kind === 'granary' ? 80 : st.kind === 'pen' ? 60 : st.kind === 'palisade' ? 320 : st.kind === 'rack' ? 12 : 6);
       st.progress = Math.min(1, st.progress + DT / secs);
       if (st.progress >= 1) {
+        if (ecoRef && TIMBER[st.kind]) fell(w, ecoRef, c.x, c.y, TIMBER[st.kind]!);
         log(s, i, day, `Finished a ${st.kind === 'bed' ? 'grass bed' : st.kind === 'leanto' ? ['lean-to', 'bark hut', 'reed hut', 'grass hut'][st.style ?? 0] : st.kind === 'tent' ? 'hide tent' : st.kind === 'pithouse' ? 'pit house' : st.kind === 'field' ? 'sowing a field' : st.kind === 'pen' ? 'pen for the herd' : st.kind}.`);
         if (st.kind === 'tent' && first(s, 'tent')) event(s, day, 'The first hide tent stands in the camp.');
         if (st.kind === 'pithouse' && first(s, 'pithouse')) event(s, day, 'The first pit house is roofed with turf: a home dug into the earth.');
@@ -4937,7 +5040,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

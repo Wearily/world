@@ -301,3 +301,64 @@ describe('a settled village', () => {
     if (mean >= 0.2) throw new Error(`share at the hearth ${mean.toFixed(2)} over ${near.length} samples`); // it was ~0.4 when everyone at home stood round the fire
   }, 180000);
 });
+
+describe('the land remembers', () => {
+  it('fields tire with each crop, rest fallow, and come back', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    const f = { kind: 'field' as const, x: c.x + 5, y: c.y, progress: 1, angle: 0, grow: 1 };
+    const g = { kind: 'field' as const, x: c.x - 5, y: c.y, progress: 1, angle: 0, grow: 1 };
+    c.structures.push(f, g);
+    eco.silt.fill(0);
+    const crops: number[] = [];
+    for (let year = 0; year < 12 && !('fallow' in f && f.fallow); year++) {
+      f.progress = 1; f.grow = 1; g.progress = 1; g.grow = 1;
+      const before = c.food;
+      _test.fields(s, world, eco, c, 12, 100 + year * 40, 0.6);
+      crops.push(c.food - before);
+    }
+    const ff = f as typeof f & { fert?: number; fallow?: boolean };
+    expect(ff.fallow).toBe(true); // worn out within a dozen crops
+    expect(crops.length).toBeLessThan(10);
+    expect(crops[crops.length - 1]).toBeLessThan(crops[0] * 0.95); // a tired field gives less
+    for (const x of crops) expect(Number.isFinite(x)).toBe(true);
+    // a resting field isn't sown, and a couple of years under weeds bring it back
+    for (let d = 0; d < 2 * 40; d++) _test.fields(s, world, eco, c, 12, 600 + d, 0.4);
+    expect(ff.fallow).toBe(false);
+    expect(ff.fert!).toBeGreaterThan(0.84);
+    expect(ff.fert!).toBeLessThanOrEqual(1);
+  });
+  it('a village burns and builds with the woods nearest home, never below bare', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    const W = world.width, cx = Math.floor(c.x), cy = Math.floor(c.y);
+    // plant an even wood all round
+    for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) eco.trees[(cy + dy) * W + cx + dx] = 0.8;
+    const sum = (r0: number, r1: number) => { let t = 0; for (let dy = -r1; dy <= r1; dy++) for (let dx = -r1; dx <= r1; dx++) { const d = Math.hypot(dx, dy); if (d >= r0 && d <= r1) t += eco.trees[(cy + dy) * W + cx + dx]; } return t; };
+    const near0 = sum(0, 4), far0 = sum(10, 14);
+    const got = _test.fell(world, eco, c.x, c.y, 5);
+    expect(got).toBeCloseTo(5, 5);
+    expect(sum(0, 4)).toBeLessThan(near0 - 4.9); // all of it from the nearest woods
+    expect(sum(10, 14)).toBe(far0);
+    // a village of 20 houses, two years of hearths
+    _test.useBand(s, b);
+    c.base = true;
+    for (let k = 0; k < 20; k++) c.structures.push({ kind: 'house', x: c.x + 3, y: c.y, progress: 1, angle: 0, owner: k });
+    const before = sum(0, 16);
+    for (let d = 0; d < 80; d++) _test.woodDaily(s, world, eco, d);
+    expect(sum(0, 16)).toBeLessThan(before - 80 * 20 * 0.03 * 0.9); // the hearths' firewood came out of it (less a little regrowth: none here, no ecology step)
+    for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) {
+      const t = eco.trees[(cy + dy) * W + cx + dx];
+      expect(t).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(t)).toBe(true);
+    }
+  });
+});
