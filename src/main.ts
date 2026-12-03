@@ -32,6 +32,14 @@ const DEMO_ERA: Era = 3; // the old demo's village
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
+/** How fast inventions come (Society.pace). Everyday life runs the same at every pace; only the eras move faster or slower. */
+const PACES = [
+  { name: 'Quick', pace: 2, tip: 'Discoveries come twice as fast: eras pass in decades.' },
+  { name: 'Compressed', pace: 1, tip: 'History compressed: eras pass in a few generations.' },
+  { name: 'Slow', pace: 0.35, tip: 'Discoveries come about three times slower: an era takes centuries.' },
+  { name: 'Historical', pace: 0.03, tip: 'Close to real history: a people may live as foragers for thousands of years.' },
+];
+
 async function start() {
   const app = new Application();
   await app.init({
@@ -46,6 +54,10 @@ async function start() {
 
   // ?sprites / ?buildings → debug sheets instead of the map
   const params = new URLSearchParams(location.search);
+  // pace of history: ?pace=0..3, else the saved setting, else Compressed
+  let paceIx = 1;
+  try { const v = Number(localStorage.getItem('pace')); if (localStorage.getItem('pace') !== null && PACES[v]) paceIx = v; } catch { /* storage blocked */ }
+  if (params.has('pace') && PACES[Number(params.get('pace'))]) paceIx = Number(params.get('pace'));
   if (params.has('ui')) { showUiKit(); return; } // UI design kit (mock-up)
   if (params.has('sprites') || params.has('buildings') || params.has('animals') || params.has('houses')) {
     if (params.has('houses')) showHouseSheet(app);
@@ -109,6 +121,10 @@ async function start() {
       { name: 'Day and night shading', icon: 'day', key: 'N', get: () => atmosphere?.daylight ?? true, set: (v) => { if (atmosphere) atmosphere.daylight = v; } },
       { name: 'Bubbles over heads', icon: 'talk', key: 'H', get: () => people?.bubbles ?? true, set: (v) => { if (people) people.bubbles = v; } },
     ],
+    choices: [{
+      name: 'Pace of history', icon: 'idea', options: PACES.map((p) => ({ name: p.name, tip: p.tip })),
+      get: () => paceIx, set: (k) => { paceIx = k; try { localStorage.setItem('pace', String(k)); } catch { /* private mode */ } send({ type: 'setPace', pace: PACES[k].pace }); },
+    }],
   });
   let camps: CampLayer | null = null;
   let focused = false;
@@ -272,7 +288,7 @@ async function start() {
   // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
   const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));
   history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}`);
-  send({ type: 'generate', seed, size: MAP_SIZE, startDay });
+  send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace });
 }
 
 start();

@@ -25,6 +25,8 @@ export interface HudHooks {
   viewTile(): { x: number; y: number };
   panTo(tileX: number, tileY: number): void;
   toggles: { name: string; icon: string; key: string; get(): boolean; set(v: boolean): void }[];
+  /** settings with a few named options (e.g. history pace) */
+  choices?: { name: string; icon: string; options: { name: string; tip: string }[]; get(): number; set(i: number): void }[];
 }
 
 export class Hud {
@@ -84,7 +86,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -210,6 +212,7 @@ export class Hud {
           b.leader ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Led by ${b.leader}`) : el('div', {}),
           b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
           b.builds ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Build ${b.builds}`) : el('div', {}),
+          b.rule ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.rule) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom', 'Town'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
           b.feud || b.captives || b.sick ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.sick ? `Sick with ${b.sick}` : '', b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
@@ -231,6 +234,20 @@ export class Hud {
       const row = el('div', { display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }, undefined, box, img(icon(t.icon), 9), el('span', { flex: '1' }, t.name), key);
       row.onclick = () => { t.set(!t.get()); this.render(); };
       col.appendChild(row);
+    }
+    for (const c of this.hooks.choices ?? []) {
+      const opts = el('div', { display: 'flex', gap: '6px', flexWrap: 'wrap' });
+      c.options.forEach((o, k) => {
+        const on = c.get() === k;
+        const b = el('div', { cursor: 'pointer', padding: '2px 8px', font: `600 ${T.small} ${font}`, color: UI.ink }, o.name);
+        frame(b, button(on ? 'pressed' : 'normal'), 0);
+        b.onmouseenter = () => this.showTip(b, [o.name, o.tip]);
+        b.onmouseleave = () => this.hideTip();
+        b.onclick = () => { c.set(k); this.hideTip(); this.render(); };
+        opts.appendChild(b);
+      });
+      col.appendChild(el('div', { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }, undefined,
+        el('div', { display: 'flex', alignItems: 'center', gap: '10px' }, undefined, img(icon(c.icon), 9), el('span', {}, c.name)), opts));
     }
     return col;
   }

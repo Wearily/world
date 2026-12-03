@@ -155,23 +155,41 @@ Also built:
 
 None of these is required. A seed may end in a collapse that returns the island to farming villages among ruins. That is a valid, interesting history.
 
-## 5. Pacing and simulation scale (needs Adrian's call)
+## 5. Pacing and simulation scale
 
 **The problem:**
 - A year is 40 days and about 16 minutes at 1x.
 - The Neolithic to now is about 10,000 years.
 - Tracking every person every tick doesn't scale to towns of thousands.
 
-**Proposal:**
-- **Compressed history.** Innovation rates rise with population, contact and records (as in real history: the curve is exponential). Eras then pass in game centuries, not millennia. Bronze would arrive around game year 150–250, iron around 300, and so on.
-- **Level-of-detail people.** Bands and villages keep full individuals. Past about 150 people a settlement keeps individuals for its notable people (leaders, specialists, people near the camera) and a **cohort model** for the rest: births, deaths, jobs and knowledge as counts.
-- **Time controls already go to MAX.** Later eras could add a "decade" step that runs the cohort model only.
+**Decided (Adrian, 2026-12-03):**
+- **Compressed history is the default, but not extremely compressed.** There is also a slower option, and one at close to real pace.
+- **People at scale are simulated efficiently** by grouping or simplifying them, without losing the logic.
+
+**Pace (built):** `Society.pace` multiplies invention chances from the settling-down era on: pit houses, dogs, pottery, sowing, houses, the village-era discoveries and every `TECH_RULES` rule. Everyday life (food, births, illness, walking) runs the same at every pace, so only the march of eras changes. It is set under Settings → Pace of history (saved in the browser, or `?pace=0..3`) and in `bandsim --pace=x`:
+
+| Option | Multiplier | Feel |
+|---|---|---|
+| Quick | 2 | eras in decades (testing, impatient play) |
+| **Compressed** (default) | 1 | eras in a few generations |
+| Slow | 0.35 | an era takes centuries |
+| Historical | 0.03 | foragers for thousands of years |
+
+Innovation also rises on its own with population, contact and records, because more people roll the dice and writing keeps what they find. The default will be tuned from long runs, aiming at bronze around game year 250–400 on a tin island rather than 150.
+
+**Simulation LOD (design, next):**
+1. **Cheap wins first.** Profile the per-tick and daily loops. Several are O(people²) or O(people × bands), e.g. kin counting in `bandRelations` and `bandSize` calls inside loops. Cache per-band member lists once a tick.
+2. **Home-day people.** In a settled band past about 40 people, members whose day is spent at home are not steered tick by tick. That covers fields, gathering near home, crafts, building, childcare and the old. Instead their day resolves once, from the same ecology fields and the same per-day yields as the full model: the food they bring in, wood, water, wear on the home paths, fatigue and needs. They stay individuals, with age, family, health, knowledge, opinions and diary; only their footsteps are skipped. The renderer animates them as puppets walking between home and their work spot, so a village still looks alive.
+3. **Always full:** leaders, chiefs, hunters and hunting parties (they meet real animals), fishers out, traders, visitors, scouts, war parties, people on a trek, and anyone fleeing or fighting.
+4. **Deterministic.** Which people are simplified depends only on the sim state (band size, era, task), never on the camera, so the same seed still gives the same history.
+5. **Checked by a test:** the same seeds run all-full and with LOD must give food, births, deaths and discoveries per year within about 15%.
+6. **Later, cohorts:** for cities (eras 7+), an ordinary townsperson becomes a count in an age × sex × trade cohort. Notable people stay individuals, and people are drawn from the cohort when the story needs them.
 
 ## 6. Build order
 
 1. **Culture engine** (ways, identity, house form, layout). ✓ `culture.ts`
 2. **A materials layer in worldgen:** ✓ `materials.ts`, `WorldData.ore` bits: copper (hills), tin (0–2 lodes per island, none on about a third), iron (red hills, bog iron), coal (half the islands), clay (river and lake banks), salt (dry warm shores, salt marsh). Building stone, timber and reeds come from `landAround` (culture.ts).
 3. **The tech engine:** ✓ `tech.ts`: each discovery is a rule turning a `TechCtx` (land, ore near home and near friends, ways, size, herd, chief, store, raids) into a daily rate plus the chronicle's "why". Knowledge storage is `Society.kx` (4 words per person: knows, knows2, TECH…); `T[key]` indexes `ALL_KNOWLEDGE`. Older discoveries still live in people.ts and migrate gradually.
-4. **Era 5 content:** first pass ✓: bronze (own tin or a friend's), arsenical copper (no tin in reach), wheel (oxen, flat land, timber), riding (wild horses), sail (canoe + cloth, sea folk), salt, cheese, ale, tallies → writing (records keep what the dead knew), temple, market, stone walls, irrigation (dry + river), terraces (hills), streets. Effects: raid strength, spoilage, crops, build time, trade reach. A band with a temple, market or wall plus bronze, arsenical copper or writing is a **Town** (era 5). Still to do: specialists fed from the store, polity types, carts and roads on the map.
-5. **The settlement LOD** (cohorts) before towns pass about 150 people.
+4. **Era 5 content:** first pass ✓: bronze (own tin or a friend's), arsenical copper (no tin in reach), wheel (oxen, flat land, timber), riding (wild horses), sail (canoe + cloth, sea folk), salt, cheese, ale, tallies → writing (records keep what the dead knew), temple, market, stone walls, irrigation (dry + river), terraces (hills), streets. Effects: raid strength, spoilage, crops, build time, trade reach. A band with a temple, market or wall plus bronze, arsenical copper or writing is a **Town** (era 5). Also built: **polities** (a warlike chiefdom with metal → kingdom: stronger raids, tribute from further off; a temple people → temple keepers hold the store: less spoilage, fewer splits, slower revenge; market towns with friendly market neighbours → a **league**: no raids among members, more trade). **Roads:** with the wheel, the busiest paths within 30 tiles of home become gravel roads (25% faster to walk, slow to fade). Still to do: specialists fed from the store.
+5. **The simulation LOD** (§5): cheap wins, then home-day people, then cohorts.
 6. Iron and the classical era, then onward, each era with its branches written down here first.

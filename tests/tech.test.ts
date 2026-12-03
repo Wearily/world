@@ -74,3 +74,44 @@ describe('tech in the sim', () => {
     expect(ppl.slice(2).some((i) => s.alive[i] && _test.hasK(s, i, T.tally))).toBe(true);
   });
 });
+
+describe('polities and pace', () => {
+  const town = (n: number) => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0];
+    const c = _test.campOf(s, b)!;
+    for (let k = 0; k < n; k++) addPerson(s, c.x + (k % 5) * 0.3, c.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    c.base = true;
+    return { world, fauna, s, b, c };
+  };
+  it('a warlike chiefdom with metal becomes a kingdom; a peaceful one does not', () => {
+    for (const war of [0.6, 0.05]) {
+      const { s, b } = town(30);
+      for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper | K2.houses;
+      b.chief = true;
+      b.culture = { ways: [0, 0, 0.3, 0, war, 0, 0.3, 0] };
+      for (let d = 100; d < 100 + 40 * 20; d++) _test.polityDaily(s, d);
+      expect(b.polity === 'king').toBe(war > 0.3);
+    }
+  });
+  it('a temple people hand the store to the temple keepers', () => {
+    const { s, b, c } = town(20);
+    c.structures.push({ kind: 'temple', x: c.x + 3, y: c.y, progress: 1, angle: 0 });
+    b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.1, 0.6] };
+    for (let d = 100; d < 100 + 40 * 10 && !b.polity; d++) _test.polityDaily(s, d);
+    expect(b.polity).toBe('temple');
+  });
+  it('at pace 0 nothing new is invented, whatever the land holds', () => {
+    const { world, fauna, s, b, c } = town(20);
+    s.pace = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper | K2.houses;
+    c.ore = ORE.Tin | ORE.Copper;
+    b.culture = { ways: [0, 0, 0.3, 0, 0, 0, 0.8, 0] };
+    for (let d = 100; d < 100 + 40 * 30; d++) { _test.noteKnowledge(s, d); _test.techDaily(s, world, fauna, d); }
+    expect(TECH.some((t) => bt(b, t.key))).toBe(false);
+  });
+});
