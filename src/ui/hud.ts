@@ -203,6 +203,7 @@ export class Hud {
         el('div', { width: '18px', height: '18px', background: colorCss(b.color), border: `3px solid ${UI.ink}` }),
         el('div', { minWidth: '180px' }, undefined,
           el('div', { font: `600 ${T.body} ${font}` }, b.name),
+          b.leader ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Led by ${b.leader}`) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}`)),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);
