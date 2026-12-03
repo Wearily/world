@@ -84,7 +84,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') return `c${b?.id}:${d.events.length}:${d.events[d.events.length - 1]?.text}`;
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -206,11 +206,12 @@ export class Hud {
       const card = el('div', { display: 'flex', alignItems: 'center', gap: '12px' }, undefined,
         el('div', { width: '18px', height: '18px', background: colorCss(b.color), border: `3px solid ${UI.ink}` }),
         el('div', { minWidth: '180px' }, undefined,
-          el('div', { font: `600 ${T.body} ${font}` }, b.name),
+          el('div', { font: `600 ${T.body} ${font}` }, b.identity ? `${b.name}, ${b.identity}` : b.name),
           b.leader ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Led by ${b.leader}`) : el('div', {}),
           b.goods ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.goods) : el('div', {}),
+          b.builds ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Build ${b.builds}`) : el('div', {}),
           el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${['Band', 'Camp', 'Hamlet', 'Village', 'Chiefdom'][b.era] ?? 'Band'}${b.herd ? ` • ${b.herd}` : ''} • knows ${b.land}% of the land${b.trek ? ' • on the trek' : b.scouts ? ' • scouts out' : ''}${b.raiding ? ' • war party out' : ''}`),
-          b.feud || b.captives ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
+          b.feud || b.captives || b.sick ? el('div', { font: `${T.small} ${font}`, color: '#9a3a2a' }, [b.sick ? `Sick with ${b.sick}` : '', b.feud ? `Feud with ${b.feud}` : '', b.captives ? `${b.captives} captive${b.captives > 1 ? 's' : ''}` : ''].filter(Boolean).join(' • ')) : el('div', {})),
         this.stat('people', `${b.adults}`, 'Adults'), this.stat('birth', `${b.children}`, 'Children'), this.stat('idea', `${known}`, 'Things they know'), go);
       frame(card, paperCard(), 4);
       list.appendChild(card);

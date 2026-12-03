@@ -19,7 +19,8 @@
 // Every person keeps a short log of what they did and why, for the inspector.
 
 import { Biome, isWater } from './biomes';
-import { DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
+import { type Culture, Layout, PLAN_NAMES, ROOF_NAMES, WALL_NAMES, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
+import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
 import { ALL_KNOWLEDGE, K, K2, KNOWLEDGE, KNOWLEDGE2, START_KNOWLEDGE, kBit, kWord, knows } from './knowledge';
@@ -225,6 +226,13 @@ export interface Band {
   chief?: boolean;
   /** the highest era it has reached (for the chronicle) */
   eraSeen?: number;
+  /** a sickness running through the band (an outbreak), and the day it is safe from another */
+  sick?: { name: string; start: number; until: number; dead: number; severity: number } | null;
+  /** its ways, house form and layout (docs/PROGRESSION.md §2) */
+  culture?: Culture;
+  immune?: number;
+  /** what its adults were seen doing today (feeds the ways) */
+  tally?: number[];
 }
 export interface War { members: number[]; target: number; kind: 'revenge' | 'pillage'; start: number; struck: boolean; loot: { food: number; goods: Goods; beasts: number; species: number } }
 
@@ -353,6 +361,13 @@ let bandMask2Now = 0;
 let crowd = 0;
 const dayOf = (tick: number) => Math.floor(tick / TICKS_PER_DAY);
 
+/** Open water a dugout can go on: lakes, rivers and the shallow sea (where there are fish), not ice or the deep sea. */
+function boatWater(w: WorldData, x: number, y: number): boolean {
+  const i = tileOf(w, x, y);
+  return i >= 0 && isWater(w.biome[i]) && !!ecoRef && ecoRef.capF[i] > 0 && !isFrozen(w, i, seasonNow);
+}
+/** Fishing from a canoe: this person may go out on the water. */
+const inCanoe = (s: Society, i: number) => s.task[i] === Task.Fish && (s.knows2[i] & K2.canoe) !== 0;
 /** Is (bx, by) reachable from (ax, ay) along a straight walkable line? (No pathfinding yet.) */
 function reachable(w: WorldData, ax: number, ay: number, bx: number, by: number, mask: number): boolean {
   const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.5);
@@ -850,6 +865,8 @@ function feast(s: Society, day: number) {
   const people = g.bands.reduce((n, id) => n + bandSize(s, id), 0);
   const rich = food > people * 0.5;
   for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a] && s.bands[b]) tellLand(s.bands[a], s.bands[b]);
+  // a sickness in one camp spreads through a gathering
+  for (const a of g.bands) if (s.bands[a]?.sick) for (const b of g.bands) if (b !== a && s.bands[b] && s.rng() < 0.4) catchSickness(s, s.bands[b], s.bands[a], day);
   // old wrongs are talked over at the fires: feuds cool between bands that meet as guests
   for (const a of g.bands) for (const b of g.bands) if (a !== b && s.bands[a]?.grudge?.[b]) s.bands[a].grudge![b] *= 0.7;
   // a gathering is where most trading was done
@@ -866,6 +883,18 @@ function feast(s: Society, day: number) {
 }
 
 // ── between bands: affinity, visits, rival ground (docs/EARLY-LIFE.md §4) ──────────
+
+/**
+ * Real want (0..1): pressure on the land counts only while the store is low. A village living off a
+ * full granary is not hungry, even if the wild food round it is long gone.
+ */
+function hunger(s: Society, b: Band): number {
+  const c = campOf(s, b);
+  const n = Math.max(1, bandSize(s, b.id));
+  const store = c ? (c.food + c.dried + c.meat) / n : 0;
+  return (b.stress ?? 0) * Math.max(0, 1 - store / 3);
+}
+const hungerOf = hunger;
 
 function shiftAffinity(s: Society, a: number, b: number, d: number) {
   const A = s.bands[a], B = s.bands[b];
@@ -921,7 +950,7 @@ function bandRelations(s: Society, day: number) {
     const tempers = leadTemper(s, a) + leadTemper(s, b);
     if (d < 60 && tempers < -0.6) shiftAffinity(s, a.id, b.id, 0.003);
     // hungry bands on the same ground blame each other for the empty country
-    if (d < 40 && (a.stress ?? 0) + (b.stress ?? 0) > 0.5) shiftAffinity(s, a.id, b.id, -0.006 * Math.max(0.3, 1 + 0.5 * tempers));
+    if (d < 40 && hunger(s, a) + hunger(s, b) > 0.5) shiftAffinity(s, a.id, b.id, -0.006 * Math.max(0.3, 1 + 0.5 * tempers));
     if (d < 20 && !together) {
       shiftAffinity(s, a.id, b.id, -0.01 * Math.max(0.3, 1 + 0.4 * tempers));
       if ((a.affinity[b.id] ?? 0) < -0.1 && r() < 0.15) {
@@ -964,6 +993,10 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   const mine = s.band[i];
   const aff = s.bands[host].affinity[mine] ?? 0;
   if (s.pack[i] >= 0 && aff > -0.3) tradeArrive(s, i, s.bands[host], day);
+  // sickness travels with visitors, both ways
+  const vb = s.bands[mine], hb = s.bands[host];
+  if (vb.sick && s.rng() < 0.3) catchSickness(s, hb, vb, day);
+  else if (hb.sick && s.rng() < 0.3) catchSickness(s, vb, hb, day);
   // now and then a visit goes wrong: an insult, a theft, a rivalry over a woman, and it comes to blows
   if (s.rng() < (aff < 0 ? 0.05 : 0.012) * Math.max(0.3, 1 + s.temper[i])) brawl(s, i, host, day);
   if (aff > -0.1) {
@@ -991,6 +1024,7 @@ function brawl(s: Society, i: number, host: number, day: number) {
   feel(s, loser, EMOTE.Hurt, 1); feel(s, winner, EMOTE.Anger, 0.8);
   bump(s, loser, winner, -0.6); bump(s, winner, loser, -0.3);
   addGrudge(s, s.bands[s.band[loser]], s.band[winner], 0.2);
+  markWay(s.bands[s.band[winner]].culture, 'war', 0.02);
   shiftAffinity(s, mine, host, -0.12);
   const why = ['an insult', 'a stolen spear', 'a woman', 'an old grudge', 'meat not shared'][Math.floor(r() * 5)];
   event(s, day, `At the fire of ${s.bands[host].name}, ${s.name[i]} of ${s.bands[mine].name} and ${s.name[j]} came to blows over ${why}; ${s.name[loser]} was ${hard > 0.8 ? 'badly hurt' : 'hurt'}.`);
@@ -1080,26 +1114,69 @@ function marryOut(s: Society, i: number, day: number): number {
  * days' walk away. The new band carries embers, a share of the stores, the old band's memory
  * of places, and its customs (which will drift). Named for the most respected among them.
  */
-function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number) {
+/**
+ * Bands part when living together stops working, not at a set size (docs/EARLY-LIFE.md §4). Four
+ * things press on them: (1) scale: past a few dozen people quarrels multiply and no one can settle
+ * them all (more hold together with houses, stores and fields to share, or a strong leader to listen
+ * to); (2) hunger: a stripped range cannot feed them all in one place; (3) discord: a family at odds
+ * with the rest wants to go; (4) the season: no one sets off in the snow. Each day these add to a
+ * small chance, so one band parts at 24 and the next holds on to 35. Who goes is a cluster: the
+ * most discontented family and the families closest to it, not a fixed share.
+ */
+const COMFORT = [22, 28, 42, 65, 100]; // the size each era holds together without strain
+function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Band, day: number, force = false) {
   const size = bandSize(s, b.id);
   if (s.move || !s.camps[s.camp] || day - b.founded < 20) return;
   const faction = factionLeaving(s, b, size);
-  // a farming village holds more people together than a band can (stores, houses, fields to share)
   const era = bandEra(s, b);
-  if (size <= (era >= 4 ? 110 : era === 3 ? 70 : era === 2 ? 45 : 30) && !faction.length) return;
-  const c = s.camps[s.camp];
   const r = s.rng;
+  let comfort = COMFORT[Math.min(4, era)];
+  const L = b.leader ?? -1;
+  if (L >= 0 && s.alive[L] && s.band[L] === b.id && s.standing[L] > 0.5) comfort *= 1.15; // a leader they all listen to
+  if (s.tradition.talkItOut) comfort *= 1.1; // quarrels talked out at the fire
+  const crowd = size / comfort;
+  if (!faction.length && !force && (size < 16 || crowd < 0.7)) return;
   // families of this band, and how content each is with the rest
   const fams = new Map<number, number[]>();
   for (let i = 0; i < s.n; i++) if (member(s, i)) { const f = s.family[i]; if (!fams.has(f)) fams.set(f, []); fams.get(f)!.push(i); }
-  const mood = (ms: number[]) => {
+  /** how family `ms` feels about the people in `others` (mean opinion, adults' view) */
+  const warmth = (ms: number[], others: (j: number) => boolean) => {
     let sum = 0, n = 0;
-    for (const a of ms) for (let j = 0; j < s.n; j++) if (member(s, j) && s.family[j] !== s.family[a]) { sum += op(s, a, j); n++; }
+    for (const a of ms) { if (s.age[a] < ADULT) continue; for (let j = 0; j < s.n; j++) if (member(s, j) && s.family[j] !== s.family[a] && others(j)) { sum += op(s, a, j); n++; } }
     return n ? sum / n : 0;
   };
-  const order = [...fams.entries()].map(([f, ms]) => ({ f, ms, k: mood(ms) + r() * 0.1 })).sort((a, b2) => a.k - b2.k);
+  const order = [...fams.entries()].map(([f, ms]) => ({ f, ms, k: warmth(ms, () => true) })).sort((a, b2) => a.k - b2.k);
+  let why: 'crowd' | 'hunger' | 'discord' = 'crowd';
+  if (!faction.length && !force) {
+    if (day % 3 !== b.id % 3) return; // weighed every few days, not every hour of the day
+    const discord = Math.min(1, Math.max(0, -order[0].k * 3));
+    const hunger = hungerOf(s, b);
+    const sd = Math.floor((day % DAYS_PER_YEAR) / DAYS_PER_SEASON);
+    const seasonF = sd === 3 ? 0.15 : sd === 2 ? 0.7 : 1.2; // spring and summer are the time to go
+    const x = Math.max(0, crowd - 0.75 + 0.8 * hunger + 0.8 * discord);
+    if (r() > 0.09 * x * x * seasonF) return;
+    why = discord * 0.8 > crowd - 0.75 && discord * 0.8 > 0.8 * hunger ? 'discord' : hunger * 0.8 > crowd - 0.75 ? 'hunger' : 'crowd';
+  }
+  const c = s.camps[s.camp];
   const leaving: number[] = [...faction];
-  if (!faction.length) for (const fam of order) { if (leaving.length >= size * 0.45) break; leaving.push(...fam.ms); }
+  if (!faction.length) {
+    // the most discontented family goes first, and the families that feel closest to those going follow
+    const target = size * (0.3 + r() * 0.2);
+    const going = new Set<number>();
+    const take = (f: { f: number; ms: number[] }) => { going.add(f.f); leaving.push(...f.ms); };
+    take(order[0]);
+    while (leaving.length < target) {
+      let best: (typeof order)[number] | null = null, bk = -Infinity;
+      for (const o of order) {
+        if (going.has(o.f)) continue;
+        const k = warmth(o.ms, (j) => going.has(s.family[j])) - warmth(o.ms, (j) => !going.has(s.family[j])) + r() * 0.05;
+        if (k > bk) { bk = k; best = o; }
+      }
+      if (!best || leaving.length + best.ms.length > size * 0.6) break;
+      take(best);
+    }
+    if (size - leaving.length < 8) return; // the ones who stay must still be a band
+  }
   const adults = leaving.filter((i) => s.age[i] >= ADULT);
   if (adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return;
   // somewhere to go: good land a few days off
@@ -1127,6 +1204,8 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     tradition: { ...b.tradition, ...(r() < 0.3 ? { talkItOut: !b.tradition.talkItOut } : r() < 0.3 ? { kinFirst: !b.tradition.kinFirst } : {}) },
     places: b.places.map((p) => ({ ...p })),
     range: b.range.slice(),
+    // ways and the house plan go with them; walls, roof and layout they take from their own land
+    culture: (() => { const k = forkCulture(b.culture ?? newCulture()); k.planPref = b.culture?.house?.plan; k.house = null; if (r() < 0.5) k.layout = undefined; return k; })(),
   };
   if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
@@ -1138,7 +1217,13 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (let j = 0; j < s.n; j++) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
   if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
-  else event(s, day, `The band had grown to ${size}. ${leaving.length} of them, the families of ${[...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ')}, left to make their own band: ${nb.name}.`);
+  else {
+    const fams3 = [...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ');
+    const how = why === 'discord' ? `The families of ${fams3} could no longer live at one fire with the rest of ${b.name}`
+      : why === 'hunger' ? `The land round ${b.name} could not feed all ${size} of them`
+      : `${b.name} had grown to ${size}, too many to live as one`;
+    event(s, day, `${how}. ${leaving.length} of them left to make their own band: ${nb.name}.`);
+  }
   // the new band's home field leads to its new site
   useBand(s, nb); buildHomeField(s, w); keepBand(s, nb);
   useBand(s, b);
@@ -1206,6 +1291,7 @@ function fighter(s: Society, band: number, r: () => number): number {
  * is hurt, now and then killed (wounds that do not heal). The weaker side tends to come off worse.
  */
 function clash(s: Society, a: Band, b: Band, day: number) {
+  markWay(a.culture, 'war', 0.03); markWay(b.culture, 'war', 0.03);
   const r = s.rng;
   const x = fighter(s, a.id, r), y = fighter(s, b.id, r);
   if (x < 0 || y < 0) return;
@@ -1300,7 +1386,7 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       continue;
     }
     // friends swap what each has plenty of (or give it): goods travel far this way, hand to hand
-    if (d < 60 && aff > 0.1 && r() < 0.1) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
+    if (d < 60 && aff > 0.1 && r() < 0.1 * (0.8 + 0.3 * ((a.culture?.ways[WAY.trade] ?? 0) + (b.culture?.ways[WAY.trade] ?? 0)))) { if (!sendTrader(s, a, b, ca, cb, day) && !sendTrader(s, b, a, cb, ca, day) && d < 12) exchange(s, a, b, ca, cb, day); }
     // friends in need
     if (d < 55 && aff > 0.2 && r() < 0.3) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -1523,14 +1609,17 @@ function planShelters(s: Society, w: WorldData, c: Camp) {
     // the biggest families first: a long hall for a family line
     const old = shelters.filter((t) => t.kind === 'house' && t.progress >= 1 && (t.owner ?? -1) >= 0)
       .sort((a, b) => (sizes.get(b.owner!) ?? 0) - (sizes.get(a.owner!) ?? 0))[0];
-    if (old && (sizes.get(old.owner!) ?? 0) >= 4 && !shelters.some((t) => t.kind === 'longhouse' && t.progress < 1)) { old.kind = 'longhouse'; old.progress = 0; return; }
+    if (old && (sizes.get(old.owner!) ?? 0) >= 4 && !shelters.some((t) => t.kind === 'longhouse' && t.progress < 1)) { old.kind = 'longhouse'; old.progress = 0; old.style = encodeForm(houseForm(s, w, s.bands[s.cur], c, dayNow)); return; }
   }
   if (c.base && mask2 & K2.houses) {
     const old = shelters.filter((t) => t.kind !== 'house' && t.kind !== 'longhouse' && t.progress >= 1)
       .sort((a, b) => ((b.owner ?? -1) >= 0 ? 1 : 0) - ((a.owner ?? -1) >= 0 ? 1 : 0))[0];
     if (old && !shelters.some((t) => t.kind === 'house' && t.progress < 1)) {
       if (old.kind === 'tent') c.hides += TENT_HIDES;
-      old.kind = 'house'; old.progress = 0;
+      const b = s.bands[s.cur];
+      old.kind = 'house'; old.progress = 0; old.style = encodeForm(houseForm(s, w, b, c, dayNow));
+      const slot = houseSlot(s, w, b, c, old.owner ?? -1);
+      if (slot) { old.x = slot.x; old.y = slot.y; }
       return;
     }
   }
@@ -1656,13 +1745,14 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily && day % 5 === 0) leaders(s, day);
   if (daily) ruins(s, day);
   if (daily && s.bands.length > 1) { bandRelations(s, day); bandDynamics(s, w, eco, fauna, day); feuds(s, day); defections(s, day); gatherings(s, w, day, phase); feast(s, day); }
-  if (daily) { noteKnowledge(s, day); wearDaily(s); }
+  if (daily) { noteKnowledge(s, day); wearDaily(s); epidemics(s, day); cultureDaily(s); }
   updatePresence(s);
 }
 
 function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number, day: number, phase: number, season: number, dp: number, night: boolean, daily: boolean) {
   bandMaskNow = 0; bandMask2Now = 0;
   for (let j = 0; j < s.n; j++) if (member(s, j)) { bandMaskNow |= s.knows[j]; bandMask2Now |= s.knows2[j]; }
+  if (tick % 24 === 0) tallyWays(s);
   const c = s.camps[s.camp];
   // camp upkeep: the fire burns down, food spoils
   if (c) {
@@ -1785,6 +1875,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     const p = s.partner[i];
     if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
     event(s, day, `${s.name[i]} died of ${DEATH_NAMES[cause]}${s.age[i] < ADULT ? ' (a child)' : ''}.`);
+    const sb = s.bands[s.band[i]];
+    if (cause === DeathCause.Illness && sb?.sick) sb.sick.dead++;
     if (cause === DeathCause.Violence && s.woundedBy[i] >= 0 && s.bands[s.woundedBy[i]] && s.woundedBy[i] !== s.band[i]) {
       const mine = s.bands[s.band[i]], them = s.bands[s.woundedBy[i]];
       addGrudge(s, mine, them.id, 1);
@@ -1834,6 +1926,9 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     if (s.energy[i] < 0.3) rate *= 2.5;
     rate *= 1 + 2 * stress;
     if (crowd > 40) rate *= 1 + (crowd - 40) / 30; // a crowded village breeds disease
+    const ep = s.bands[s.cur]?.sick;
+    if (ep) rate += (yrs < 5 ? 0.12 : yrs < 50 ? 0.06 : 0.2) * ep.severity; // an outbreak: the young and old die first
+    if (bandMask2Now & K2.herbs) rate *= ep ? 0.7 : 0.85;
     if (s.rng() < rate / (YEAR * TICKS_PER_DAY)) return die(DeathCause.Illness);
   }
   // predators: a hungry big hunter may go for someone alone, away from the fire
@@ -2095,6 +2190,21 @@ function pickFishSpot(s: Society, w: WorldData, eco: Ecology, i: number): boolea
       const v = eco.fish[ft] * (fz ? 0.6 : 1) - d * 0.004;
       if (v > best) { best = v; bt = ft; bx = x + 0.5; by = y + 0.5; }
     }
+  }
+  // with a canoe: out on open water, where the fish have not been taken from the bank
+  if (s.knows2[i] & K2.canoe) for (let k = 0; k < 30; k++) {
+    const a = r() * Math.PI * 2, d = 2 + r() * 9;
+    const x = Math.floor(c.x + Math.cos(a) * d), y = Math.floor(c.y + Math.sin(a) * d);
+    if (x < 1 || y < 1 || x >= w.width - 1 || y >= w.height - 1) continue;
+    const ft = y * w.width + x;
+    if (!boatWater(w, x + 0.5, y + 0.5) || eco.fish[ft] <= best) continue;
+    // the way out: over walkable ground, then water
+    let ok = true;
+    const n = Math.ceil(d / 0.5);
+    for (let q = 1; q <= n && ok; q++) { const px = c.x + ((x + 0.5 - c.x) * q) / n, py = c.y + ((y + 0.5 - c.y) * q) / n; ok = personWalkable(w, px, py, s.knows[i]) || boatWater(w, px, py); }
+    if (!ok) continue;
+    const v = eco.fish[ft] - d * 0.004;
+    if (v > best) { best = v; bt = ft; bx = x + 0.5; by = y + 0.5; }
   }
   if (bt < 0) return false;
   s.target[i] = bt; s.tx[i] = bx; s.ty[i] = by;
@@ -2430,6 +2540,7 @@ function sendTrader(s: Society, from: Band, to: Band, cf: Camp, ct: Camp, day: n
   s.pack[who] = k; s.packAmt[who] = n;
   s.visiting[who] = to.id; s.visitT[who] = 0; s.visitDay[who] = day;
   set(s, who, Task.Visit, `Taking ${GOOD_NAMES[g]} to ${to.name}`);
+  markWay(from.culture, 'trade', 0.04);
   log(s, who, day, `Set off to ${to.name} with ${GIFT_NAME[g]} to trade.`);
   return true;
 }
@@ -2472,6 +2583,7 @@ function unpack(s: Society, i: number, day: number) {
  * a gift with nothing back is remembered (affinity) and does the giver's leader credit.
  */
 function exchange(s: Society, a: Band, b: Band, ca: Camp, cb: Camp, day: number) {
+  markWay(a.culture, 'trade', 0.01); markWay(b.culture, 'trade', 0.01);
   const ga = goodsOf(ca), gb = goodsOf(cb);
   const keys: (keyof Goods)[] = ['stone', 'shells', 'ochre'];
   for (const k of keys) {
@@ -2520,6 +2632,7 @@ function warriors(s: Society, b: Band): number[] {
 }
 
 function launchRaid(s: Society, a: Band, b: Band, kind: War['kind'], day: number): boolean {
+  markWay(a.culture, 'war', 0.12);
   if (a.war || a.move || (a.party && a.party.members.length)) return false;
   const men = warriors(s, a);
   if (men.length < 2) return false;
@@ -2601,6 +2714,167 @@ function resolveRaid(s: Society, a: Band, b: Band, day: number) {
   for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the raid');
   if (!ac) W.loot.food = 0;
 }
+
+// ── culture: ways, house form, layout (docs/PROGRESSION.md §2–3) ─────────────
+
+/** samples of what adults are doing since the last daily update: [adults, fish, hunt, knap, tend] */
+function tallyWays(s: Society) {
+  const b = s.bands[s.cur];
+  if (!b) return;
+  const t = (b.tally ??= [0, 0, 0, 0, 0]);
+  for (let i = 0; i < s.n; i++) {
+    if (!member(s, i) || s.age[i] < ADULT || s.task[i] === Task.Sleep) continue;
+    t[0]++;
+    const k = s.task[i];
+    if (k === Task.Fish) t[1]++; else if (k === Task.Hunt || k === Task.Scavenge || k === Task.Dry) t[2]++; else if (k === Task.Knap) t[3]++; else if (k === Task.Tend) t[4]++;
+  }
+}
+
+/** Once a day: each band's ways drift toward what it did today (and what it has built and keeps). */
+function cultureDaily(s: Society) {
+  for (const b of s.bands) {
+    b.culture ??= newCulture();
+    const t = b.tally;
+    const c = campOf(s, b);
+    if (!t || !t[0] || !c) { b.tally = undefined; continue; }
+    const share = (k: number) => t[k] / t[0];
+    const has = (k: StructureKind) => c.structures.some((x) => x.kind === k && x.progress >= 1);
+    const fields = c.structures.filter((x) => x.kind === 'field').length;
+    const now = new Array(8).fill(0);
+    now[WAY.sea] = share(1) * 3;
+    now[WAY.hunt] = share(2) * 3;
+    now[WAY.field] = Math.min(1, fields / 5);
+    now[WAY.herd] = Math.min(1, (c.herd?.n ?? 0) / 10);
+    now[WAY.craft] = share(3) * 2 + (has('kiln') ? 0.25 : 0) + (has('smithy') ? 0.4 : 0);
+    now[WAY.faith] = (has('shrine') ? 0.5 : 0) + (stoneNear(s, c.x, c.y, 20) ? 0.3 : 0);
+    // war and trade are deeds (markWay), and fade toward nothing between them
+    now[WAY.war] = 0; now[WAY.trade] = 0;
+    driftWays(b.culture, now, DAYS_PER_YEAR);
+    b.tally = undefined;
+  }
+}
+
+/** The form this band's houses take: chosen the first time it builds them, from the land round its home. */
+function houseForm(s: Society, w: WorldData, b: Band, c: Camp, day: number) {
+  const k = (b.culture ??= newCulture());
+  if (k.house) return k.house;
+  const land = landAround(w, ecoRef!.trees, c.x, c.y);
+  k.house = chooseHouse(land, s.rng, k.planPref);
+  if (k.layout === undefined) {
+    k.layout = chooseLayout(land, k, s.rng);
+    k.rowAngle = land.waterAngle + Math.PI / 2;
+  }
+  const f = k.house;
+  const prev = s.cur; s.cur = b.id;
+  event(s, day, `${b.name} built their first house: ${PLAN_NAMES[f.plan]}, of ${WALL_NAMES[f.wall]} under ${ROOF_NAMES[f.roof]}, set ${['round an open space', 'in a row along the water', 'in family yards', 'spread among the fields'][k.layout]}.`);
+  s.cur = prev;
+  return f;
+}
+
+/** Where a new house goes, by the band's layout (null: where the old shelter stood). */
+function houseSlot(s: Society, w: WorldData, b: Band, c: Camp, owner: number): { x: number; y: number } | null {
+  const k = b.culture;
+  if (!k || k.layout === undefined || k.layout === Layout.Ring) return null;
+  const homes = c.structures.filter((t) => t.kind === 'house' || t.kind === 'longhouse').length;
+  const free = (x: number, y: number, gap: number) => {
+    const t = tileOf(w, x, y);
+    if (t < 0 || !dryGround(w, x, y, 0) || w.terrain[t] >= 2) return false;
+    if (c.structures.some((o) => o.kind !== 'bed' && o.kind !== 'windbreak' && o.kind !== 'leanto' && o.kind !== 'tent' && o.kind !== 'pithouse' && Math.hypot(o.x - x, o.y - y) < (o.kind === 'field' ? 2.8 : gap))) return false;
+    if (s.marks.some((m) => m.kind === 'grave' && Math.hypot(m.x - x, m.y - y) < 2)) return false;
+    return reachable(w, c.x, c.y, x, y, START_KNOWLEDGE);
+  };
+  if (k.layout === Layout.Row) {
+    // houses side by side along the shore or bank, facing the water; a second row behind the first
+    const a = k.rowAngle ?? 0, inward = a + Math.PI / 2; // away from the water side is the row's back
+    for (let n = homes; n < homes + 16; n++) {
+      const row = Math.floor(n / 10), m = n % 10;
+      const along = (m % 2 ? 1 : -1) * (1.3 + 2.4 * Math.floor(m / 2));
+      const back = 1.2 + row * 3;
+      const x = c.x + Math.cos(a) * along + Math.cos(inward) * back, y = c.y + Math.sin(a) * along + Math.sin(inward) * back;
+      if (free(x, y, 2)) return { x, y };
+      const x2 = c.x + Math.cos(a) * along - Math.cos(inward) * back, y2 = c.y + Math.sin(a) * along - Math.sin(inward) * back;
+      if (free(x2, y2, 2)) return { x: x2, y: y2 };
+    }
+    return null;
+  }
+  if (k.layout === Layout.Cluster) {
+    // family yards: kin build round a shared yard; each line has its own
+    const line = owner >= 0 ? (s.mother[owner] >= 0 ? s.mother[owner] : owner) : 0;
+    const yard = Math.floor(hash2(line, b.id, 41) * 5);
+    const ya = (yard / 5) * Math.PI * 2 + hash2(b.id, 2, 42), yx = c.x + Math.cos(ya) * 5.5, yy = c.y + Math.sin(ya) * 5.5;
+    for (let q = 0; q < 12; q++) {
+      const aa = s.rng() * Math.PI * 2, d = 1.4 + s.rng() * 0.8;
+      const x = yx + Math.cos(aa) * d, y = yy + Math.sin(aa) * d;
+      if (free(x, y, 1.9)) return { x, y };
+    }
+    return null;
+  }
+  // spread among the fields: farmsteads a field's width apart
+  for (let q = 0; q < 30; q++) {
+    const aa = s.rng() * Math.PI * 2, d = 4.5 + s.rng() * 6;
+    const x = c.x + Math.cos(aa) * d, y = c.y + Math.sin(aa) * d;
+    if (free(x, y, 3)) return { x, y };
+  }
+  return null;
+}
+
+// ── outbreaks ──────────────────────────────────────────────────────────────
+//
+// Most illness is the everyday kind (per person, above). Now and then a sickness runs through a
+// whole band for a month or so: rare among small bands that move often, common in big villages living
+// beside their beasts and their own waste, and carried between bands by visitors, traders and
+// gatherings. Those who live through one are safe from the next for some years.
+
+const SICKNESS = ['a fever', 'a coughing sickness', 'a flux of the bowels', 'a spotted sickness', 'a wasting sickness'];
+
+function catchSickness(s: Society, b: Band, from: Band | null, day: number) {
+  if (b.sick || day < (b.immune ?? 0) || bandSize(s, b.id) === 0) return;
+  const r = s.rng;
+  b.sick = from?.sick ? { name: from.sick.name, start: day, until: day + 15 + Math.floor(r() * 20), dead: 0, severity: from.sick.severity * (0.8 + r() * 0.3) }
+    : { name: SICKNESS[Math.floor(r() * SICKNESS.length)], start: day, until: day + 20 + Math.floor(r() * 20), dead: 0, severity: 0.6 + r() * 1.0 };
+  const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
+  event(s, day, from ? `${b.sick.name[0].toUpperCase()}${b.sick.name.slice(1)} came to ${b.name} from ${from.name}.` : `${b.sick.name[0].toUpperCase()}${b.sick.name.slice(1)} broke out among ${b.name}.`);
+  for (let i = 0; i < s.n; i++) if (member(s, i) && r() < 0.2) feel(s, i, EMOTE.Hurt);
+  s.cur = prev;
+}
+
+function epidemics(s: Society, day: number) {
+  const r = s.rng;
+  for (const b of s.bands) {
+    const size = bandSize(s, b.id);
+    if (!size) { b.sick = null; continue; }
+    if (b.sick) {
+      if (day >= b.sick.until) {
+        const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
+        event(s, day, `The ${b.sick.name.replace(/^an? /, '')} has passed from ${b.name}${b.sick.dead ? `; ${b.sick.dead} died of it` : ', and no one died of it'}.`);
+        s.cur = prev;
+        b.sick = null; b.immune = day + 6 * DAYS_PER_YEAR + Math.floor(r() * 4 * DAYS_PER_YEAR);
+      }
+      continue;
+    }
+    // crowding, beasts and settled filth breed it: a village of 40 sees one every ten years or so, a band of 15 hardly ever
+    const c = campOf(s, b);
+    const herd = c?.herd && c.herd.n > 0 ? 1.5 : 1;
+    const settled = c?.structures.some((t) => t.kind === 'house' || t.kind === 'longhouse') ? 1 : 0.6;
+    const p = Math.min(3, (size / 40) ** 2) * herd * settled / (10 * DAYS_PER_YEAR);
+    if (r() < p) catchSickness(s, b, null, day);
+  }
+  // healing herbs: found by those who nurse the sick, or by long-practised gatherers
+  for (const b of s.bands) {
+    const size = bandSize(s, b.id);
+    if (!size) continue;
+    const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
+    let mask = 0, mask2 = 0;
+    for (let j = 0; j < s.n; j++) if (member(s, j)) { mask |= s.knows[j]; mask2 |= s.knows2[j]; }
+    if (!(mask2 & K2.herbs) && knows(mask, K.tending) && r() < (b.sick ? 1 / 40 : 1 / (12 * DAYS_PER_YEAR))) {
+      let who = -1;
+      for (let j = 0; j < s.n; j++) if (member(s, j) && s.age[j] >= 25 * YEAR && (who < 0 || s.age[j] > s.age[who])) who = j;
+      if (who >= 0) learn2(s, who, K2.herbs, day, b.sick ? 'nursed the sick with willow bark and bitter roots, and found which of them eased the fever' : 'learned which barks, roots and leaves ease a fever or close a wound');
+    }
+    s.cur = prev;
+  }
+}
+
 
 /**
  * Once a day: war parties come home (plunder into the stores) or give up; captives settle in,
@@ -2684,10 +2958,10 @@ function feuds(s: Society, day: number) {
     const odds = strength(s, a) / Math.max(0.5, strength(s, b));
     const rested = day - (a.lastRaid ?? -999) > 2 * DAYS_PER_YEAR;
     // revenge: a death owed (they will not take on a much stronger band lightly)
-    if (g >= 0.9 && d < 80 && rested && !a.move && r() < 0.008 * Math.min(2, g) * fierce * Math.min(1.2, odds)) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
+    if (g >= 0.9 && d < 80 && rested && !a.move && r() < 0.008 * Math.min(2, g) * fierce * Math.min(1.2, odds) * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
     // plunder: a hungry settled band, a hostile neighbour with full stores or a herd
     const aff = a.affinity[b.id] ?? 0;
-    if (aff < -0.3 && d < 60 && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && (a.stress ?? 0) > 0.3 && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * fierce) { launchRaid(s, a, b, 'pillage', day); continue; }
+    if (aff < -0.3 && d < 60 && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && hunger(s, a) > 0.2 && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * fierce * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { launchRaid(s, a, b, 'pillage', day); continue; }
     // peace: the side that did more harm (or the weaker one) pays a blood price and hands back captives
     if (a.id < b.id && (g > 0.5 || grudgeOf(b, a.id) > 0.5) && d < 90 && !a.war && !b.war) {
       const calm = Math.max(0.1, 1 - 0.8 * (leadTemper(s, a) + leadTemper(s, b)) / 2);
@@ -3077,15 +3351,15 @@ function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, ma
   const place = (k: StructureKind, r0: number, r1: number, gap: number) => { if (built(k)) return; const p = siteNear(s, w, c, r0, r1, gap); if (p) c.structures.push({ kind: k, x: p.x, y: p.y, progress: 0, angle: 0 }); };
   const learnIt = (bit: number, how: string) => { learn2(s, who, bit, day, how); mask2 |= bit; };
   // kilns: potters at a lasting home learn to fire in a closed oven
-  if (!(mask2 & K2.kiln) && knows(mask, K.pottery) && houses >= 2 && stayed >= 2 * DAYS_PER_YEAR && r() < 1 / 150) learnIt(K2.kiln, 'built a domed oven of clay and fired pots in it, harder and darker than any hearth could');
+  if (!(mask2 & K2.kiln) && knows(mask, K.pottery) && houses >= 2 && stayed >= 2 * DAYS_PER_YEAR && r() < wayBias(b.culture, 'craft') / 150) learnIt(K2.kiln, 'built a domed oven of clay and fired pots in it, harder and darker than any hearth could');
   if (mask2 & K2.kiln) place('kiln', 3, 6, 2);
   // longhouses: a big village of many families
   if (!(mask2 & K2.longhouse) && houses >= 4 && size >= 24 && r() < 1 / 200) learnIt(K2.longhouse, 'raised a long hall on rows of posts, where a whole family line could live under one roof');
   // the ard: cattle in the pen and many fields to work
   const cattle = c.herd && SPECIES[c.herd.species].key === 'bison';
-  if (!(mask2 & K2.ard) && cattle && c.structures.filter((t) => t.kind === 'field').length >= 3 && r() < 1 / 150) learnIt(K2.ard, 'yoked two oxen to a forked branch and dragged it through the field: the ground opened with half the work');
+  if (!(mask2 & K2.ard) && cattle && c.structures.filter((t) => t.kind === 'field').length >= 3 && r() < wayBias(b.culture, 'field') / 150) learnIt(K2.ard, 'yoked two oxen to a forked branch and dragged it through the field: the ground opened with half the work');
   // spinning and weaving: fibre from the flocks or the flax in the fields
-  if (!(mask2 & K2.weaving) && (c.herd || c.structures.some((t) => t.kind === 'field')) && houses >= 2 && r() < 1 / 220) learnIt(K2.weaving, 'spun fibre into thread on a weighted stick and wove it on a frame of poles: cloth');
+  if (!(mask2 & K2.weaving) && (c.herd || c.structures.some((t) => t.kind === 'field')) && houses >= 2 && r() < Math.max(wayBias(b.culture, 'herd'), wayBias(b.culture, 'field')) / 220) learnIt(K2.weaving, 'spun fibre into thread on a weighted stick and wove it on a frame of poles: cloth');
   // wells: a village set back from its water, or a dry year
   const ti = tileOf(w, c.x, c.y);
   const far = ti >= 0 ? fauna.waterDist[ti] : 0;
@@ -3093,10 +3367,10 @@ function villageEra(s: Society, w: WorldData, fauna: Fauna, c: Camp, b: Band, ma
   if (mask2 & K2.well && far >= 2) place('well', 1.5, 3.5, 1.6);
   // copper: kilns and green stone from the hills
   c.src ??= campSources(w, c.x, c.y);
-  if (!(mask2 & K2.copper) && mask2 & K2.kiln && c.src & SRC_STONE && r() < 1 / 260) learnIt(K2.copper, 'heated green stone from the hills in a kiln with bellows until bright metal ran out of it');
+  if (!(mask2 & K2.copper) && mask2 & K2.kiln && c.src & SRC_STONE && r() < wayBias(b.culture, 'craft') / 260) learnIt(K2.copper, 'heated green stone from the hills in a kiln with bellows until bright metal ran out of it');
   if (mask2 & K2.copper) place('smithy', 3, 6.5, 2.2);
   // a shrine: where the ancestors' stone stands and many live
-  if (!(mask2 & K2.shrine) && size >= 28 && stoneNear(s, c.x, c.y, 20) && r() < 1 / 200) learnIt(K2.shrine, 'set a ring of stones round a house for the spirits, where offerings are left for the ancestors');
+  if (!(mask2 & K2.shrine) && size >= 28 && stoneNear(s, c.x, c.y, 20) && r() < wayBias(b.culture, 'faith') / 200) learnIt(K2.shrine, 'set a ring of stones round a house for the spirits, where offerings are left for the ancestors');
   if (mask2 & K2.shrine && size >= 20) place('shrine', 4, 7, 2.4);
   if (built('shrine')) for (let i = 0; i < s.n; i++) if (member(s, i) && s.grief[i] > 0) s.grief[i] = Math.max(0, s.grief[i] - 0.02); // the dead are looked after
   // chiefs: a big village with a hall or a shrine, and a leader far above the rest
@@ -3250,10 +3524,11 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
   // feet going much the same way gather into one trail (and an old path pulls people onto it)
   if (speed <= WALK * 1.6 && d > 2.5) base = followTrail(s, w, s.x[i], s.y[i], base);
   // standing where no one could walk (thawed ice, a flooded bank): wade out any way at all
-  const marooned = !personWalkable(w, s.x[i], s.y[i], s.knows[i]);
+  const boat = inCanoe(s, i);
+  const marooned = !personWalkable(w, s.x[i], s.y[i], s.knows[i]) && !(boat && boatWater(w, s.x[i], s.y[i]));
   for (const off of [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2]) {
     const a = base + off, nx = s.x[i] + Math.cos(a) * stp, ny = s.y[i] + Math.sin(a) * stp;
-    if (!marooned && !personWalkable(w, nx, ny, s.knows[i])) continue;
+    if (!marooned && !personWalkable(w, nx, ny, s.knows[i]) && !(boat && boatWater(w, nx, ny))) continue;
     s.x[i] = nx; s.y[i] = ny;
     s.stuck[i] = 0;
     if (ti >= 0) { const v = s.wear[ti] + stp; s.wear[ti] = v > WEAR_MAX ? WEAR_MAX : v; if (v === stp) s.worn.add(ti); }
@@ -3484,7 +3759,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const river = w.river[ft] > 0;
       if (river && !knows(s.knows[i], K.fishWeir) && s.rng() < DL / 800) learn(s, i, K.fishWeir, day, 'drove stakes across the stream to trap fish');
       if (knows(s.knows[i], K.cordage) && !knows(s.knows[i], K.nets) && s.rng() < DL / 800) learn(s, i, K.nets, day, 'knotted cord into a net for fish');
-      const gear = (hook ? 1.7 : 1) * (river && knows(s.knows[i], K.fishWeir) ? 1.5 : 1) * (knows(s.knows[i], K.nets) ? 1.4 : 1);
+      // a dugout: burnt and scraped out of a big trunk, by those who can make fire, on a lake or the sea
+      if (!river && !frozen && !(s.knows2[i] & K2.canoe) && knows(s.knows[i], K.fireMaking) && hook && s.rng() < DL / 3000 * wayBias(s.bands[s.cur]?.culture, 'sea')) learn2(s, i, K2.canoe, day, 'burnt and scraped out a fallen trunk into a boat, and paddled out to where the fish were');
+      const afloat = boatWater(w, s.x[i], s.y[i]);
+      const gear = (hook ? 1.7 : 1) * (river && knows(s.knows[i], K.fishWeir) ? 1.5 : 1) * (knows(s.knows[i], K.nets) ? 1.4 : 1) * (afloat ? 1.3 : 1);
       if (s.rng() < eco.fish[ft] * 0.05 * gear * (frozen ? 0.7 : 1)) {
         const got = graze(eco, ft, 'fish', 0.04);
         if (got > 0) {
@@ -3884,7 +4162,7 @@ export function settleIn(s: Society, w: WorldData) {
   // the founding people's customs: how they bury, share and settle quarrels
   const r = s.rng;
   s.tradition = { burial: (r() < 0.5 ? 1 : r() < 0.6 ? 2 : 0) as 0 | 1 | 2, kinFirst: r() < 0.35, talkItOut: r() < 0.65, residence: (r() < 0.45 ? 0 : r() < 0.4 ? 1 : 2) as 0 | 1 | 2 };
-  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), known: ALL_KNOWLEDGE.map(() => -1), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places, range: newRange(w) }];
+  s.bands = [{ id: 0, name: 'The band', parent: -1, founded: 0, affinity: [1], color: Math.floor(r() * 8), known: ALL_KNOWLEDGE.map(() => -1), camp: s.camp, move: null, home: s.home, forage: s.forage, embers: 0, tradition: s.tradition, places: s.places, range: newRange(w), culture: newCulture() }];
   // the country they walked in from: known, about a day's walk round the first camp
   if (s.camps[s.camp]) for (let dy = -40; dy <= 40; dy += 8) for (let dx = -40; dx <= 40; dx += 8) if (dx * dx + dy * dy <= 1600) walkLand(s.bands[0], s.camps[s.camp].x + dx, s.camps[s.camp].y + dy);
   s.band.fill(0); s.cur = 0;
@@ -3930,7 +4208,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = {
+export const _test = { bandSize, houseSlot, houseForm, cultureDaily, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

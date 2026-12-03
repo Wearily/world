@@ -21,7 +21,8 @@ import { showUiKit } from './ui/kit';
 import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
 import { PersonCard } from './ui/personCard';
-import { showBuildingSheet } from './render/buildingSheet';
+import { showBuildingSheet, showHouseSheet } from './render/buildingSheet';
+import { FarLayer } from './render/far';
 import { showAnimalSheet } from './render/animalSheet';
 import type { Era } from './sim/roles';
 import './style.css';
@@ -46,8 +47,9 @@ async function start() {
   // ?sprites / ?buildings → debug sheets instead of the map
   const params = new URLSearchParams(location.search);
   if (params.has('ui')) { showUiKit(); return; } // UI design kit (mock-up)
-  if (params.has('sprites') || params.has('buildings') || params.has('animals')) {
-    if (params.has('sprites')) showSpriteSheet(app);
+  if (params.has('sprites') || params.has('buildings') || params.has('animals') || params.has('houses')) {
+    if (params.has('houses')) showHouseSheet(app);
+    else if (params.has('sprites')) showSpriteSheet(app);
     else if (params.has('animals')) showAnimalSheet(app);
     else showBuildingSheet(app);
     return;
@@ -75,6 +77,7 @@ async function start() {
   let animals: AnimalLayer | null = null;
   let town: SettlementDemo | null = null;
   let people: PeopleLayer | null = null;
+  let far: FarLayer | null = null;
   const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
   // click a person to open their card; the card can follow them
   let selected = 0, following = false;
@@ -127,6 +130,7 @@ async function start() {
       people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       const night = Math.max(0, Math.min(1, (-(-Math.cos(2 * Math.PI * dayProgress)) - 0.15) / 0.55));
       camps?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
+      far?.frame(z);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -168,7 +172,9 @@ async function start() {
       entities.addChild(animals.view);
       camps = new CampLayer();
       people = new PeopleLayer();
+      far = new FarLayer();
       entities.addChild(camps.view, people.view);
+      overlayLayer.addChild(far.view);
       if (showHumans) {
         const camp = findCampSite(world);
         town = new SettlementDemo(world, terrain, entities, camp);
@@ -198,6 +204,7 @@ async function start() {
       if (msg.weather) camps?.setWind(msg.weather.windAngle);
       if (msg.society && world) {
         people?.setSnapshot(msg.society, performance.now());
+        far?.setCamps(msg.society.camps); far?.setPeople(msg.society);
         (window as unknown as { __camps: unknown }).__camps = msg.society.camps.map((c) => [c.id, +c.x.toFixed(2), +c.y.toFixed(2)]);
         const ground = camps?.setCamps(msg.society.camps, world.width, world.height);
         if (ground && !showHumans) terrain?.setCleared(ground);

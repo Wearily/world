@@ -66,6 +66,8 @@ export const KNOWLEDGE2: Discovery[] = [
   { key: 'copper', name: 'Copper working', how: 'melting green stone in a hot fire until bright metal runs out: axes that hold an edge', start: false },
   { key: 'shrine', name: 'Shrines', how: 'a ring of stones and a house for the spirits where the ancestors are honoured', start: false },
   { key: 'chiefs', name: 'Chiefs', how: 'one family set over the others, its head followed by an heir; small neighbours bring gifts in tribute', start: false },
+  { key: 'herbs', name: 'Healing herbs', how: 'learning which barks, roots and leaves ease a fever, and keeping the sick apart', start: false },
+  { key: 'canoe', name: 'Dugout canoes', how: 'burning and scraping out a big log into a boat, to paddle out over deep water', start: false },
 ];
 
 export const K = Object.fromEntries(KNOWLEDGE.map((d, i) => [d.key, 1 << i])) as Record<string, number>;

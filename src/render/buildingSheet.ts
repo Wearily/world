@@ -7,6 +7,7 @@ import { ERA_NAMES, type Era } from '../sim/roles';
 import { TILE } from './constants';
 import { FARM_STAGES, buildingTexture } from './sprites/buildings';
 import { bakeTribesman } from './sprites/tribesman';
+import { houseArt } from './sprites/houses';
 
 const S = 3; // display scale
 const PAGE_W = 1400;
@@ -103,5 +104,29 @@ export function showBuildingSheet(app: Application) {
   document.documentElement.style.overflow = 'auto';
   document.body.style.overflow = 'auto';
   document.body.style.height = 'auto';
+  document.body.dataset.ready = '1';
+}
+
+/** Debug page (?houses): every house form a people can build (plan × wall × roof), house and hall, at 3×. */
+export function showHouseSheet(app: Application) {
+  const root = new Container();
+  const bg = new Graphics().rect(0, 0, 1600, 1400).fill('#5b8f3c');
+  root.addChild(bg);
+  app.stage.addChild(root);
+  const pairs: [number, number, string][] = [[0, 0, 'daub / thatch'], [1, 0, 'timber / thatch'], [1, 4, 'timber / shingles'], [2, 1, 'stone / turf'], [2, 0, 'stone / thatch'], [3, 2, 'reed / reed'], [4, 3, 'mud brick / flat'], [5, 1, 'turf / turf']];
+  let y = 20;
+  for (const [wall, roof, name] of pairs) {
+    const t = new Text({ text: name, style: { fill: '#fff', fontFamily: 'monospace', fontSize: 14 } });
+    t.position.set(10, y + 40); root.addChild(t);
+    let x = 170;
+    for (const [plan, long] of [[0, false], [2, false], [1, false], [0, true], [1, true]] as const) {
+      for (const vr of [0, 3]) {
+        const tex = houseArt(plan | (wall << 2) | (roof << 5), long, true, vr).toTexture();
+        const sp = new Sprite(tex); sp.scale.set(S); sp.position.set(x, y); root.addChild(sp);
+        x += tex.width * S + 12;
+      }
+    }
+    y += 30 * S + 14;
+  }
   document.body.dataset.ready = '1';
 }
