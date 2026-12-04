@@ -1238,7 +1238,7 @@ function faithDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
         say(`${b.name} began to leave offerings to ${sp.name} at ${st ? 'their standing stone' : 'their shrine'}${sp.taboo !== undefined ? ', and will not hunt it' : ''}.`);
       }
     }
-    if (hunger(s, b) > 0.5) crisis(s, b, 'famine', day);
+    if (hunger(s, b) > 0.45) crisis(s, b, 'famine', day);
     if (Math.floor(day / DAYS_PER_SEASON) % 4 === b.id % 4) mission(s, b, c, day);
   }
 }
@@ -1248,7 +1248,7 @@ function crisis(s: Society, b: Band, kind: 'plague' | 'famine' | 'conquest', day
   const c = campOf(s, b);
   if (!c || bandSize(s, b.id) < 20 || bandEra(s, b) < 3 || day - (b.prophet ?? -1e9) < 25 * DAYS_PER_YEAR) return;
   const r = s.rng;
-  if (r() > 0.15 * (0.6 + (b.culture?.ways[WAY.faith] ?? 0))) return;
+  if (r() > 0.3 * (0.6 + (b.culture?.ways[WAY.faith] ?? 0))) return;
   let p = -1, pv = -Infinity;
   for (const i of members(s, b.id)) if (member(s, i) && s.age[i] >= 22 * YEAR && s.age[i] < 60 * YEAR && s.captive[i] < 0 && s.health[i] > 0.4) {
     const v = s.standing[i] + (s.craft[i] === CRAFT.priest ? 0.3 : 0) + Math.abs(s.temper[i]) * 0.2 + r() * 0.3;
@@ -4543,7 +4543,7 @@ function epidemics(s: Society, day: number) {
         s.cur = prev;
         const dead = b.sick.dead;
         b.sick = null; b.immune = day + 6 * DAYS_PER_YEAR + Math.floor(r() * 4 * DAYS_PER_YEAR);
-        if (dead >= 4) crisis(s, b, 'plague', day);
+        if (dead >= 3) crisis(s, b, 'plague', day);
       }
       continue;
     }
