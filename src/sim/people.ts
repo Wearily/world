@@ -4147,6 +4147,25 @@ function backing(s: Society, b: Band, cb: Camp): { help: number; names: string[]
   return { help, names };
 }
 
+/** Men others send to a's war on b: vassals owe their overlord a levy; allies who hate b too send theirs. */
+function levies(s: Society, a: Band, b: Band): { help: number; names: string[] } {
+  const ca = campOf(s, a);
+  let help = 0;
+  const names: string[] = [];
+  if (!ca) return { help, names };
+  for (const o of s.bands) {
+    if (o.id === a.id || o.id === b.id) continue;
+    const vassal = o.overlord === a.id;
+    const ally = !!a.allies?.includes(o.id) && (grudgeOf(o, b.id) >= 0.3 || (o.affinity[b.id] ?? 0) < -0.2);
+    if (!vassal && !ally) continue;
+    const co = campOf(s, o);
+    if (!co || !bandSize(s, o.id) || inSiege(s, o) || Math.hypot(co.x - ca.x, co.y - ca.y) > 90) continue;
+    help += (vassal ? (grudgeOf(o, a.id) >= 0.5 ? 0.12 : 0.25) : 0.35) * strength(s, o); // a resentful vassal sends few
+    names.push(o.name);
+  }
+  return { help, names };
+}
+
 function launchCampaign(s: Society, a: Band, b: Band, day: number, why: string): boolean {
   const ac = campOf(s, a);
   if (!ac || a.war || a.move || (a.party && a.party.members.length)) return false;
@@ -4196,7 +4215,8 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
   const here = W.members.filter((i) => s.alive[i] && s.band[i] === a.id && Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 12);
   let m1 = 0, m2 = 0;
   for (const i of here) { m1 |= s.knows[i]; m2 |= s.knows2[i]; }
-  const att = here.length * arms(a, m1, m2, campOf(s, a));
+  const lev = levies(s, a, b);
+  const att = here.length * arms(a, m1, m2, campOf(s, a)) + lev.help;
   const { help, names } = backing(s, b, bc);
   const def = strength(s, b) + help;
   const won = r() < att ** 1.5 / Math.max(0.1, att ** 1.5 + def ** 1.5);
@@ -4210,7 +4230,8 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
   const aid = names.length ? `, though ${names.join(' and ')} came to their aid` : '';
   if (won) {
     for (const i of here) { s.standing[i] += 0.05; glad(s, i, GLAD.feast, 2); }
-    event(s, day, storm ? `${a.name} stormed the walls of ${b.name}${aid}.` : `${a.name} beat ${b.name} in battle before their homes${aid}.`);
+    const wit = lev.names.length ? ` with men from ${lev.names.slice(0, 3).join(' and ')}` : '';
+    event(s, day, storm ? `${a.name}${wit} stormed the walls of ${b.name}${aid}.` : `${a.name}${wit} beat ${b.name} in battle before their homes${aid}.`);
     submit(s, a, b, day);
   } else {
     event(s, day, storm ? `${a.name} tried to storm the walls of ${b.name} and were thrown back${aid}.` : `${b.name} met the army of ${a.name} and drove it off${aid}.`);
@@ -4290,7 +4311,7 @@ function campaign(s: Society, w: WorldData, a: Band, day: number) {
     const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1) + (holy ? 0.5 : 0);
     if (motive < 0.4) continue;
     // a walled town is not stormed but starved: what matters is holding the field round it
-    const odds = sa / Math.max(0.5, strength(s, b) * (walledCamp(cb) ? 0.55 : 1) + backing(s, b, cb).help);
+    const odds = (sa + levies(s, a, b).help) / Math.max(0.5, strength(s, b) * (walledCamp(cb) ? 0.55 : 1) + backing(s, b, cb).help);
     if (odds < (leadTemper(s, a) > 0.3 ? 1 : 1.25)) continue;
     const score = motive * Math.min(3, odds) * (1 - d / (reach * 1.2));
     if (score > bestScore) { bestScore = score; best = b; why = holy ? ` against the unbelievers, for ${faithOf(s, a)!.name}` : g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
@@ -6115,7 +6136,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
