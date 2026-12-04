@@ -65,16 +65,26 @@ export class TerritoryLayer {
   private cell = 8;
   private owner: Int16Array = new Int16Array(0);
   private colorOf = new Map<number, number>();
+  private faithOf = new Map<number, { id: number; revealed: boolean }>();
+  private byFaith = false;
 
   constructor() { this.view.addChild(this.g); }
+
+  /** colour the land by the faith its band keeps (borders where faiths meet) instead of by band */
+  set faith(v: boolean) { if (v !== this.byFaith) { this.byFaith = v; if (this.owner.length) this.draw(); } }
+  get faith() { return this.byFaith; }
 
   set visible(v: boolean) { this.view.visible = v; }
   get visible() { return this.view.visible; }
 
   /** band id → colour index (from the detail message) */
-  setBands(bands: { id: number; color: number }[]) {
+  setBands(bands: { id: number; color: number; faithId?: number; revealed?: boolean }[]) {
     let changed = false;
-    for (const b of bands) if (this.colorOf.get(b.id) !== b.color) { this.colorOf.set(b.id, b.color); changed = true; }
+    for (const b of bands) {
+      if (this.colorOf.get(b.id) !== b.color) { this.colorOf.set(b.id, b.color); changed = true; }
+      const f = this.faithOf.get(b.id), id = b.faithId ?? -1;
+      if (!f || f.id !== id || f.revealed !== !!b.revealed) { this.faithOf.set(b.id, { id, revealed: !!b.revealed }); changed ||= this.byFaith; }
+    }
     if (changed && this.owner.length) this.draw();
   }
 
@@ -84,21 +94,25 @@ export class TerritoryLayer {
   }
 
   private rgb(id: number): number {
+    if (this.byFaith) return faithRgb(this.faithOf.get(id) ?? { id: -1, revealed: false });
     const [r, g, b] = BAND_COLORS[(this.colorOf.get(id) ?? 0) % BAND_COLORS.length];
     return (r << 16) | (g << 8) | b;
   }
 
+  /** what a cell's colour and borders follow: the band, or (faith map) the faith (-2 for none) */
+  private key(id: number): number { return id < 0 ? -1 : this.byFaith ? this.faithOf.get(id)?.id ?? -2 : id; }
+
   private draw() {
     const g = this.g, o = this.owner, cols = this.cols, rows = o.length / cols, S = this.cell * TILE;
     g.clear();
-    const at = (X: number, Y: number) => (X < 0 || Y < 0 || X >= cols || Y >= rows ? -1 : o[Y * cols + X]);
+    const at = (X: number, Y: number) => (X < 0 || Y < 0 || X >= cols || Y >= rows ? -1 : this.key(o[Y * cols + X]));
     // the wash, a rect per run of cells along a row
     for (let Y = 0; Y < rows; Y++) {
       let X = 0;
       while (X < cols) {
         const id = o[Y * cols + X];
         let e = X + 1;
-        while (e < cols && o[Y * cols + e] === id) e++;
+        while (e < cols && this.key(o[Y * cols + e]) === this.key(id)) e++;
         if (id >= 0) g.rect(X * S, Y * S, (e - X) * S, S).fill({ color: this.rgb(id), alpha: 0.1 });
         X = e;
       }
@@ -106,13 +120,22 @@ export class TerritoryLayer {
     // borders: on each claimed cell's side that faces someone else's (or no one's) land
     const W = Math.max(6, TILE * 0.4);
     for (let Y = 0; Y < rows; Y++) for (let X = 0; X < cols; X++) {
-      const id = o[Y * cols + X];
+      const id = o[Y * cols + X], k = this.key(id);
       if (id < 0) continue;
       const c = this.rgb(id), x = X * S, y = Y * S;
-      if (at(X - 1, Y) !== id) g.rect(x, y, W, S).fill({ color: c, alpha: 0.6 });
-      if (at(X + 1, Y) !== id) g.rect(x + S - W, y, W, S).fill({ color: c, alpha: 0.6 });
-      if (at(X, Y - 1) !== id) g.rect(x, y, S, W).fill({ color: c, alpha: 0.6 });
-      if (at(X, Y + 1) !== id) g.rect(x, y + S - W, S, W).fill({ color: c, alpha: 0.6 });
+      if (at(X - 1, Y) !== k) g.rect(x, y, W, S).fill({ color: c, alpha: 0.6 });
+      if (at(X + 1, Y) !== k) g.rect(x + S - W, y, W, S).fill({ color: c, alpha: 0.6 });
+      if (at(X, Y - 1) !== k) g.rect(x, y, S, W).fill({ color: c, alpha: 0.6 });
+      if (at(X, Y + 1) !== k) g.rect(x, y + S - W, S, W).fill({ color: c, alpha: 0.6 });
     }
   }
+}
+
+/** A faith's colour: spirits in muted earth tones, revealed faiths bright; grey for none. Spread by the golden angle. */
+function faithRgb(f: { id: number; revealed: boolean }): number {
+  if (f.id < 0) return 0x8a8a80;
+  const h = ((f.id * 137.508) % 360) / 360, sat = f.revealed ? 0.75 : 0.35, l = f.revealed ? 0.55 : 0.45;
+  const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat, p = 2 * l - q;
+  const ch = (t: number) => { t = (t + 1) % 1; const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; return Math.round(v * 255); };
+  return (ch(h + 1 / 3) << 16) | (ch(h) << 8) | ch(h - 1 / 3);
 }
