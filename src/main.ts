@@ -16,14 +16,11 @@ import { PeopleLayer, spriteSetCount } from './render/people';
 import { CampLayer } from './render/camp';
 import { TribeDemo, findCampSite } from './render/tribeDemo';
 import { SettlementDemo } from './render/settlementDemo';
-import { showSpriteSheet } from './render/spriteSheet';
-import { showUiKit } from './ui/kit';
 import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
 import { PersonCard } from './ui/personCard';
-import { showBuildingSheet, showHouseSheet } from './render/buildingSheet';
 import { FarLayer } from './render/far';
-import { showAnimalSheet } from './render/animalSheet';
+import { RoutesLayer, TerritoryLayer } from './render/territory';
 import type { Era } from './sim/roles';
 import './style.css';
 
@@ -58,12 +55,13 @@ async function start() {
   let paceIx = 1;
   try { const v = Number(localStorage.getItem('pace')); if (localStorage.getItem('pace') !== null && PACES[v]) paceIx = v; } catch { /* storage blocked */ }
   if (params.has('pace') && PACES[Number(params.get('pace'))]) paceIx = Number(params.get('pace'));
-  if (params.has('ui')) { showUiKit(); return; } // UI design kit (mock-up)
+  // debug pages, loaded only when asked for (they stay out of the game's bundle)
+  if (params.has('ui')) { (await import('./ui/kit')).showUiKit(); return; } // UI design kit (mock-up)
   if (params.has('sprites') || params.has('buildings') || params.has('animals') || params.has('houses')) {
-    if (params.has('houses')) showHouseSheet(app);
-    else if (params.has('sprites')) showSpriteSheet(app);
-    else if (params.has('animals')) showAnimalSheet(app);
-    else showBuildingSheet(app);
+    if (params.has('houses')) (await import('./render/buildingSheet')).showHouseSheet(app);
+    else if (params.has('sprites')) (await import('./render/spriteSheet')).showSpriteSheet(app);
+    else if (params.has('animals')) (await import('./render/animalSheet')).showAnimalSheet(app);
+    else (await import('./render/buildingSheet')).showBuildingSheet(app);
     return;
   }
 
@@ -90,6 +88,8 @@ async function start() {
   let town: SettlementDemo | null = null;
   let people: PeopleLayer | null = null;
   let far: FarLayer | null = null;
+  const territory = new TerritoryLayer();
+  const routes = new RoutesLayer();
   const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
   // click a person to open their card; the card can follow them
   let selected = 0, following = false;
@@ -120,6 +120,8 @@ async function start() {
     toggles: [
       { name: 'Day and night shading', icon: 'day', key: 'N', get: () => atmosphere?.daylight ?? true, set: (v) => { if (atmosphere) atmosphere.daylight = v; } },
       { name: 'Bubbles over heads', icon: 'talk', key: 'H', get: () => people?.bubbles ?? true, set: (v) => { if (people) people.bubbles = v; } },
+      { name: 'Territory: the land each band claims', icon: 'map', key: 'T', get: () => territory.visible, set: (v) => { territory.visible = v; } },
+      { name: 'Trade routes between camps', icon: 'market', key: 'R', get: () => routes.visible, set: (v) => { routes.visible = v; } },
     ],
     choices: [{
       name: 'Pace of history', icon: 'idea', options: PACES.map((p) => ({ name: p.name, tip: p.tip })),
@@ -141,6 +143,7 @@ async function start() {
       const sw = app.screen.width, sh = app.screen.height, z = camera.zoom;
       terrain.setView(camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       terrain.update(12);
+      routes.setZoom(z);
       atmosphere?.frame(t.deltaMS, camera.x, camera.y, z, sw, sh, speed > 0);
       animals?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
@@ -190,7 +193,7 @@ async function start() {
       people = new PeopleLayer();
       far = new FarLayer();
       entities.addChild(camps.view, people.view);
-      overlayLayer.addChild(far.view);
+      overlayLayer.addChild(territory.view, routes.view, far.view);
       if (showHumans) {
         const camp = findCampSite(world);
         town = new SettlementDemo(world, terrain, entities, camp);
@@ -208,6 +211,9 @@ async function start() {
       tabIcon.setCamps(msg.detail.bands);
       camps?.setMarks(msg.detail.marks, msg.detail.day);
       if (msg.detail.paths) terrain?.setPaths(msg.detail.paths);
+      territory.setBands(msg.detail.bands);
+      if (msg.detail.territory) territory.setTerritory(msg.detail.territory);
+      routes.setRoutes(msg.detail.routes);
     } else if (msg.type === 'time') {
       speed = msg.speed;
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
@@ -276,6 +282,8 @@ async function start() {
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads
+    if (e.key === 't' || e.key === 'T') territory.visible = !territory.visible; // who claims the land
+    if (e.key === 'r' || e.key === 'R') routes.visible = !routes.visible; // where the traders walk
     if (e.key === 'p' || e.key === 'P') {
       // pan to the nearest person; press again to hop on to the next one out
       const c = camera.center();
@@ -288,7 +296,8 @@ async function start() {
   // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
   const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));
   history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}`);
-  send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace });
+  const cap = Number(params.get('cap')); // ?cap=1500: population cap (docs/SCALE.md)
+  send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace, cap: cap >= 50 && cap <= 5000 ? cap : undefined });
 }
 
 start();

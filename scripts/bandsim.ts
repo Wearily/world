@@ -1,18 +1,20 @@
 // Headless run of the founding band: prints the band's chronicle (events) and a status line
 // each half-season: people alive, food store, fire, camp, what people are doing.
 //
-//   npm run bandsim -- <seed> [years] [--why] [--pace=1]
+//   npm run bandsim -- <seed> [years] [--why] [--pace=1] [--cap=1500]
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
 import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { ALL_KNOWLEDGE } from '../src/sim/knowledge.ts';
-import { TASK_NAMES, bandEra, bandSize, landKnownShare, personKnows, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
+import { TASK_NAMES, setPeopleCap, bandEra, bandSize, landKnownShare, personKnows, createSociety, livingCount, settleIn, stepSociety } from '../src/sim/people.ts';
 import { generateWorld } from '../src/sim/worldgen.ts';
 
 const seed = process.argv[2] ?? 'adrian';
 const years = Number(process.argv[3] ?? 2);
+const capArg = process.argv.find((a) => a.startsWith('--cap='));
+if (capArg) setPeopleCap(Number(capArg.slice(6)));
 const world = generateWorld(seed);
 const wx = createWeather(world), eco = createEcology(world), fauna = createFauna(world);
 const soc = createSociety(world, eco, fauna);

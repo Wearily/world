@@ -88,6 +88,10 @@ export interface Fauna {
   ateMeat: Float64Array; burned: Float64Array; rotted: Float64Array;
   /** recolonise() on/off (balance runs switch it off to see the real dynamics) */
   migrantsOn: boolean;
+  /** kills by people per species, recent (fades by a tenth each season) */
+  hunted: Float32Array;
+  /** species people hunted out: no migrants come to save them (docs/PROGRESSION.md §7, track 1) */
+  gone: Uint8Array;
   // carcasses: meat (kg) left where an animal died; rots over a few days
   cx: Float32Array; cy: Float32Array; meat: Float32Array; cAge: Float32Array; cMass: Float32Array; cN: number; cFree: number[];
 }
@@ -154,7 +158,7 @@ export function createFauna(world: WorldData): Fauna {
     waterDist: new Uint16Array(0), waterNext: new Int32Array(0),
     gw, gh, cellStart: new Int32Array(gw * gh + 1), cellItems: new Int32Array(MAX_ANIMALS),
     herdX: new Float32Array(MAX_ANIMALS), herdY: new Float32Array(MAX_ANIMALS), herdN: new Uint16Array(MAX_ANIMALS), nextHerd: 0,
-    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(3),
+    count: new Int32Array(S), births: new Int32Array(S), deaths: new Int32Array(S * 4), hunts: new Int32Array(S * 4), migrants: 0, migrantsOn: true, hunted: new Float32Array(S), gone: new Uint8Array(S), ateMeat: new Float64Array(S), burned: new Float64Array(S), rotted: new Float64Array(3),
     cx: new Float32Array(MAX_CARCASSES), cy: new Float32Array(MAX_CARCASSES), meat: new Float32Array(MAX_CARCASSES),
     cAge: new Float32Array(MAX_CARCASSES), cMass: new Float32Array(MAX_CARCASSES), cN: 0, cFree: [],
   };
@@ -257,10 +261,13 @@ function spawnFauna(f: Fauna, world: WorldData, area: Float32Array) {
  * across, over winter ice, washed up). Small populations die out by chance even when the
  * system is balanced; without this, an island would lose its predators for good.
  */
-function recolonise(f: Fauna, world: WorldData) {
+export function recolonise(f: Fauna, world: WorldData) {
   const rng = f.rng;
   for (const s of f.cast) {
-    if (f.count[s] >= 3) continue;
+    f.hunted[s] *= 0.9;
+    if (f.count[s] >= 3 || f.gone[s]) continue;
+    // down to the last few while people were still killing them: hunted out, and no one comes to replace them
+    if (f.hunted[s] >= 4) { f.gone[s] = 1; continue; }
     const sp = SPECIES[s];
     for (let tries = 0; tries < 400; tries++) {
       const i = Math.floor(rng() * world.biome.length);

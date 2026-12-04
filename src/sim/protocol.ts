@@ -84,14 +84,14 @@ export interface CampSnapshot {
   food: number; wood: number; hides: number;
   /** raw and dried meat; someone roasting at the fire right now */
   meat: number; dried: number; cooking: boolean;
-  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour'; grow?: number; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
+  structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour'; grow?: number; fallow?: boolean; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
   /** tame beasts kept here: species key (as in species.ts) and how many */
   herd?: { key: string; n: number };
 }
 
 export type ToSim =
   /** startDay > 0 fast-forwards the sim that many days before the first snapshot */
-  | { type: 'generate'; seed: string; size: number; startDay?: number; /** history pace (Society.pace) */ pace?: number }
+  | { type: 'generate'; seed: string; size: number; startDay?: number; /** history pace (Society.pace) */ pace?: number; /** population cap (people slots), default MAX_PEOPLE */ cap?: number }
   /** how fast inventions come (Society.pace): a setting, applied from now on */
   | { type: 'setPace'; pace: number }
   | { type: 'setSpeed'; speed: number } // 0 = paused
@@ -108,9 +108,15 @@ export type FromSim =
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; x: number; y: number; known: number[]; adults: number; children: number }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; /** alliances and overlords, e.g. 'Allied with Oak Folk' */ ties: string; /** who has led them, latest last, e.g. 'Ana (year 3), Bo, her heir (year 20)' */ rulers: string; /** who holds the land, e.g. 'Fields go to the eldest son: 14 farmers, 6 landless, 3 high born' ('' without fields) */ estates: string; x: number; y: number; known: number[]; adults: number; children: number; /** the next era and what it needs: [part, has it] */ next: { era: number; parts: [string, boolean][] } | null }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
+  /** who claims the land: band id per cell×cell-tile cell (-1 none); sent only when it changed */
+  territory?: { cols: number; cell: number; owner: Int16Array };
+  /** trade routes between camps (tiles), with how much went along each lately */
+  routes: { ax: number; ay: number; bx: number; by: number; n: number }[];
+  /** the island year by year: people, bands, highest era */
+  annals: { year: number; people: number; bands: number; era: number; starved?: number; ill?: number; killed?: number }[];
   /** each band's own chronicle (newest last), by band id */
   bandEvents: { day: number; text: string }[][];
   /** graves and middens on the land */
@@ -125,7 +131,9 @@ export interface PersonDetail {
   band: string; bandColor: number; look: number; flags: number;
   task: number; why: string;
   energy: number; thirst: number; fatigue: number; cold: number; health: number;
-  partner: string | null; mother: string | null; children: string[];
+  partner: string | null; mother: string | null; father: string | null; children: string[];
+  /** the wider family: mother's mother, brothers and sisters, how many grandchildren live; '†' marks the dead */
+  grandmother: string | null; siblings: string[]; grandchildren: number;
   knows: string[]; standing: number;
   /** happiness 0..1, and what weighs on it or lifts it most (e.g. '+a partner', '-hungry') */
   mood: number; moodWhy: string[];

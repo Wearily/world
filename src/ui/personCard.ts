@@ -35,7 +35,7 @@ export class PersonCard {
   set(p: PersonDetail | null) {
     if (!p) { this.box.style.display = 'none'; this.shownKey = ''; return; }
     // needs move every tick; only rebuild what changes (the bars are updated in place)
-    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.knows.join()}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${this.hooks.following()}`;
+    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.siblings.join()}:${p.grandchildren}:${p.knows.join()}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${this.hooks.following()}`;
     if (key !== this.shownKey) { this.shownKey = key; this.build(p); }
     this.bars(p);
     this.box.style.display = 'block';
@@ -87,15 +87,19 @@ export class PersonCard {
     card.appendChild(needs);
     // family
     const fam = el('div', { display: 'flex', flexWrap: 'wrap', gap: '10px', font: `${T.small} ${font}` });
-    const kin = (ic: string, name: string, who: string) => {
-      const k = el('div', { display: 'flex', alignItems: 'center', gap: '4px' }, undefined, img(icon(ic), 7), el('span', {}, who));
+    const kin = (ic: string, name: string, who: string, rel = '') => {
+      const k = el('div', { display: 'flex', alignItems: 'center', gap: '4px' }, undefined, img(icon(ic), 7), ...(rel ? [el('span', { color: UI.textSoft }, rel)] : []), el('span', {}, who));
       k.onmouseenter = () => this.hooks.tip(k, [name]);
       k.onmouseleave = () => this.hooks.untip();
       return k;
     };
     if (p.partner) fam.appendChild(kin('love', 'Partner', p.partner));
-    if (p.mother) fam.appendChild(kin('people', 'Mother', p.mother));
+    if (p.mother) fam.appendChild(kin('people', p.mother.endsWith('†') ? 'Mother (dead)' : 'Mother', p.mother, 'mother'));
+    if (p.father) fam.appendChild(kin('people', p.father.endsWith('†') ? 'Father (dead)' : 'Father', p.father, 'father'));
+    if (p.grandmother) fam.appendChild(kin('people', p.grandmother.endsWith('†') ? "Mother's mother (dead)" : "Mother's mother", p.grandmother, 'grandmother'));
+    for (const c of p.siblings) { const [rel, ...nm] = c.split(' '); fam.appendChild(kin('people', rel === 'brother' ? 'Brother' : 'Sister', nm.join(' '), rel)); }
     for (const c of p.children) fam.appendChild(kin('birth', 'Child', c));
+    if (p.grandchildren) fam.appendChild(kin('birth', 'Grandchildren living', `${p.grandchildren} grandchild${p.grandchildren > 1 ? 'ren' : ''}`));
     if (fam.childElementCount) card.appendChild(fam);
     // what they know
     // two rows show; more scroll (the scroll position is kept while the card refreshes)

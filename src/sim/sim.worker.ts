@@ -1,13 +1,13 @@
 // The simulation lives here, off the main thread, so the UI never stutters.
 // The worker owns the authoritative state; the main thread only gets snapshots.
 
-import { START_TICK, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp, timeFromTick } from './clock';
+import { DAYS_PER_YEAR, START_TICK, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp, timeFromTick } from './clock';
 import { WCELL, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
 import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
-import { CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, settleIn, stepSociety, pathList, type Society } from './people';
+import { EST, EST_NAMES, estateLine, bandTies, goodsLine, routeList, CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, TERR, eraNext, settleIn, setPeopleCap, DEFAULT_CAP, stepSociety, pathList, type Society } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
 import { TASK_CANOE, type FaunaSnapshot, type FromSim, type NatureSnapshot, type SocietySnapshot, type ToSim, type WeatherSnapshot } from './protocol';
@@ -145,25 +145,32 @@ function sendPerson() {
   let i = -1;
   for (let k = 0; k < s.n; k++) if (s.uid[k] === selected) { i = k; break; }
   if (i < 0) { send({ type: 'person', person: null }); return; }
-  const nameOf = (k: number) => (k >= 0 && s.uid[k] ? s.name[k] : null);
-  const children: string[] = [];
-  for (let k = 0; k < s.n; k++) if (s.alive[k] && s.mother[k] === i) children.push(s.name[k]);
+  const nameOf = (k: number) => (k >= 0 && s.uid[k] ? s.name[k] + (s.alive[k] ? '' : ' †') : null);
+  const children: string[] = [], siblings: string[] = [];
+  let grandchildren = 0;
+  const m = s.mother[i];
+  for (let k = 0; k < s.n; k++) {
+    if (!s.alive[k]) continue;
+    if (s.mother[k] === i || s.father[k] === i) children.push(s.name[k]);
+    else if (m >= 0 && k !== i && s.mother[k] === m) siblings.push(`${s.sex[k] ? 'brother' : 'sister'} ${s.name[k]}`);
+    else if (s.mother[k] >= 0 && s.mother[s.mother[k]] === i) grandchildren++;
+  }
   const b = s.bands[s.band[i]];
   const years = s.age[i] / YEAR_DAYS;
   send({ type: 'person', person: {
     uid: selected, name: s.name[i], age: Math.floor(years), male: s.sex[i] === 1, alive: s.alive[i] === 1,
-    band: (b?.name ?? '') + (b?.chief && b.leader === i ? ' (chief)' : '') + (s.craft[i] ? ` (${CRAFT_NAMES[s.craft[i]]})` : '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
+    band: (b?.name ?? '') + (b?.chief && b.leader === i ? ' (chief)' : '') + (s.craft[i] ? ` (${CRAFT_NAMES[s.craft[i]]})` : s.estate[i] === EST.noble || s.estate[i] === EST.landless || (s.estate[i] === EST.farmer && s.age[i] >= 16 * YEAR_DAYS) ? ` (${EST_NAMES[s.estate[i]]})` : '') + (s.captive[i] >= 0 ? ` (captive, taken from ${s.bands[s.captive[i]]?.name ?? 'another band'})` : ''), bandColor: b?.color ?? 0, look: s.look[i],
     flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
     task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
     energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
-    partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, children,
+    partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
     knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
     mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
     x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
   } });
 }
 
-let sentPaths = -1;
+let sentPaths = -1, sentTerr = -1;
 function sendDetail() {
   const s = society;
   if (!s) return;
@@ -174,9 +181,10 @@ function sendDetail() {
     const c = s.camps[b.camp];
     const herd0 = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
     const herd = c && c.left < 0 && c.oxen ? (herd0 ? `${herd0}, a yoke of oxen` : 'a yoke of oxen') : herd0;
-    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: c?.goods ? `flint ${Math.round(c.goods.stone)} • shells ${Math.round(c.goods.shells)} • ochre ${Math.round(c.goods.ochre)}` : '', land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', mood: bandMoodWords(s, b, day), crafts: (b.crafts ?? []).map((n, k) => (n ? `${n} ${CRAFT_NAMES[k]}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', '), rule: b.polity === 'absolute' ? `An absolute monarchy${b.leaderName ? `, ${b.leaderName}` : ''}: a standing army behind the throne` : b.polity === 'feudal' ? `A feudal lordship${b.leaderName ? `, Lord ${b.leaderName}` : ''}${b.tributaries ? ` with ${b.tributaries} vassal peoples` : ''}` : b.polity === 'crown' ? `A crown ruling through officials${b.leaderName ? `, ${b.leaderName}` : ''}` : b.polity === 'empire' ? `An empire${b.leaderName ? `, Emperor ${b.leaderName}` : ''}${b.tributaries ? ` over ${b.tributaries} peoples` : ''}` : b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'republic' ? 'A republic: the assembly makes the law' : b.polity === 'riders' ? `Horse lords${b.leaderName ? ` under ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known] };
+    return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: goodsLine(s, b), land: Math.round((world ? landKnownShare(world, b) : 0) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', mood: bandMoodWords(s, b, day), crafts: (b.crafts ?? []).map((n, k) => (n ? `${n} ${CRAFT_NAMES[k]}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', '), rule: b.polity === 'absolute' ? `An absolute monarchy${b.leaderName ? `, ${b.leaderName}` : ''}: a standing army behind the throne` : b.polity === 'feudal' ? `A feudal lordship${b.leaderName ? `, Lord ${b.leaderName}` : ''}${b.tributaries ? ` with ${b.tributaries} vassal peoples` : ''}` : b.polity === 'crown' ? `A crown ruling through officials${b.leaderName ? `, ${b.leaderName}` : ''}` : b.polity === 'empire' ? `An empire${b.leaderName ? `, Emperor ${b.leaderName}` : ''}${b.tributaries ? ` over ${b.tributaries} peoples` : ''}` : b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'republic' ? 'A republic: the assembly makes the law' : b.polity === 'riders' ? `Horse lords${b.leaderName ? ` under ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', ties: bandTies(s, b), estates: estateLine(s, b), rulers: (b.reigns ?? []).slice(-4).map((r) => `${r.name}${r.heir ? ' (heir)' : ''} from year ${Math.floor(r.from / DAYS_PER_YEAR) + 1}`).join(', '), adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known], next: eraNext(s, b) };
   }).filter((b) => b.size > 0);
-  send({ type: 'detail', detail: { day, bands, events: s.events.slice(-40).map((e) => ({ ...e })), bandEvents: s.bands.map((b) => (bands.some((x) => x.id === b.id) ? (s.bandEvents[b.id] ?? []).map((e) => ({ ...e })) : [])), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined } });
+  send({ type: 'detail', detail: { day, bands, annals: s.annals, events: s.events.slice(-40).map((e) => ({ ...e })), bandEvents: s.bands.map((b) => (bands.some((x) => x.id === b.id) ? (s.bandEvents[b.id] ?? []).map((e) => ({ ...e })) : [])), marks: s.marks.map((m) => ({ ...m })), paths: s.pathVersion !== sentPaths ? pathList(s) : undefined, routes: routeList(s), territory: s.territoryVersion !== sentTerr && world ? { cols: Math.ceil(world.width / TERR), cell: TERR, owner: s.territory.slice() } : undefined } });
+  sentTerr = s.territoryVersion;
   sentPaths = s.pathVersion;
 }
 
@@ -221,7 +229,8 @@ self.onmessage = (e: MessageEvent<ToSim>) => {
       weather = createWeather(world);
       eco = createEcology(world);
       fauna = createFauna(world);
-      society = createSociety(world, eco, fauna); sentPaths = -1;
+      setPeopleCap(msg.cap ?? DEFAULT_CAP);
+      society = createSociety(world, eco, fauna); sentPaths = -1; sentTerr = -1;
       society.pace = msg.pace ?? 1;
       settleIn(society, world);
       tick = START_TICK;

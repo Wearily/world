@@ -16,6 +16,8 @@ export interface TechCtx {
   /** a friendly band within reach that has tin near it (named for the chronicle) */
   tinFrom: string;
   friends: number;
+  /** busy trade routes to other bands (a market grows where routes meet) */
+  partners?: number;
   houses: number; fields: number; herdKey: string | null; herdN: number;
   /** draught beasts: a cattle herd, or oxen kept beside another herd */
   oxen: boolean;
@@ -107,7 +109,7 @@ export const TECH_RULES: TechRule[] = [
   },
   {
     key: 'market',
-    rate: (x) => SLOW * (!aged(x, 'houses', 30) || x.knows('market') || x.houses < 4 || x.friends < 2 || x.size < 35 || x.ways[W.trade] < 0.3 ? 0 : bias(x, 'trade') / 300),
+    rate: (x) => SLOW * (!aged(x, 'houses', 30) || x.knows('market') || x.houses < 4 || x.friends < 2 || x.size < 35 || x.ways[W.trade] < 0.3 ? 0 : bias(x, 'trade') * (1 + 0.4 * Math.min(4, x.partners ?? 0)) / 300),
     how: () => 'set a day each month when the neighbours bring their goods to one place: a market',
   },
   {

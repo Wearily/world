@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
 import { SPECIES } from '../src/sim/species';
-import { _test, addPerson, computeFamilies, createSociety, settleIn } from '../src/sim/people';
+import { _test, addPerson, computeFamilies, createSociety, noGoods, settleIn } from '../src/sim/people';
 import { generateWorld } from '../src/sim/worldgen';
 
 describe('stock raids', () => {
@@ -111,8 +111,8 @@ describe('traders', () => {
     }
     const cb = _test.campOf(s, b)!;
     a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
-    ca.goods = { stone: 20, shells: 0, ochre: 0 };
-    cb.goods = { stone: 0, shells: 12, ochre: 0 };
+    ca.goods = { ...noGoods(), stone: 20, shells: 0, ochre: 0 };
+    cb.goods = { ...noGoods(), stone: 0, shells: 12, ochre: 0 };
     expect(_test.sendTrader(s, a, b, ca, cb, 40)).toBe(true);
     const trader = [...Array(s.n).keys()].find((i) => s.pack[i] >= 0)!;
     expect(trader).toBeGreaterThanOrEqual(0);
@@ -143,8 +143,8 @@ describe('feuds and raids', () => {
     if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
     const cb = _test.campOf(s, b)!;
     ca.base = true; cb.base = true;
-    cb.food = 100; cb.dried = 20; cb.goods = { stone: 10, shells: 10, ochre: 0 };
-    ca.food = 10; ca.dried = 0; ca.goods = { stone: 0, shells: 0, ochre: 0 };
+    cb.food = 100; cb.dried = 20; cb.goods = { ...noGoods(), stone: 10, shells: 10, ochre: 0 };
+    ca.food = 10; ca.dried = 0; ca.goods = { ...noGoods(), stone: 0, shells: 0, ochre: 0 };
     a.grudge = []; a.grudge[b.id] = 1.5;
     const before = cb.food + cb.dried + ca.food;
     expect(_test.launchRaid(s, a, b, 'revenge', 50)).toBe(true);
@@ -163,7 +163,7 @@ describe('feuds and raids', () => {
     expect(a.war).toBeNull();
     expect(ca.food + cb.food + cb.dried).toBeCloseTo(before, 3);
     // peace: whoever owes more pays, and the grudges cool
-    ca.goods = { stone: 0, shells: 8, ochre: 0 }; cb.goods = { stone: 0, shells: 8, ochre: 0 };
+    ca.goods = { ...noGoods(), stone: 0, shells: 8, ochre: 0 }; cb.goods = { ...noGoods(), stone: 0, shells: 8, ochre: 0 };
     const g0 = (b.grudge ?? [])[a.id] ?? 0;
     _test.makePeace(s, a, b, ca, cb, 60);
     expect(((b.grudge ?? [])[a.id] ?? 0) + (a.grudge?.[b.id] ?? 0)).toBeLessThan(g0 + 1.5 * 0.35 + 1e-6);
@@ -297,7 +297,301 @@ describe('a settled village', () => {
       }
     }
     expect(near.length).toBeGreaterThan(3);
+    // and hungry people at home eat from the store (they used to walk "home" to their yard and back, starving)
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.age[i] > 16 * 40) s.energy[i] = 0.4;
+    const alive0 = [...Array(s.n).keys()].filter((i) => s.alive[i]).length;
+    for (let k = 0; k < TICKS_PER_DAY; k++) { tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick); }
+    const adults = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.age[i] > 16 * 40);
+    expect([...Array(s.n).keys()].filter((i) => s.alive[i]).length).toBe(alive0);
+    expect(adults.reduce((a, i) => a + s.energy[i], 0) / adults.length).toBeGreaterThan(0.6);
     const mean = near.reduce((a, b) => a + b, 0) / near.length;
     if (mean >= 0.2) throw new Error(`share at the hearth ${mean.toFixed(2)} over ${near.length} samples`); // it was ~0.4 when everyone at home stood round the fire
   }, 180000);
+});
+
+describe('the land remembers', () => {
+  it('fields tire with each crop, rest fallow, and come back', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    const f = { kind: 'field' as const, x: c.x + 5, y: c.y, progress: 1, angle: 0, grow: 1 };
+    const g = { kind: 'field' as const, x: c.x - 5, y: c.y, progress: 1, angle: 0, grow: 1 };
+    c.structures.push(f, g);
+    eco.silt.fill(0);
+    const crops: number[] = [];
+    for (let year = 0; year < 12 && !('fallow' in f && f.fallow); year++) {
+      f.progress = 1; f.grow = 1; g.progress = 1; g.grow = 1;
+      const before = c.food;
+      _test.fields(s, world, eco, c, 12, 100 + year * 40, 0.6);
+      crops.push(c.food - before);
+    }
+    const ff = f as typeof f & { fert?: number; fallow?: boolean };
+    expect(ff.fallow).toBe(true); // worn out within a dozen crops
+    expect(crops.length).toBeLessThan(10);
+    expect(crops[crops.length - 1]).toBeLessThan(crops[0] * 0.95); // a tired field gives less
+    for (const x of crops) expect(Number.isFinite(x)).toBe(true);
+    // a resting field isn't sown, and a couple of years under weeds bring it back
+    for (let d = 0; d < 2 * 40; d++) _test.fields(s, world, eco, c, 12, 600 + d, 0.4);
+    expect(ff.fallow).toBe(false);
+    expect(ff.fert!).toBeGreaterThan(0.84);
+    expect(ff.fert!).toBeLessThanOrEqual(1);
+  });
+  it('fields sown together do not all go fallow together', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    eco.silt.fill(0);
+    const fs = [0, 1, 2, 3].map((k) => ({ kind: 'field' as const, x: c.x + 5 * Math.cos(k * 1.6), y: c.y + 5 * Math.sin(k * 1.6), progress: 1, angle: 0, grow: 1, fert: 0.42 }));
+    c.structures.push(...fs);
+    let worst = 0;
+    for (let year = 0; year < 6; year++) {
+      for (const f of fs) if (!('fallow' in f) || !(f as { fallow?: boolean }).fallow) { f.progress = 1; f.grow = 1; }
+      _test.fields(s, world, eco, c, 12, 100 + year * 40, 0.6);
+      worst = Math.max(worst, fs.filter((f) => (f as { fallow?: boolean }).fallow).length);
+      for (let d = 0; d < 40; d++) _test.fields(s, world, eco, c, 12, 101 + year * 40 + d, 0.4);
+    }
+    expect(worst).toBe(1); // a third of four, rounded down, but always at least one
+  });
+  it('a village burns and builds with the woods nearest home, never below bare', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    const W = world.width, cx = Math.floor(c.x), cy = Math.floor(c.y);
+    // plant an even wood all round
+    for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) eco.trees[(cy + dy) * W + cx + dx] = 0.8;
+    const sum = (r0: number, r1: number) => { let t = 0; for (let dy = -r1; dy <= r1; dy++) for (let dx = -r1; dx <= r1; dx++) { const d = Math.hypot(dx, dy); if (d >= r0 && d <= r1) t += eco.trees[(cy + dy) * W + cx + dx]; } return t; };
+    const near0 = sum(0, 4), far0 = sum(10, 14);
+    const got = _test.fell(world, eco, c.x, c.y, 5);
+    expect(got).toBeCloseTo(5, 5);
+    expect(sum(0, 4)).toBeLessThan(near0 - 4.9); // all of it from the nearest woods
+    expect(sum(10, 14)).toBe(far0);
+    // a village of 20 houses, two years of hearths
+    _test.useBand(s, b);
+    c.base = true;
+    for (let k = 0; k < 20; k++) c.structures.push({ kind: 'house', x: c.x + 3, y: c.y, progress: 1, angle: 0, owner: k });
+    const before = sum(0, 16);
+    for (let d = 0; d < 80; d++) _test.woodDaily(s, world, eco, d);
+    expect(sum(0, 16)).toBeLessThan(before - 80 * 20 * 0.012 * 0.9); // the hearths' firewood came out of it (less a little regrowth: none here, no ecology step)
+    for (let dy = -20; dy <= 20; dy++) for (let dx = -20; dx <= 20; dx++) {
+      const t = eco.trees[(cy + dy) * W + cx + dx];
+      expect(t).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(t)).toBe(true);
+    }
+  });
+});
+
+describe('territory', () => {
+  it('two bands split the land between them, on land only, and the same claims give the same map', async () => {
+    const { TERR } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 36; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 60, true);
+    expect(s.bands.length).toBe(2);
+    const [a, b] = s.bands;
+    // put the daughter's camp a little way off, as if it had arrived
+    let bx = c0.x + 40, by = c0.y;
+    for (let k = 0; k < 64; k++) { const x = c0.x + 40 * Math.cos(k / 10), y = c0.y + 40 * Math.sin(k / 10), t = Math.floor(y) * world.width + Math.floor(x); if (world.elevation[t] > 0.45) { bx = x; by = y; break; } }
+    s.camps.push({ ...c0, id: s.camps.length, x: bx, y: by, structures: [], band: b.id });
+    b.camp = s.camps.length - 1; b.move = null;
+    for (const band of [a, b]) band.range.fill(3);
+    _test.territoryDaily(s, world);
+    const cols = Math.ceil(world.width / TERR);
+    const owner = (x: number, y: number) => s.territory[Math.floor(y / TERR) * cols + Math.floor(x / TERR)];
+    expect(owner(c0.x, c0.y)).toBe(a.id);
+    let mine = 0, theirs = 0, wet = 0;
+    for (let k = 0; k < s.territory.length; k++) {
+      const id = s.territory[k];
+      if (id === a.id) mine++; else if (id === b.id) theirs++;
+      const tx = (k % cols) * TERR + TERR / 2, ty = Math.floor(k / cols) * TERR + TERR / 2, t = ty * world.width + tx;
+      if (id >= 0 && world.elevation[t] < 0.4) wet++;
+    }
+    expect(mine).toBeGreaterThan(0);
+    expect(theirs).toBeGreaterThan(0);
+    expect(wet).toBe(0);
+    const v = s.territoryVersion, before = s.territory.slice();
+    _test.territoryDaily(s, world);
+    expect(s.territoryVersion).toBe(v);
+    expect([...s.territory]).toEqual([...before]);
+  });
+});
+
+describe('alliances', () => {
+  it('friends with a common enemy swear an alliance, sealed by a marriage; a raid on one angers both; distrust ends it', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 40; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 18)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 41, true);
+    expect(s.bands.length).toBe(3);
+    const [a, b, c] = s.bands;
+    // give each its own settled home a little apart (houses: the hamlet era)
+    s.bands.forEach((band, q) => {
+      if (q > 0) { s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + q * 20, structures: [], band: band.id }); band.camp = s.camps.length - 1; band.move = null; }
+      const cc = _test.campOf(s, band)!;
+      cc.base = true; cc.left = -1;
+      cc.structures.push({ kind: 'house', x: cc.x + 2, y: cc.y, progress: 1, angle: 0 });
+    });
+    for (const band of [a, b, c]) expect(_test.bandEra(s, band)).toBeGreaterThanOrEqual(2);
+    a.affinity[b.id] = 0.6; b.affinity[a.id] = 0.6;
+    a.grudge = []; a.grudge[c.id] = 1; b.affinity[c.id] = -0.2;
+    // the leaders are unmarried: their families can seal it
+    const free = (band: number, sex: number) => [...Array(s.n).keys()].find((i) => s.alive[i] && s.band[i] === band && s.sex[i] === sex && s.age[i] >= 16 * 40 && s.age[i] < 35 * 40)!;
+    const la = free(a.id, 1), lb = [...Array(s.n).keys()].find((i) => s.alive[i] && s.band[i] === b.id && s.sex[i] === 0 && Math.abs(s.age[i] - s.age[la]) < 8 * 40 && s.age[i] >= 16 * 40)!;
+    expect(lb).toBeDefined();
+    s.partner[la] = -1; s.partner[lb] = -1;
+    for (let i = 0; i < s.n; i++) if (s.partner[i] === la || s.partner[i] === lb) s.partner[i] = -1;
+    a.leader = la; b.leader = lb;
+    for (let d = 100; d < 100 + 4 * 10 && !a.allies; d++) _test.diplomacyDaily(s, world, d);
+    expect(a.allies).toContain(b.id);
+    expect(b.allies).toContain(a.id);
+    expect(c.allies ?? []).not.toContain(a.id);
+    expect(s.events.some((e) => /swore to stand together against/.test(e.text))).toBe(true);
+    const sealed = s.events.some((e) => /to seal it/.test(e.text));
+    expect(sealed).toBe(true);
+    expect(s.partner[la]).toBe(lb); expect(s.band[lb]).toBe(a.id);
+    // c raids b: a takes it as a wrong to itself too
+    const g0 = a.grudge[c.id];
+    c.grudge = []; c.grudge[b.id] = 1.5;
+    expect(_test.launchRaid(s, c, b, 'revenge', 150)).toBe(true);
+    {
+      const cb = _test.campOf(s, b)!;
+      for (const i of c.war!.members) { s.x[i] = cb.x + 1; s.y[i] = cb.y; }
+      for (let t = 0; t < 20 && !(b.raided === 150); t++) { c.war!.struck = false; _test.resolveRaid(s, c, b, 150); if (b.raided !== 150) { a.grudge[c.id] = g0; } }
+      expect(b.raided).toBe(150);
+      expect(a.grudge[c.id]).toBeGreaterThan(g0);
+    }
+    // trust fails: it is over
+    a.affinity[b.id] = 0; b.affinity[a.id] = 0;
+    for (let d = 200; d < 200 + 10; d++) _test.diplomacyDaily(s, world, d);
+    expect(a.allies ?? []).not.toContain(b.id);
+    expect(b.allies ?? []).not.toContain(a.id);
+    expect(s.events.some((e) => /alliance between .* is over/.test(e.text))).toBe(true);
+  });
+});
+
+describe('campaigns and vassals', () => {
+  const setup = (walls: boolean) => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 70; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (17 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    // the daughter is small and lives 25 tiles off; the mother town is a kingdom
+    const bs = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id);
+    for (const i of bs.slice(20)) s.band[i] = a.id;
+    s.rosterDirty = true;
+    s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + 25, structures: [], band: b.id }); b.camp = s.camps.length - 1; b.move = null;
+    const ca = _test.campOf(s, a)!, cb = _test.campOf(s, b)!;
+    for (const [band, cc] of [[a, ca], [b, cb]] as const) { cc.base = true; cc.left = -1; cc.structures.push({ kind: 'house', x: cc.x + 2, y: cc.y, progress: 1, angle: 0 }); band.chief = band === a; }
+    if (walls) cb.structures.push({ kind: 'wall', x: cb.x, y: cb.y, progress: 1, angle: 0, radius: 6 });
+    a.polity = 'king';
+    ca.food = 2000; cb.food = 30; cb.dried = 0; cb.meat = 0;
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.health[i] = 1;
+    return { s, a, b, ca, cb };
+  };
+
+  it('a king besieges a walled hamlet until it starves and submits; the vassal pays tribute and later rebels', () => {
+    const { s, a, b, ca, cb } = setup(true);
+    const food0 = ca.food;
+    expect(_test.launchCampaign(s, a, b, 200, '')).toBe(true);
+    const W = a.war!;
+    expect(W.members.length).toBeGreaterThanOrEqual(6);
+    expect(ca.food).toBeLessThan(food0); // they carry their food
+    for (const i of W.members) { s.x[i] = cb.x + 5; s.y[i] = cb.y; }
+    _test.armyArrives(s, a, b, 205);
+    expect(W.siege).toBe(205);
+    expect(s.events.some((e) => /laid siege/.test(e.text))).toBe(true);
+    let d = 206;
+    for (; d < 260 && !W.struck; d++) _test.siegeDay(s, a, d);
+    expect(W.struck).toBe(true);
+    expect(s.events.some((e) => /opened the gates|stormed|thrown back|lifted the siege/.test(e.text))).toBe(true);
+    // force the outcome we want to check next
+    if (b.overlord !== a.id) { b.overlord = a.id; b.vassalSince = d; }
+    // tribute at harvest
+    const before = ca.food, bFood = (cb.food = 200);
+    _test.feuds(s, 40 * 9 + 26);
+    expect(a.tributaries).toBeGreaterThanOrEqual(1);
+    expect(cb.food).toBeLessThan(bFood);
+    expect(ca.food).toBeGreaterThan(before - 1e-6);
+    // the overlord weakens (its men sick) and a new ruler has just taken the throne: the vassal rebels
+    for (let i = 0; i < s.n; i++) if (s.alive[i] && s.band[i] === a.id) s.health[i] = 0.3;
+    a.reignFrom = 40 * 10; a.war = null;
+    b.grudge = []; b.grudge[a.id] = 1;
+    for (let k = 0; k < 40 && b.overlord !== undefined; k++) _test.rebellion(s, b, 40 * 10 + k);
+    expect(b.overlord).toBeUndefined();
+    expect(s.events.some((e) => /threw off the rule/.test(e.text))).toBe(true);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) expect(Number.isFinite(s.health[i])).toBe(true);
+  });
+
+  it('an open village is fought at once, and the battle is decided', () => {
+    const { s, a, b, cb } = setup(false);
+    expect(_test.launchCampaign(s, a, b, 200, '')).toBe(true);
+    for (const i of a.war!.members) { s.x[i] = cb.x + 5; s.y[i] = cb.y; }
+    _test.armyArrives(s, a, b, 205);
+    expect(a.war!.siege).toBeUndefined();
+    expect(a.war!.struck).toBe(true);
+    expect(s.events.some((e) => /in battle|drove it off|took the land|submitted/.test(e.text))).toBe(true);
+  });
+});
+
+describe('wares and trade routes', () => {
+  it('a kiln makes pots, goods go where they are scarce, and the trade wears a route that fades unused', async () => {
+    const { K2 } = await import('../src/sim/knowledge');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 30; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (17 + (k % 20)) * 40);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    s.camps.push({ ...structuredClone(c0), id: s.camps.length, x: c0.x + 8, structures: [], band: b.id }); b.camp = s.camps.length - 1; b.move = null;
+    const ca = _test.campOf(s, a)!, cb = _test.campOf(s, b)!;
+    for (const cc of [ca, cb]) { cc.base = true; cc.left = -1; }
+    ca.structures.push({ kind: 'kiln', x: ca.x + 3, y: ca.y, progress: 1, angle: 0 });
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) s.knows2[i] |= K2.copper; // both work copper: both want metal
+    ca.goods = { ...noGoods(), metal: 15, stone: 10 }; cb.goods = { ...noGoods(), stone: 10, shells: 12 };
+    // the kiln makes pots
+    _test.useBand(s, a);
+    _test.goodsDaily(s, world);
+    expect(ca.goods.pots).toBeGreaterThan(0);
+    expect(_test.scarcity(s, b, cb, 'metal')).toBeGreaterThan(0.9);
+    expect(_test.scarcity(s, a, ca, 'metal')).toBeLessThan(0.2);
+    // metal goes from plenty to want; goods are conserved
+    const total = () => ca.goods!.metal + cb.goods!.metal + ca.goods!.shells + cb.goods!.shells;
+    const t0 = total();
+    _test.exchange(s, a, b, ca, cb, 100);
+    expect(cb.goods.metal).toBeGreaterThan(0);
+    expect(total()).toBeCloseTo(t0, 6);
+    const r = s.routes.get(`${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`)!;
+    expect(r.n).toBeGreaterThan(0);
+    // unused, the route fades away
+    for (let y = 0; y < 12; y++) _test.routesYearly(s);
+    expect(s.routes.size).toBe(0);
+    for (const g of [ca.goods, cb.goods]) for (const v of Object.values(g)) expect(Number.isFinite(v) && v >= 0).toBe(true);
+  });
 });

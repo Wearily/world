@@ -17,12 +17,30 @@ export const WAYS = ['sea', 'herd', 'field', 'hunt', 'war', 'trade', 'craft', 'f
 export type Way = (typeof WAYS)[number];
 export const W: Record<Way, number> = Object.fromEntries(WAYS.map((k, i) => [k, i])) as Record<Way, number>;
 
-/** House plan, wall and roof. Encoded in a structure's `style` (bits 0–1 plan, 2–4 wall, 5–7 roof). */
+/** House plan, wall and roof. Encoded in a structure's `style` (bits 0–1 plan, 2–4 wall, 5–7 roof, 8 an upper storey). */
 export const Plan = { Round: 0, Rect: 1, Oval: 2 } as const;
 export const Wall = { Daub: 0, Timber: 1, Stone: 2, Reed: 3, Mud: 4, Turf: 5 } as const;
 export const Roof = { Thatch: 0, Turf: 1, Reed: 2, Flat: 3, Shingle: 4 } as const;
 export interface HouseForm { plan: number; wall: number; roof: number }
 export const encodeForm = (f: HouseForm) => (f.plan & 3) | ((f.wall & 7) << 2) | ((f.roof & 7) << 5);
+export const STOREY = 1 << 8;
+
+/**
+ * Houses climb with the era (docs/PROGRESSION.md §7, track 2), still in the people's own form: a
+ * town rebuilds its daub, reed and turf in stone where there is stone, mud brick in dry country,
+ * timber otherwise; a city's long-sided houses gain an upper storey; a borough squares its round
+ * houses. `style` is the house as it stands; returns the style the town wants now.
+ */
+export function townForm(style: number, era: number, land: Land): number {
+  let plan = style & 3, wall = (style >> 2) & 7, roof = (style >> 5) & 7;
+  if (era >= 5 && (wall === Wall.Daub || wall === Wall.Reed || wall === Wall.Turf)) {
+    wall = land.stone > 0.12 ? Wall.Stone : land.dry > 0.3 ? Wall.Mud : Wall.Timber;
+    roof = wall === Wall.Mud ? Roof.Flat : roof === Roof.Reed || roof === Roof.Turf ? (wall === Wall.Timber ? Roof.Shingle : Roof.Thatch) : roof;
+  }
+  if (era >= 7 && plan !== Plan.Rect) plan = Plan.Rect;
+  const up = era >= 6 && plan === Plan.Rect ? STOREY : style & STOREY;
+  return plan | (wall << 2) | (roof << 5) | up;
+}
 export const decodeForm = (style: number): HouseForm => ({ plan: style & 3, wall: (style >> 2) & 7, roof: (style >> 5) & 7 });
 export const WALL_NAMES = ['wattle and daub', 'timber', 'dry stone', 'reed', 'mud brick', 'turf'];
 export const ROOF_NAMES = ['thatch', 'turf', 'reed', 'a flat roof', 'shingles'];

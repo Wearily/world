@@ -211,36 +211,39 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 1: The land remembers (humans change their environment). Cap: none
 
-- **Wood runs out where people are many.**
+- **Wood runs out where people are many** (built: timber per building, firewood and charcoal per home, felled nearest first; gatherers walk further).
   - Houses, firewood, kilns, smelting (charcoal), ships and castles all draw on the woods round home, which ecology already grows.
   - Woods retreat from towns, and wood is fetched from further off (walking is the cost the sim already counts).
   - Wood scarcity pushes peat, then coal where the island has it (era 9).
 - **Cleared slopes erode.** Silt runs into the rivers and floods grow worse (the flood and silt fields exist), and terraces hold the soil.
-- **Fields tire.**
+- **Fields tire** (built: fertility per field, fallow staggered, dung and rotation slow it, silt renews; irrigation salts dry fields).
   - Fertility per field falls under the same crop year after year.
   - Fallow, manure from the herd and rotation restore it.
   - Irrigation in dry country salts the soil over centuries; abandoned salty fields stay bare.
-- **Game is hunted out.** Big game thins round towns (the fauna counts are real), hunters range further, and the chronicle records the last aurochs or bison of the island.
+- **Game is hunted out** (built: no migrants for a species people hunted to its last; the chronicle records the last one). Big game thins round towns (the fauna counts are real), hunters range further, and the chronicle records the last aurochs or bison of the island.
 - **Late:** marshes drained for fields; hedged fields (enclosure, built) visible as hedgerows.
 - **What you see:** the forest edge pulling back on the map, brown fallow, abandoned fields, hedges, scrub where a town fell.
 
 ### Track 2: Settlements grow a shape (city building). Cap: A
 
 - **Rings round a town** by distance and work (von Thünen): gardens, fields, pasture, the woodlot. They emerge from where people choose to work, not from painting.
-- **Quarters:**
+- **Quarters** (built: kilns and forges downwind, the market where the worn paths meet, the temple on the old shrine, the castle on the highest ground near, the monastery away from the market, the shrine by the ancestors' stone):
   - smiths and potters at the downwind or water edge;
   - the market at the road junction;
   - the temple precinct at the old shrine;
   - the ruler's hall or castle on the high ground.
-- **Walls:** the wall rings the core. Houses spill outside the gates (suburbs), and a later, larger wall takes them in.
+- **Walls:** the wall rings the core. Houses spill outside the gates (suburbs), and a later, larger wall takes them in (built: once a third of the households live outside, a wider wall goes up).
 - **Roads:**
   - roads between friendly towns become a network;
   - bridges become structures (sim side: a big river is crossable there without swimming), as do fords;
   - harbours with ships at the quay.
-- **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3).
+- **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3) (built: `townForm`; towns rebuild daub, reed and turf in stone, brick or timber by their land, cities add an upper storey to long-sided houses, boroughs square round ones; one house at a time; `?houses` shows them).
 - **Ruins:** a sacked or abandoned town leaves ruins that a later people may reoccupy, building on top of them.
 
 ### Track 3: Who has what (life inside a settlement). Cap: A
+
+**Built (first pass):** fields held by households (co-heirs share one), inheritance shared or to the eldest son (chiefs and kings turn to the eldest when there is less than a field per household; plenty turns it back), a married child given a field by parents with plenty, common land allotted to households with none, estates (high born, priest, craftsman, farmer, landless, unfree) with mood, landless younger sons taking up crafts and the cloister, marching first, and leaving to clear land of their own; risings (landless share × hunger) put down by a fierce ruler, heard where there is law or a mild one, or walking out; a chief's death contested by a rival as respected as the heir splits the band in a civil war. Not yet: food by holding (the store is still shared), wealth beyond land, assemblies born of risings.
+
 
 - **Property:** fields, herds and houses belong to families (houses already carry an `owner`).
 - **Inheritance** is a tradition that drifts: all children share, or the eldest takes all.
@@ -255,16 +258,16 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 4: Between peoples. Cap: A
 
-- **Territory** drawn as a claimed area (from `range`), with borders. Rich spots (a tin lode, salt pans, a ford) become war aims.
+- **Territory** drawn as a claimed area (from `range`), with borders (built: T). Rich spots (a tin lode, salt pans, a ford) become war aims.
 - **Diplomacy:**
-  - treaties, alliances, and marriages between ruling families (cross-band marriage exists);
+  - treaties, alliances, and marriages between ruling families (built: alliances against a common enemy, sealed by a marriage of the leading families; allies don't raid each other, share a wrong, and a raider counts allies camped nearby; an alliance ends when trust fails);
   - hostages, and vassals (tribute exists).
-- **War with armies:**
+- **War with armies** (built: a king or horse lords send half their men with three weeks' food; an open village fights at once, a walled one is besieged until it starves, is stormed, or outlasts the army; the beaten become vassals paying tribute every harvest, tiny ones are taken in; vassals rebel when the overlord weakens, its army is away, or a new ruler has just taken the throne):
   - campaigns that march;
   - sieges where walls and castles buy time against a besieger's supplies;
   - conquest (annexation, built for small neighbours), and rebellions of the conquered fed by grudges;
   - empires that break apart when the centre weakens or the heir is a child.
-- **Trade goods and routes:**
+- **Trade goods and routes** (built: wares made where the means are, salt from a salt lick once salt is known, metal from smiths near ore, pots from a kiln, cloth from the loom; salt keeps the store and metal arms the fighters only while there is some; traders carry what is scarcest at the other end; routes worn by trade shown on the map (R) and fading unused; busy trade makes a market likelier):
   - goods: ingots, salt, cloth, pots, grain;
   - routes worn by traders and carts, and ships between harbours;
   - prices from scarcity;
@@ -294,12 +297,12 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 8: Legibility (the thinking is visible). Cap: none
 
-- **History view:**
+- **History view** (built: people by year with an era strip, and years of war, plague and famine marked along the top, in the Chronicle; each band's last rulers in the Bands view):
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
 - **Family trees and dynasties** on the person card.
 - **Map overlays:** territory, faith, trade routes, the knowledge map, wealth.
-- **"What next" for a band:** to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
+- **"What next" for a band** (built, in the Bands view): to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
 
 ### Track 9: Eras 9–12. Cap: B, then C
 
