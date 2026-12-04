@@ -1481,18 +1481,21 @@ function bandRelations(s: Society, day: number) {
     }
   }
   // visits: a band sends one or two people to see kin in a band camped within a few days' walk
+  // (no one comes or goes at a town under siege, nor at the camp of the army round it)
+  const besieged = new Set<number>();
+  for (const b of live) if (b.war && b.war.siege !== undefined && !b.war.struck) { besieged.add(b.war.target); besieged.add(b.id); }
   for (const a of live) {
     if (a.move || r() > (s.gathering?.bands.includes(a.id) ? 0.6 : 0.08)) continue;
     const ca = campOf(s, a);
-    if (!ca) continue;
-    const near = live.filter((b) => b.id !== a.id && !b.move && campOf(s, b) && Math.hypot(campOf(s, b)!.x - ca.x, campOf(s, b)!.y - ca.y) < 60);
+    if (!ca || besieged.has(a.id)) continue;
+    const near = live.filter((b) => b.id !== a.id && !b.move && !besieged.has(b.id) && campOf(s, b) && Math.hypot(campOf(s, b)!.x - ca.x, campOf(s, b)!.y - ca.y) < 60);
     if (!near.length) continue;
     const b = near[Math.floor(r() * near.length)];
     const who: number[] = [];
     for (let i = 0; i < s.n && who.length < 2; i++) {
       if (!s.alive[i] || s.band[i] !== a.id || s.age[i] < ADULT || s.pregnant[i] > 0 || s.visiting[i] >= 0) continue;
       const t = s.task[i];
-      if (t === Task.Hunt || t === Task.Travel || t === Task.Flee || t === Task.Build || t === Task.Visit || s.energy[i] < 0.45) continue;
+      if (t === Task.Hunt || t === Task.Travel || t === Task.Flee || t === Task.Build || t === Task.Visit || t === Task.Raid || s.energy[i] < 0.45) continue;
       if (r() < 0.35) who.push(i);
     }
     if (!who.length) continue;
@@ -3446,7 +3449,11 @@ const GIFT_NAME: Record<keyof Goods, string> = { stone: 'good flint', shells: 's
  * little (a visit with a pack on the back), and carries home what the hosts can spare in return.
  * Goods only change hands when the trader gets there, so they can be lost on the way.
  */
+/** A band shut in by an army, or the army's own band while it lies round a town: no traders or visitors. */
+const inSiege = (s: Society, b: Band) => (!!b.war && b.war.siege !== undefined && !b.war.struck) || s.bands.some((o) => o.war?.target === b.id && o.war.siege !== undefined && !o.war.struck);
+
 function sendTrader(s: Society, from: Band, to: Band, cf: Camp, ct: Camp, day: number): boolean {
+  if (inSiege(s, from) || inSiege(s, to)) return false;
   const gf = goodsOf(cf);
   const k = bestGood(s, from, cf, to, ct);
   if (k < 0) return false;
