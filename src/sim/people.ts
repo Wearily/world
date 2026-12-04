@@ -4062,7 +4062,7 @@ function siegeDay(s: Society, a: Band, day: number) {
 /** A ruler with a war band looks for a neighbour to bring under: a grudge, an enemy, or ore it lacks. */
 function campaign(s: Society, w: WorldData, a: Band, day: number) {
   const ca = campOf(s, a), na = bandSize(s, a.id);
-  if (!ca || !ca.base || ca.left >= 0 || a.war || a.overlord !== undefined || na < 40 || (!royal(a) && a.polity !== 'riders')) return;
+  if (!ca || !ca.base || ca.left >= 0 || a.war || a.overlord !== undefined || na < 30 || (!royal(a) && a.polity !== 'riders' && !(a.chief && bandEra(s, a) >= 5))) return; // kings, horse lords, and the war chiefs of towns
   if (day - (a.lastRaid ?? -999) < 3 * DAYS_PER_YEAR || hunger(s, a) > 0.3) return;
   const r = s.rng;
   const reach = 90 * (bt(a, 'riding') ? 1.3 : 1) * (bt(a, 'wheel') ? 1.15 : 1);
