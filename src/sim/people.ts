@@ -170,6 +170,8 @@ export interface Society {
   annalDeaths?: number[];
   /** trade between pairs of bands (key 'lo-hi' by band id): goods carried, fading each year; for the map */
   routes: Map<string, { a: number; b: number; n: number }>;
+  /** the faiths of the island (docs/PROGRESSION.md §7, track 6), by id; bands hold one (Band.faith) */
+  faiths: Faith[];
   /** foot wear per tile (tiles walked through it, fading as the grass grows back) and the tiles
    *  that have any; `path` is 0 none, 1 faint track, 2 trail, 3 path; `pathVersion` bumps when a level changes */
   wear: Float32Array; worn: Set<number>; path: Uint8Array; pathVersion: number;
@@ -313,6 +315,26 @@ export interface Band {
   dispute?: { rival: number; heir: number; dead: string };
   /** the landless are leaving to clear land of their own (set by landYearly, taken up by maybeSplit) */
   exodus?: boolean;
+  /** the faith it keeps (Society.faiths id), and the last day a prophet rose among it */
+  faith?: number; prophet?: number;
+  /** a prophet's teaching branded a heresy here: their followers will go (taken up by maybeSplit) */
+  heresy?: { prophet: number; faith: number };
+}
+/**
+ * A faith (docs/SETTLEMENTS.md §8, PROGRESSION.md §7 track 6). Spirits: what a hamlet's land and beasts
+ * make sacred, kept at its standing stone. Revealed: a prophet's teaching, born in a crisis, carried
+ * by missionaries and traders.
+ */
+export interface Faith {
+  id: number; name: string; kind: 'spirits' | 'revealed';
+  /** what it teaches (revealed faiths): plague → purity, famine → sharing, conquest → deliverance */
+  tenet?: 'purity' | 'sharing' | 'deliverance';
+  /** a beast its keepers will not hunt (spirits of a grazer), SPECIES index */
+  taboo?: number;
+  /** where it was born (the holy site), when, by whom, and in what */
+  x: number; y: number; founded: number; band: number; founder?: string; crisis?: string;
+  /** the faith it broke from (a heresy or a reformed church) */
+  parent?: number;
 }
 export type Polity = 'king' | 'temple' | 'league' | 'empire' | 'republic' | 'riders' | 'feudal' | 'crown' | 'absolute';
 /** a war king's line: a kingdom, an empire grown from one, a feudal lordship or a crown ruling through officials */
@@ -526,7 +548,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     dir: new Uint8Array(N), moving: new Uint8Array(N), knows: new Uint32Array(N), knows2: new Uint32Array(N), kx: new Uint32Array(N * KX), look: new Uint8Array(N),
     hunterPref: new Float32Array(N), partner: new Int32Array(N).fill(-1), pregnant: new Float32Array(N), mother: new Int32Array(N).fill(-1), father: new Int32Array(N).fill(-1), estate: new Uint8Array(N),
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
-    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [], routes: new Map(),
+    free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [], routes: new Map(), faiths: [],
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, territory: new Int16Array(Math.ceil(world.width / TERR) * Math.ceil(world.height / TERR)).fill(-1), territoryVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
@@ -1127,6 +1149,170 @@ function rising(s: Society, b: Band, day: number, fieldsL: Structure[], byUid: M
   }
 }
 
+// ── faith (docs/SETTLEMENTS.md §8, PROGRESSION.md §7 track 6) ─────────────────
+//
+// A hamlet that raises a standing stone or a shrine makes sacred what its land and beasts press on it:
+// the lake, the sea, the high mountain, the river that floods, the killer it fears, the big grazer it
+// reveres (and will not hunt), or else its dead. Its daughters keep it; bands that come to the stone
+// may take it up. In a village's worst years (plague, famine, conquest) a prophet can rise with a
+// teaching shaped by that crisis; missionaries and traders carry it to neighbours, most easily to
+// those with no faith or in trouble of their own. Where a temple already keeps a revealed faith, a
+// prophet's followers are heretics and go. Faiths bind and divide: a shared faith warms two bands,
+// rival revealed faiths cool them, and deliverance makes war on unbelievers and masters of another faith.
+
+export const TENET_WORDS = { purity: 'purity', sharing: 'sharing', deliverance: 'deliverance' } as const;
+const TEACH = {
+  purity: 'that the sickness is the anger of the gods at unclean hands, and must be washed away',
+  sharing: 'that no one may eat while a neighbour starves',
+  deliverance: 'that the gods will raise up the beaten against their masters',
+} as const;
+const faithOf = (s: Society, b: Band | undefined): Faith | undefined => (b?.faith !== undefined ? s.faiths[b.faith] : undefined);
+/** how faith bears on two bands' feeling for each other (added to what their affinity settles toward) */
+function faithBond(s: Society, a: Band, b: Band): number {
+  const fa = faithOf(s, a), fb = faithOf(s, b);
+  if (!fa || !fb) return 0;
+  if (fa.id === fb.id) return 0.15;
+  if (fa.kind === 'revealed' && fb.kind === 'revealed') return fa.tenet === 'deliverance' || fb.tenet === 'deliverance' ? -0.18 : -0.1;
+  return 0;
+}
+/** a war of faith: a people of deliverance against those of another revealed faith (or any faith, if they are its masters) */
+function holyWar(s: Society, a: Band, b: Band): boolean {
+  const fa = faithOf(s, a), fb = faithOf(s, b);
+  return !!fa && fa.kind === 'revealed' && fa.tenet === 'deliverance' && fa.id !== fb?.id && (fb?.kind === 'revealed' || a.overlord === b.id);
+}
+function newFaith(s: Society, f: Omit<Faith, 'id'>): Faith {
+  const g: Faith = { ...f, id: s.faiths.length };
+  s.faiths.push(g);
+  return g;
+}
+
+/** What a hamlet's land makes sacred. */
+function spiritsOf(s: Society, w: WorldData, fauna: Fauna, b: Band, c: Camp): { name: string; taboo?: number } {
+  const r = s.rng;
+  const cand: { name: string; taboo?: number }[] = [];
+  let lake = 0, flood = 0, peak = 0;
+  for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) {
+    const t = tileOf(w, c.x + dx, c.y + dy);
+    if (t < 0) continue;
+    if (w.biome[t] === Biome.Lake) lake++;
+    if (w.floodplain[t] > 60) flood++;
+    peak = Math.max(peak, w.elevation[t]);
+  }
+  if (lake >= 6) cand.push({ name: 'the spirit of the lake' });
+  if ((b.culture?.ways[WAY.sea] ?? 0) >= 0.3) cand.push({ name: 'the sea' });
+  if (peak > 0.8) cand.push({ name: 'the mountain' });
+  if (flood >= 10) cand.push({ name: 'the river that floods' });
+  // the beasts round home: a common killer is feared and appeased; the biggest common grazer is revered, and not hunted
+  const n = new Map<number, number>();
+  near(fauna, c.x, c.y, 25, (j) => { n.set(fauna.species[j], (n.get(fauna.species[j]) ?? 0) + 1); });
+  let graze = -1, kill = -1;
+  for (const [k, m] of n) {
+    const sp = SPECIES[k];
+    if (m < 3 || sp.mass < 25) continue;
+    if (sp.prey.length) { if (kill < 0 || m > n.get(kill)!) kill = k; } else if (graze < 0 || sp.mass > SPECIES[graze].mass) graze = k;
+  }
+  if (kill >= 0) cand.push({ name: `the ${SPECIES[kill].name.toLowerCase()}` });
+  if (graze >= 0) cand.push({ name: `the ${SPECIES[graze].name.toLowerCase()}`, taboo: graze });
+  return cand.length && r() < 0.85 ? cand[Math.floor(r() * cand.length)] : { name: 'the ancestors' };
+}
+
+/** Once a season per band: spirits at the stone, a prophet in a famine; once a year, missionaries. */
+function faithDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
+  const r = s.rng;
+  for (const b of s.bands) {
+    if (day % DAYS_PER_SEASON !== (b.id * 7 + 3) % DAYS_PER_SEASON) continue;
+    const size = bandSize(s, b.id), c = campOf(s, b);
+    if (!size || !c) continue;
+    const say = (t: string) => { const prev = s.cur; s.cur = b.id; event(s, day, t); s.cur = prev; };
+    if (b.faith === undefined && c.base) {
+      const st = stoneNear(s, c.x, c.y, 20);
+      let m2 = 0;
+      for (const i of members(s, b.id)) if (s.alive[i]) m2 |= s.knows2[i];
+      // a stone that already has its spirits teaches them to those who come to live by it
+      const old = st ? s.faiths.find((f) => f.kind === 'spirits' && Math.hypot(f.x - st.x, f.y - st.y) < 3) : undefined;
+      if (old && r() < 0.3) { b.faith = old.id; say(`${b.name} took up the offerings to ${old.name} at the old stone.`); }
+      else if (!old && (st || m2 & K2.shrine)) {
+        const sp = spiritsOf(s, w, fauna, b, c);
+        const f = newFaith(s, { name: sp.name, kind: 'spirits', taboo: sp.taboo, x: st?.x ?? c.x, y: st?.y ?? c.y, founded: day, band: b.id });
+        b.faith = f.id;
+        say(`${b.name} began to leave offerings to ${sp.name} at ${st ? 'their standing stone' : 'their shrine'}${sp.taboo !== undefined ? ', and will not hunt it' : ''}.`);
+      }
+    }
+    if (hunger(s, b) > 0.45) crisis(s, b, 'famine', day);
+    if (Math.floor(day / DAYS_PER_SEASON) % 4 === b.id % 4) mission(s, b, c, day);
+  }
+}
+
+/** A band in its worst years: a prophet may rise with a teaching shaped by what befell them. */
+function crisis(s: Society, b: Band, kind: 'plague' | 'famine' | 'conquest', day: number) {
+  const c = campOf(s, b);
+  if (!c || bandSize(s, b.id) < 20 || bandEra(s, b) < 3 || day - (b.prophet ?? -1e9) < 25 * DAYS_PER_YEAR) return;
+  const r = s.rng;
+  if (r() > 0.2 * (0.6 + (b.culture?.ways[WAY.faith] ?? 0))) return;
+  let p = -1, pv = -Infinity;
+  for (const i of members(s, b.id)) if (s.alive[i] && s.age[i] >= 22 * YEAR && s.age[i] < 60 * YEAR && s.captive[i] < 0 && s.health[i] > 0.4) {
+    const v = s.standing[i] + (s.craft[i] === CRAFT.priest ? 0.3 : 0) + Math.abs(s.temper[i]) * 0.2 + r() * 0.3;
+    if (v > pv) { pv = v; p = i; }
+  }
+  if (p < 0) return;
+  b.prophet = day;
+  const tenet = kind === 'plague' ? 'purity' : kind === 'famine' ? 'sharing' : 'deliverance';
+  const old = faithOf(s, b);
+  const f = newFaith(s, { name: `the way of ${s.name[p]}`, kind: 'revealed', tenet, x: c.x, y: c.y, founded: day, band: b.id, founder: s.name[p], crisis: kind, parent: old?.id });
+  s.standing[p] = Math.min(1, s.standing[p] + 0.3);
+  log(s, p, day, `Began to preach ${TEACH[tenet]}.`);
+  const what = kind === 'plague' ? 'the sickness' : kind === 'famine' ? 'the hunger' : 'their defeat';
+  const prev = s.cur; s.cur = b.id;
+  // where a temple keeps a revealed faith, the new teaching is a heresy, and its followers go
+  if (old?.kind === 'revealed' && b.leader !== p && c.structures.some((t) => t.kind === 'temple' && t.progress >= 1)) {
+    b.heresy = { prophet: p, faith: f.id };
+    event(s, day, `In the time of ${what}, ${s.name[p]} began to preach ${TEACH[tenet]}. The keepers of ${old.name} called it a lie.`);
+  } else {
+    b.faith = f.id;
+    event(s, day, `In the time of ${what}, ${s.name[p]} began to preach ${TEACH[tenet]}. ${b.name} turned to ${f.name}${old ? `, leaving ${old.name}` : ''}.`);
+  }
+  s.cur = prev;
+}
+
+/** The Bands view's line on faith ('' for none). */
+export function faithLine(s: Society, b: Band): string {
+  const f = faithOf(s, b), c = campOf(s, b);
+  if (!f) return '';
+  const holy = !!c && Math.hypot(f.x - c.x, f.y - c.y) < 15;
+  if (f.kind === 'spirits') return `Offerings to ${f.name}${f.taboo !== undefined ? ', never hunted' : ''}${holy ? ', at their own stone' : ''}`;
+  const why = f.crisis === 'reformation' ? ', reformed by the readers' : f.crisis ? ` in a time of ${f.crisis}` : '';
+  return `Keep ${f.name} (${f.tenet}), taught by ${f.founder} in year ${Math.floor(f.founded / DAYS_PER_YEAR) + 1}${why}${holy ? '; the holy place is theirs' : ''}`;
+}
+
+/** Missionaries (and traders who talk of their gods): a revealed faith reaches a neighbour. */
+function mission(s: Society, a: Band, ca: Camp, day: number) {
+  const f = faithOf(s, a);
+  if (!f || f.kind !== 'revealed' || inSiege(s, a)) return;
+  const r = s.rng;
+  const priests = a.crafts?.[CRAFT.priest] ?? 0;
+  if (!priests && r() > 0.4) return; // without priests only now and then a believer goes out
+  const reach = 80 * (bt(a, 'sail') ? 1.4 : 1) * (bt(a, 'riding') ? 1.2 : 1);
+  const cands = s.bands.filter((b) => {
+    if (b.id === a.id || b.faith === f.id || bandSize(s, b.id) < 6 || (b.affinity[a.id] ?? 0) < -0.3 || inSiege(s, b)) return false;
+    const cb = campOf(s, b);
+    return !!cb && Math.hypot(cb.x - ca.x, cb.y - ca.y) < reach;
+  });
+  if (!cands.length) return;
+  const b = cands[Math.floor(r() * cands.length)], cb = campOf(s, b)!;
+  const g = faithOf(s, b);
+  const route = s.routes.get(a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`)?.n ?? 0;
+  const temple = cb.structures.some((t) => t.kind === 'temple' && t.progress >= 1);
+  const p = 0.25 * (!g ? 1.5 : g.kind === 'spirits' ? 1 : 0.3) * (b.sick || hunger(s, b) > 0.3 ? 2 : 1) * (route >= 2 ? 1.5 : 1) * (temple && g?.kind === 'revealed' ? 0.4 : 1)
+    * (0.6 + (a.culture?.ways[WAY.faith] ?? 0)) * (1 + 0.3 * Math.min(3, priests)) * (a.overlord === undefined && b.overlord === a.id ? 1.5 : 1); // vassals take up their masters' gods
+  const prev = s.cur; s.cur = b.id;
+  if (r() < p) {
+    b.faith = f.id;
+    shiftAffinity(s, a.id, b.id, 0.05);
+    event(s, day, `${route >= 2 ? 'Traders and missionaries' : 'Missionaries'} of ${f.name} came from ${a.name}; ${b.name} took up the faith${g ? `, leaving ${g.name}` : ''}.`);
+  } else if (g?.kind === 'revealed') shiftAffinity(s, a.id, b.id, -0.03);
+  s.cur = prev;
+}
+
 // ── happiness ─────────────────────────────────────────────────────────────────
 // Each person's mood drifts toward what their life actually gives them: food, water, warmth,
 // health, the people they love and the ones they quarrel with, respect, freedom, rest, shelter,
@@ -1459,7 +1645,7 @@ function bandRelations(s: Society, day: number) {
     const close = dd < 50;
     const pressure = close ? Math.min(1, Math.max(0, ((a.stress ?? 0) + (b.stress ?? 0) - 0.3) / 0.9)) : 0;
     const envy = close && (hunger(s, a) > 0.3) !== (hunger(s, b) > 0.3) ? 0.15 : 0;
-    const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0) + (a.allies?.includes(b.id) ? 0.3 : 0);
+    const target = Math.min(0.7, 0.12 * kin) - 0.45 * pressure - envy - 0.12 * Math.max(0, ta) + (ta < -0.6 ? 0.1 : 0) + (a.league !== undefined && a.league === b.league ? 0.3 : 0) + (a.allies?.includes(b.id) ? 0.3 : 0) + faithBond(s, a, b);
     shiftAffinity(s, a.id, b.id, (target - ((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2) * 0.025);
     if (!ca || !cb) continue;
     const d = dd;
@@ -1735,7 +1921,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   if (preset?.lead !== undefined && adults.includes(preset.lead)) lead = preset.lead;
   const id = s.bands.length;
   const nb: Band = {
-    id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp,
+    id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp, faith: b.faith, // daughters keep their mother band's faith
     affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known], eraSeen: b.eraSeen,
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
@@ -1753,13 +1939,20 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   nb.leader = lead; nb.leaderName = s.name[lead]; reign(nb, s.name[lead], day);
   if (faction.length || faith) { nb.affinity[b.id] = faith ? 0 : 0.1; b.affinity[id] = faith ? 0 : 0.1; } // they part on cool terms
   if (preset?.kind === 'exodus') { nb.affinity[b.id] = 0.4; b.affinity[id] = 0.4; }
+  if (preset?.kind === 'heresy') { nb.affinity[b.id] = -0.3; b.affinity[id] = -0.3; addGrudge(s, nb, b.id, 0.3); }
   if (preset?.kind === 'dispute') { nb.affinity[b.id] = -0.5; b.affinity[id] = -0.5; addGrudge(s, nb, b.id, 0.6); addGrudge(s, b, id, 0.6); nb.chief = b.chief; nb.inherit = b.inherit; } // a civil war: both claim the chief's seat
-  if (faith) { b.schism = day; nb.schism = day; }
+  if (faith) {
+    b.schism = day; nb.schism = day;
+    const old = faithOf(s, b), c0 = s.camps[s.camp];
+    nb.faith = newFaith(s, { name: old ? `the reformed ${old.name.replace(/^the /, '')}` : 'the faith of the readers', kind: 'revealed', tenet: old?.tenet ?? 'purity', x: c0?.x ?? 0, y: c0?.y ?? 0, founded: day, band: id, founder: s.name[lead], crisis: 'reformation', parent: old?.id }).id;
+  }
+  if (preset?.kind === 'heresy') nb.faith = preset.faith;
   for (const i of leaving) { s.band[i] = id; rosterChanged(s); set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (const j of members(s, s.cur)) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
   if (faith) event(s, day, `Printed scripture in their hands, ${leaving.length} of ${b.name} would no longer pray as the ${b.polity === 'temple' ? 'temple keepers' : 'priests'} told them. They left with ${s.name[lead]} to worship in their own way: ${nb.name}.`);
   else if (preset?.kind === 'dispute') event(s, day, `When ${preset.dead ?? 'the old chief'} died, ${s.name[lead]} would not bow to ${b.leaderName ?? 'the heir'}. ${b.name} broke apart in a civil war: ${leaving.length} followed ${s.name[lead]}, as ${nb.name}.`);
+  else if (preset?.kind === 'heresy') event(s, day, `${leaving.length} of ${b.name} would not give up ${s.faiths[preset.faith!].name}; they left with ${s.name[lead]} to keep it: ${nb.name}.`);
   else if (preset?.kind === 'exodus') event(s, day, `${leaving.length} of ${b.name}, younger sons with no land and their families, left to clear land of their own: ${nb.name}.`);
   else if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
   else {
@@ -1992,7 +2185,7 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
       const pa = edible(ca) / na, pb = edible(cb) / nb;
       const [giver, gc, taker, tc, pg, pt, nt] = pa > pb ? [a, ca, b, cb, pa, pb, nb] : [b, cb, a, ca, pb, pa, na];
-      if (pg > 2.5 - (leadGenerosity(s, giver) - 0.6) * 2.5 && pt < 0.5) { // a generous leader gives sooner
+      if (pg > 2.5 - (leadGenerosity(s, giver) - 0.6) * 2.5 - (faithOf(s, giver)?.tenet === 'sharing' ? 0.6 : 0) - (giver.faith !== undefined && giver.faith === taker.faith ? 0.3 : 0) && pt < 0.5) { // a generous leader gives sooner, and a faith of sharing, or to fellow believers
         const give = Math.min((pg - 1.5) * bandSize(s, giver.id), nt * 1.5);
         const fromDried = Math.min(gc.dried, give * 0.5), fromFood = Math.min(gc.food, give - fromDried);
         gc.dried -= fromDried; gc.food -= fromFood;
@@ -2383,7 +2576,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) lastOfKind(s, fauna, day);
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
-  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
+  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
   updatePresence(s);
 }
 
@@ -2783,7 +2976,9 @@ function findPrey(s: Society, w: WorldData, fauna: Fauna, i: number, party = 1):
   let best = -1, bestScore = 0;
   // a party ranges further and can take bigger game (a lone hunter sticks to what one spear can kill)
   const maxMass = 90 * Math.pow(party, 0.8), range = party > 1 ? 20 : 12;
+  const taboo = faithOf(s, s.bands[s.band[i]])?.taboo ?? -1; // the beast their spirits forbid
   near(fauna, s.x[i], s.y[i], range, (j, d2) => {
+    if (fauna.species[j] === taboo) return;
     const sp = SPECIES[fauna.species[j]];
     if (sp.prey.length > 0 && sp.mass >= 25) return;
     const young = fauna.age[j] < sp.maturity;
@@ -3700,6 +3895,7 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
       polity: b.polity ?? '',
       crafts: (b.crafts ?? []).reduce((a, n) => a + n, 0),
       partners: tradePartners(s, b.id),
+      holy: (() => { const f = faithOf(s, b); return !!f && Math.hypot(f.x - c.x, f.y - c.y) < 15; })(),
     };
     for (const rule of TECH_RULES) {
       const p = rule.rate(x);
@@ -3951,6 +4147,25 @@ function backing(s: Society, b: Band, cb: Camp): { help: number; names: string[]
   return { help, names };
 }
 
+/** Men others send to a's war on b: vassals owe their overlord a levy; allies who hate b too send theirs. */
+function levies(s: Society, a: Band, b: Band): { help: number; names: string[] } {
+  const ca = campOf(s, a);
+  let help = 0;
+  const names: string[] = [];
+  if (!ca) return { help, names };
+  for (const o of s.bands) {
+    if (o.id === a.id || o.id === b.id) continue;
+    const vassal = o.overlord === a.id;
+    const ally = !!a.allies?.includes(o.id) && (grudgeOf(o, b.id) >= 0.3 || (o.affinity[b.id] ?? 0) < -0.2);
+    if (!vassal && !ally) continue;
+    const co = campOf(s, o);
+    if (!co || !bandSize(s, o.id) || inSiege(s, o) || Math.hypot(co.x - ca.x, co.y - ca.y) > 90) continue;
+    help += (vassal ? (grudgeOf(o, a.id) >= 0.5 ? 0.12 : 0.25) : 0.35) * strength(s, o); // a resentful vassal sends few
+    names.push(o.name);
+  }
+  return { help, names };
+}
+
 function launchCampaign(s: Society, a: Band, b: Band, day: number, why: string): boolean {
   const ac = campOf(s, a);
   if (!ac || a.war || a.move || (a.party && a.party.members.length)) return false;
@@ -4000,7 +4215,8 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
   const here = W.members.filter((i) => s.alive[i] && s.band[i] === a.id && Math.hypot(s.x[i] - bc.x, s.y[i] - bc.y) < 12);
   let m1 = 0, m2 = 0;
   for (const i of here) { m1 |= s.knows[i]; m2 |= s.knows2[i]; }
-  const att = here.length * arms(a, m1, m2, campOf(s, a));
+  const lev = levies(s, a, b);
+  const att = here.length * arms(a, m1, m2, campOf(s, a)) + lev.help;
   const { help, names } = backing(s, b, bc);
   const def = strength(s, b) + help;
   const won = r() < att ** 1.5 / Math.max(0.1, att ** 1.5 + def ** 1.5);
@@ -4014,7 +4230,8 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
   const aid = names.length ? `, though ${names.join(' and ')} came to their aid` : '';
   if (won) {
     for (const i of here) { s.standing[i] += 0.05; glad(s, i, GLAD.feast, 2); }
-    event(s, day, storm ? `${a.name} stormed the walls of ${b.name}${aid}.` : `${a.name} beat ${b.name} in battle before their homes${aid}.`);
+    const wit = lev.names.length ? ` with men from ${lev.names.slice(0, 3).join(' and ')}` : '';
+    event(s, day, storm ? `${a.name}${wit} stormed the walls of ${b.name}${aid}.` : `${a.name}${wit} beat ${b.name} in battle before their homes${aid}.`);
     submit(s, a, b, day);
   } else {
     event(s, day, storm ? `${a.name} tried to storm the walls of ${b.name} and were thrown back${aid}.` : `${b.name} met the army of ${a.name} and drove it off${aid}.`);
@@ -4046,6 +4263,7 @@ function submit(s: Society, a: Band, b: Band, day: number) {
   // its own vassals now answer to the conqueror
   for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
   event(s, day, `${b.name} submitted to ${a.name} and will send tribute every harvest.`);
+  crisis(s, b, 'conquest', day);
 }
 
 /** A siege day: the walls hold, the store runs down, the army eats what it carried. */
@@ -4089,13 +4307,14 @@ function campaign(s: Society, w: WorldData, a: Band, day: number) {
     if (aff > 0.3) continue;
     cb.ore ??= oreNear(w.ore, w.width, w.height, cb.x, cb.y, 10);
     const ore = (cb.ore & ORE.Tin && !(ca.ore & ORE.Tin)) ? 'tin' : (cb.ore & ORE.Copper && !(ca.ore & ORE.Copper)) ? 'copper' : (cb.ore & ORE.Iron && !(ca.ore & ORE.Iron) && bt(a, 'iron')) ? 'iron' : '';
-    const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1);
+    const holy = holyWar(s, a, b);
+    const motive = Math.min(1.5, g) + Math.max(0, -aff) + (ore ? 0.5 : 0) + (b.overlord !== undefined ? 0 : 0.1) + (holy ? 0.5 : 0);
     if (motive < 0.4) continue;
     // a walled town is not stormed but starved: what matters is holding the field round it
-    const odds = sa / Math.max(0.5, strength(s, b) * (walledCamp(cb) ? 0.55 : 1) + backing(s, b, cb).help);
+    const odds = (sa + levies(s, a, b).help) / Math.max(0.5, strength(s, b) * (walledCamp(cb) ? 0.55 : 1) + backing(s, b, cb).help);
     if (odds < (leadTemper(s, a) > 0.3 ? 1 : 1.25)) continue;
     const score = motive * Math.min(3, odds) * (1 - d / (reach * 1.2));
-    if (score > bestScore) { bestScore = score; best = b; why = g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
+    if (score > bestScore) { bestScore = score; best = b; why = holy ? ` against the unbelievers, for ${faithOf(s, a)!.name}` : g >= 0.5 ? ' to settle an old score' : ore ? ` for the ${ore} in their hills` : aff < -0.2 ? ', an old enemy' : ''; }
   }
   if (!best) return;
   const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, a));
@@ -4129,7 +4348,7 @@ function rebellion(s: Society, b: Band, day: number) {
   const angry = grudgeOf(b, o.id) + Math.max(0, -(b.affinity[o.id] ?? 0));
   const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR;
   const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, b));
-  const p = 0.15 * (angry > 0.3 ? 1 : 0.25) * Math.min(2, sb / Math.max(0.5, so)) * (newRuler ? 2.5 : 1) * fierce;
+  const p = 0.15 * (angry > 0.3 ? 1 : 0.25) * Math.min(2, sb / Math.max(0.5, so)) * (newRuler ? 2.5 : 1) * fierce * (holyWar(s, b, o) ? 1.8 : 1);
   if (sb < so * 0.5 || s.rng() > p) {
     // long loyalty softens the yoke
     if (day - (b.vassalSince ?? day) > 20 * DAYS_PER_YEAR) shiftAffinity(s, b.id, o.id, 0.01);
@@ -4300,6 +4519,7 @@ const SICKNESS = ['a fever', 'a coughing sickness', 'a flux of the bowels', 'a s
 function catchSickness(s: Society, b: Band, from: Band | null, day: number) {
   if (b.sick || day < (b.immune ?? 0) || bandSize(s, b.id) === 0) return;
   const r = s.rng;
+  if (from && faithOf(s, b)?.tenet === 'purity' && r() < 0.4) return; // washing, and keeping the sick apart
   b.sick = from?.sick ? { name: from.sick.name, start: day, until: day + 15 + Math.floor(r() * 20), dead: 0, severity: from.sick.severity * (0.8 + r() * 0.3) }
     : bandEra(s, b) >= 6 && bandSize(s, b.id) >= 100 && r() < 0.2
       // a city's rats, fleas and crowding: the great dying, which then travels the roads
@@ -4321,7 +4541,9 @@ function epidemics(s: Society, day: number) {
         const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
         event(s, day, `The ${b.sick.name.replace(/^an? /, '')} has passed from ${b.name}${b.sick.dead ? `; ${b.sick.dead} died of it` : ', and no one died of it'}.`);
         s.cur = prev;
+        const dead = b.sick.dead;
         b.sick = null; b.immune = day + 6 * DAYS_PER_YEAR + Math.floor(r() * 4 * DAYS_PER_YEAR);
+        if (dead >= 3) crisis(s, b, 'plague', day);
       }
       continue;
     }
@@ -4605,9 +4827,15 @@ function followers(s: Society, L: number, rival: number): number[] {
 }
 
 /** A split already decided: a contested succession (civil war) or the landless going off (docs/PROGRESSION.md §7, track 3). One try each. */
-function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus'; lead?: number; dead?: string } | null {
-  const d = b.dispute, ex = b.exodus;
-  b.dispute = undefined; b.exodus = undefined;
+function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus' | 'heresy'; lead?: number; dead?: string; faith?: number } | null {
+  const d = b.dispute, ex = b.exodus, h = b.heresy;
+  b.dispute = undefined; b.exodus = undefined; b.heresy = undefined;
+  if (h) {
+    const L = b.leader ?? -1;
+    const ok = h.prophet >= 0 && s.alive[h.prophet] === 1 && s.band[h.prophet] === b.id && L >= 0 && s.alive[L] === 1 && L !== h.prophet;
+    const leaving = ok ? followers(s, L, h.prophet) : [];
+    if (leaving.length >= size * 0.15 && leaving.length <= size * 0.65) return { leaving, kind: 'heresy', lead: h.prophet, faith: h.faith };
+  }
   if (d) {
     const here = (k: number) => k >= 0 && s.alive[k] === 1 && s.band[k] === b.id;
     const leaving = here(d.rival) && here(d.heir) ? followers(s, d.heir, d.rival) : [];
@@ -5908,7 +6136,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

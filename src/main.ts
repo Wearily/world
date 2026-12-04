@@ -121,6 +121,7 @@ async function start() {
       { name: 'Day and night shading', icon: 'day', key: 'N', get: () => atmosphere?.daylight ?? true, set: (v) => { if (atmosphere) atmosphere.daylight = v; } },
       { name: 'Bubbles over heads', icon: 'talk', key: 'H', get: () => people?.bubbles ?? true, set: (v) => { if (people) people.bubbles = v; } },
       { name: 'Territory: the land each band claims', icon: 'map', key: 'T', get: () => territory.visible, set: (v) => { territory.visible = v; } },
+      { name: 'Faith map: the land in the colour of the faith its band keeps', icon: 'shrine', key: 'F', get: () => territory.visible && territory.faith, set: (v) => { territory.faith = v; if (v) territory.visible = true; } },
       { name: 'Trade routes between camps', icon: 'market', key: 'R', get: () => routes.visible, set: (v) => { routes.visible = v; } },
     ],
     choices: [{
@@ -282,7 +283,8 @@ async function start() {
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads
-    if (e.key === 't' || e.key === 'T') territory.visible = !territory.visible; // who claims the land
+    if (e.key === 't' || e.key === 'T') { territory.visible = !territory.visible || territory.faith; territory.faith = false; } // who claims the land
+    if (e.key === 'f' || e.key === 'F') { territory.visible = !territory.visible || !territory.faith; territory.faith = territory.visible; } // what they believe
     if (e.key === 'r' || e.key === 'R') routes.visible = !routes.visible; // where the traders walk
     if (e.key === 'p' || e.key === 'P') {
       // pan to the nearest person; press again to hop on to the next one out

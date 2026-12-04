@@ -282,6 +282,9 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 6: Faith and ideas. Cap: A
 
+**Built (first pass):** faiths are objects (`Society.faiths`, `Band.faith`). A hamlet with a standing stone or a shrine reveres what its land presses on it (the lake, the sea, the mountain, the river that floods, a feared killer, a big grazer it then never hunts, or its dead); newcomers to the stone take it up, daughters keep it. Plague, famine or conquest in a village can raise a prophet (purity, sharing, deliverance); missionaries and traders carry revealed faiths, most easily to bands with none or in trouble, and vassals take up their masters' gods. A prophet in a temple town is a heretic and leaves with followers; the reformation gives its readers a reformed faith. Effects: a shared faith warms relations, rival revealed faiths cool them; purity keeps out some contagion; sharing sends food sooner; deliverance wages holy war and rebels against masters of another faith; a holy site at home brings the temple sooner. The faith map (F) colours each band's land by its faith. Not yet: per-person belief, festivals, pilgrimage.
+
+
 - **Religions as things in the world:**
   - founded by a prophet (a notable person, in a crisis: plague, conquest, famine);
   - spread by missionaries and traders;
@@ -301,7 +304,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
 - **Family trees and dynasties** on the person card.
-- **Map overlays:** territory, faith, trade routes, the knowledge map, wealth.
+- **Map overlays:** territory (T, built), faith (F, built), trade routes (R, built), the knowledge map, wealth.
 - **"What next" for a band** (built, in the Bands view): to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
 
 ### Track 9: Eras 9–12. Cap: B, then C

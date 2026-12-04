@@ -555,6 +555,32 @@ describe('campaigns and vassals', () => {
     expect(a.war!.struck).toBe(true);
     expect(s.events.some((e) => /in battle|drove it off|took the land|submitted/.test(e.text))).toBe(true);
   });
+
+  it('vassals send a levy to their overlord\'s war; allies send men only against an enemy of their own', () => {
+    const { s, a, b, ca } = setup(false);
+    const world = generateWorld('adrian');
+    _test.maybeSplit(s, world, createEcology(world), createFauna(world), a, 300, true);
+    const c = s.bands[s.bands.length - 1];
+    expect(c.id).not.toBe(b.id);
+    s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x - 12, structures: [], band: c.id }); c.camp = s.camps.length - 1; c.move = null;
+    s.rosterDirty = true;
+    expect(_test.levies(s, a, b).help).toBe(0);
+    c.overlord = a.id;
+    const v = _test.levies(s, a, b);
+    expect(v.help).toBeGreaterThan(0);
+    expect(v.names).toContain(c.name);
+    // a vassal that hates its overlord sends fewer
+    c.grudge = []; c.grudge[a.id] = 0.8;
+    expect(_test.levies(s, a, b).help).toBeLessThan(v.help);
+    // an ally with no quarrel with b stays home; one with a grudge against b comes
+    c.overlord = undefined; c.grudge = []; a.allies = [c.id]; c.affinity[b.id] = 0;
+    expect(_test.levies(s, a, b).help).toBe(0);
+    c.grudge[b.id] = 0.6;
+    expect(_test.levies(s, a, b).help).toBeGreaterThan(0);
+    // too far to march
+    _test.campOf(s, c)!.x = ca.x + 200;
+    expect(_test.levies(s, a, b).help).toBe(0);
+  });
 });
 
 describe('wares and trade routes', () => {
