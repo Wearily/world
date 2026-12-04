@@ -1227,7 +1227,7 @@ function faithDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
     if (b.faith === undefined && c.base) {
       const st = stoneNear(s, c.x, c.y, 20);
       let m2 = 0;
-      for (const i of members(s, b.id)) if (member(s, i)) m2 |= s.knows2[i];
+      for (const i of members(s, b.id)) if (s.alive[i]) m2 |= s.knows2[i];
       // a stone that already has its spirits teaches them to those who come to live by it
       const old = st ? s.faiths.find((f) => f.kind === 'spirits' && Math.hypot(f.x - st.x, f.y - st.y) < 3) : undefined;
       if (old && r() < 0.3) { b.faith = old.id; say(`${b.name} took up the offerings to ${old.name} at the old stone.`); }
@@ -1248,9 +1248,9 @@ function crisis(s: Society, b: Band, kind: 'plague' | 'famine' | 'conquest', day
   const c = campOf(s, b);
   if (!c || bandSize(s, b.id) < 20 || bandEra(s, b) < 3 || day - (b.prophet ?? -1e9) < 25 * DAYS_PER_YEAR) return;
   const r = s.rng;
-  if (r() > 0.3 * (0.6 + (b.culture?.ways[WAY.faith] ?? 0))) return;
+  if (r() > 0.2 * (0.6 + (b.culture?.ways[WAY.faith] ?? 0))) return;
   let p = -1, pv = -Infinity;
-  for (const i of members(s, b.id)) if (member(s, i) && s.age[i] >= 22 * YEAR && s.age[i] < 60 * YEAR && s.captive[i] < 0 && s.health[i] > 0.4) {
+  for (const i of members(s, b.id)) if (s.alive[i] && s.age[i] >= 22 * YEAR && s.age[i] < 60 * YEAR && s.captive[i] < 0 && s.health[i] > 0.4) {
     const v = s.standing[i] + (s.craft[i] === CRAFT.priest ? 0.3 : 0) + Math.abs(s.temper[i]) * 0.2 + r() * 0.3;
     if (v > pv) { pv = v; p = i; }
   }

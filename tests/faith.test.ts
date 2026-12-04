@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
+import { K2 } from '../src/sim/knowledge';
 import { _test, addPerson, computeFamilies, createSociety, faithLine, settleIn, type Society } from '../src/sim/people';
 import { generateWorld } from '../src/sim/worldgen';
 
@@ -44,6 +45,13 @@ describe('faith', () => {
     expect(f.name.length).toBeGreaterThan(4);
     expect(faithLine(s, a)).toMatch(/^Offerings to /);
     expect(b.faith).toBeUndefined(); // no stone, no shrine
+    // a shrine is enough on its own (and the pass runs whichever band was stepped last)
+    const { s: s2, a: a2, b: b2, world: w2, fauna: f2 } = two();
+    for (let i = 0; i < s2.n; i++) if (s2.alive[i] && s2.band[i] === a2.id) s2.knows2[i] |= K2.shrine;
+    _test.useBand(s2, b2);
+    seasons(s2, w2, f2, 100, 1);
+    expect(a2.faith).toBeDefined();
+    expect(s2.events.some((e) => /at their shrine/.test(e.text))).toBe(true);
     // b moves next to a's stone: in time it takes up the same spirits
     cb.x = ca.x + 6; cb.y = ca.y;
     seasons(s, world, fauna, 200, 30);
@@ -62,6 +70,7 @@ describe('faith', () => {
     const { s, a, b } = two();
     const rng = s.rng;
     s.rng = () => 0.05;
+    _test.useBand(s, b); // the crisis can come while another band is being stepped
     _test.crisis(s, a, 'famine', 500);
     s.rng = rng;
     expect(a.faith).toBeDefined();
