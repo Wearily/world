@@ -18,6 +18,8 @@ export interface TechCtx {
   friends: number;
   /** busy trade routes to other bands (a market grows where routes meet) */
   partners?: number;
+  /** its faith's holy site (where the faith was born) lies by its home */
+  holy?: boolean;
   houses: number; fields: number; herdKey: string | null; herdN: number;
   /** draught beasts: a cattle herd, or oxen kept beside another herd */
   oxen: boolean;
@@ -104,7 +106,7 @@ export const TECH_RULES: TechRule[] = [
   },
   {
     key: 'temple',
-    rate: (x) => SLOW * (!aged(x, 'shrine', 25) || !x.knows('shrine') || x.knows('temple') || x.size < 45 || x.ways[W.faith] < 0.25 ? 0 : bias(x, 'faith') / 300),
+    rate: (x) => SLOW * (!aged(x, 'shrine', 25) || !x.knows('shrine') || x.knows('temple') || x.size < (x.holy ? 30 : 45) || x.ways[W.faith] < 0.25 ? 0 : (x.holy ? 2 : 1) * bias(x, 'faith') / 300), // a holy place draws pilgrims and offerings
     how: () => 'raised a great house for the gods over the old shrine, and keepers to tend it',
   },
   {
