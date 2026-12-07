@@ -406,6 +406,9 @@ function buildHomeField(s: Society, w: WorldData) {
   const x0 = Math.floor(c.x) - HOME_R, y0 = Math.floor(c.y) - HOME_R;
   s.home.x0 = x0; s.home.y0 = y0;
   const q = new Int32Array(HOME_W * HOME_W);
+  // each tile's footing, looked at once (the flood below asks about each tile many times)
+  const ok = new Uint8Array(HOME_W * HOME_W);
+  for (let y = 0; y < HOME_W; y++) for (let x = 0; x < HOME_W; x++) ok[y * HOME_W + x] = personWalkable(w, x0 + x + 0.5, y0 + y + 0.5, mask) ? 1 : 0;
   let head = 0, tail = 0;
   const start = HOME_R * HOME_W + HOME_R;
   f[start] = 0; q[tail++] = start;
@@ -416,9 +419,9 @@ function buildHomeField(s: Society, w: WorldData) {
       const nx = kx + dx, ny = ky + dy;
       if (nx < 0 || ny < 0 || nx >= HOME_W || ny >= HOME_W) continue;
       const nk = ny * HOME_W + nx;
-      if (f[nk] >= 0 || !personWalkable(w, x0 + nx + 0.5, y0 + ny + 0.5, mask)) continue;
+      if (f[nk] >= 0 || !ok[nk]) continue;
       // no corner-cutting past a blocked tile
-      if (dx && dy && (!personWalkable(w, x0 + kx + dx + 0.5, y0 + ky + 0.5, mask) || !personWalkable(w, x0 + kx + 0.5, y0 + ky + dy + 0.5, mask))) continue;
+      if (dx && dy && (!ok[ky * HOME_W + kx + dx] || !ok[(ky + dy) * HOME_W + kx])) continue;
       f[nk] = f[k] + 1; q[tail++] = nk;
     }
   }
@@ -1426,10 +1429,15 @@ function moodDaily(s: Society, day: number) {
   }
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
-    let t = MOOD_BASE;
-    for (const [, v] of moodFactors(s, i, day, ctx.get(s.band[i]))) t += v;
-    t = Math.max(0, Math.min(1, t));
-    s.mood[i] += (t - s.mood[i]) * 0.2; // days, not hours: a bad week shows, a bad hour does not
+    // in a town each person is weighed every third day (friends and quarrels are a sum over the
+    // whole band), drifting as far as three days would have taken them
+    const every = bandSize(s, s.band[i]) > 60 ? 3 : 1;
+    if ((i + day) % every === 0) {
+      let t = MOOD_BASE;
+      for (const [, v] of moodFactors(s, i, day, ctx.get(s.band[i]))) t += v;
+      t = Math.max(0, Math.min(1, t));
+      s.mood[i] += (t - s.mood[i]) * (every === 1 ? 0.2 : 1 - 0.8 ** every); // days, not hours: a bad week shows, a bad hour does not
+    }
     if (s.age[i] >= ADULT) { sum.set(s.band[i], (sum.get(s.band[i]) ?? 0) + s.mood[i]); cnt.set(s.band[i], (cnt.get(s.band[i]) ?? 0) + 1); }
   }
   for (const b of s.bands) {
@@ -2260,6 +2268,10 @@ function defections(s: Society, day: number) {
     const own = s.bands[s.band[i]];
     const size = bandSize(s, own.id);
     if (size < 6 || own.move) continue;
+    // in a town, a quarter of the adults are weighed each day (at four times the chance): what
+    // the rest of the band thinks of each is a sum over the whole band
+    const every = size > 60 ? 4 : 1;
+    if ((i + day) % every) continue;
     let sum = 0, n = 0;
     for (const j of members(s, own.id)) if (j !== i && s.age[j] >= ADULT) { sum += op(s, j, i); n++; }
     const regard = n ? sum / n : 0;
@@ -2268,7 +2280,7 @@ function defections(s: Society, day: number) {
     const hungry = !!c && edible(c) / size < 0.3 && s.energy[i] < 0.35;
     const miserable = s.mood[i] < 0.25 && regard < 0.1;
     if (!outcast && !hungry && !miserable) continue;
-    if (r() > (outcast ? 0.03 + (-regard - 0.2) * 0.3 : hungry ? 0.04 : 0.015)) continue;
+    if (r() > every * (outcast ? 0.03 + (-regard - 0.2) * 0.3 : hungry ? 0.04 : 0.015)) continue;
     // where would take them in
     let best: Band | null = null, bw = outcast ? 0 : 0.15;
     for (const o of s.bands) {
@@ -2847,12 +2859,23 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
 // ── deciding ────────────────────────────────────────────────────────────────
 
 function set(s: Society, i: number, task: number, why: string) {
-  if (s.task[i] !== task) { s.task[i] = task; s.taskT[i] = 0; s.target[i] = -1; }
+  if (s.task[i] !== task) {
+    if (busyBand === s.band[i] && busyTick === tickNow && s.alive[i]) { busyCnt[s.task[i]]--; busyCnt[task]++; }
+    s.task[i] = task; s.taskT[i] = 0; s.target[i] = -1;
+  }
   s.why[i] = why;
 }
 
-/** How many people are already on a task (to spread the work). */
-const busy = (s: Society, task: number) => { let n = 0; for (const j of members(s, s.cur)) if (member(s, j) && s.task[j] === task) n++; return n; };
+/** How many people are already on a task (to spread the work): counted once per band per tick, kept by set(). */
+const busyCnt = new Int32Array(32);
+let busyBand = -1, busyTick = -1;
+const busy = (s: Society, task: number) => {
+  if (busyBand !== s.cur || busyTick !== tickNow) {
+    busyCnt.fill(0); busyBand = s.cur; busyTick = tickNow;
+    for (const j of members(s, s.cur)) if (member(s, j)) busyCnt[s.task[j]]++;
+  }
+  return busyCnt[task];
+};
 
 function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, night: boolean, day: number, dp: number, phase: number) {
   const c = s.camps[s.camp];
@@ -2957,7 +2980,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   const people = crowd; // the band's head count, taken this tick in stepBand
   const r = s.rng;
   const options: [number, number, string][] = [];
-  const hearth = c.structures.find((st) => st.kind === 'hearth');
+  const cx = campIx(c), hearth = cx.hearth;
   const fireKnown = knows(bandMaskNow, K.fireMaking);
   if (c.fire > 0 && c.fire < 0.45 && c.wood >= 1 && busy(s, Task.Tend) === 0) options.push([Task.Tend, 0.95, 'The fire is low']);
   if (c.fire === 0 && hearth && hearth.progress >= 1 && busy(s, Task.MakeFire) < (fireKnown ? 1 : 2)) {
@@ -2966,9 +2989,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (c.wood < 4 && busy(s, Task.Wood) < 3) options.push([Task.Wood, 0.55 + (4 - c.wood) * 0.08, 'Firewood is running low']);
   // meat brought home is roasted at the fire, or (if they know how) dried on the rack for later
   if (c.meat > 0.3 && c.fire > 0 && busy(s, Task.Cook) < 2) options.push([Task.Cook, 0.8 + Math.min(0.3, c.meat * 0.05), 'Meat to roast before it spoils']);
-  const rack = c.structures.find((st) => st.kind === 'rack');
+  const rack = cx.rack;
   if (c.meat > 1 && rack && rack.progress >= 1 && busy(s, Task.Dry) < 2) options.push([Task.Dry, 0.75 + (phase > 0.45 && phase < 0.8 ? 0.2 : 0), 'Drying meat for the lean months']);
-  const unbuilt = c.structures.some(needsWork);
+  const unbuilt = cx.unbuilt;
   if (unbuilt && busy(s, Task.Build) < 4) options.push([Task.Build, 0.7, 'The camp is still being made']);
   // four days of food; in autumn they lay in stores for the lean winter
   const autumn = phase > 0.45 && phase < 0.8;
@@ -5478,13 +5501,18 @@ interface CampIx {
   /** finished houses, long houses and pit houses in order; the last of each owner */
   houses: Structure[]; houseLast: Map<number, Structure>;
   windbreak: boolean;
+  /** the first hearth and rack (built or not), and whether anything wants work */
+  hearth?: Structure; rack?: Structure; unbuilt: boolean;
 }
 let campIxNow: CampIx | null = null;
 function campIx(c: Camp): CampIx {
   const x = campIxNow;
   if (x && x.c === c && x.tick === tickNow && x.len === c.structures.length) return x;
-  const ix: CampIx = { c, tick: tickNow, len: c.structures.length, sh: [], shFirst: new Map(), shLast: new Map(), beds: [], houses: [], houseLast: new Map(), windbreak: false };
+  const ix: CampIx = { c, tick: tickNow, len: c.structures.length, sh: [], shFirst: new Map(), shLast: new Map(), beds: [], houses: [], houseLast: new Map(), windbreak: false, unbuilt: false };
   for (const t of c.structures) {
+    if (t.kind === 'hearth') ix.hearth ??= t;
+    if (t.kind === 'rack') ix.rack ??= t;
+    if (!ix.unbuilt && needsWork(t)) ix.unbuilt = true;
     if (t.progress < 1) continue;
     if (isShelter(t.kind)) { const o = t.owner ?? NaN; if (!ix.shFirst.has(o)) ix.shFirst.set(o, t); ix.shLast.set(o, ix.sh.length); ix.sh.push(t); }
     if (t.kind === 'bed') ix.beds.push(t);

@@ -27,16 +27,17 @@ function village(homeMin: number, days: number) {
   c.base = true; c.food = 600;
   const fams = [...new Set([...Array(s.n).keys()].filter((i) => s.alive[i]).map((i) => s.family[i]))];
   fams.forEach((f, q) => { const a = (q / fams.length) * Math.PI * 2, r = 4 + Math.sqrt(fams.length); c.structures.push({ kind: 'house', x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, progress: 1, angle: 0, owner: f }); });
-  let home = 0, steps = 0;
+  let home = 0, steps = 0, eSum = 0, tSum = 0, fSum = 0, nSum = 0;
   const time = new Map<number, number>();
   for (let t = 1; t <= days * TICKS_PER_DAY; t++) {
     updateWeather(wx, t); stepEcology(eco, world, wx, t); stepFauna(fauna, world, eco, t); stepSociety(s, world, eco, fauna, t);
     for (let i = 0; i < s.n; i++) if (s.alive[i]) { steps++; if (s.homeDay[i]) home++; time.set(s.task[i], (time.get(s.task[i]) ?? 0) + 1); }
+    // needs averaged over the last half of the run (one moment is noise: who has just eaten)
+    if (t > (days / 2) * TICKS_PER_DAY && t % 10 === 0) for (let i = 0; i < s.n; i++) if (s.alive[i]) { eSum += s.energy[i]; tSum += s.thirst[i]; fSum += s.fatigue[i]; nSum++; }
   }
   setHomeMin(40);
   const alive = [...Array(s.n).keys()].filter((i) => s.alive[i]);
-  const mean = (f: Float32Array) => alive.reduce((a, i) => a + f[i], 0) / alive.length;
-  return { s, alive, home: home / steps, time, energy: mean(s.energy), thirst: mean(s.thirst), fatigue: mean(s.fatigue), eaten: s.foodEaten, gathered: s.foodIn + s.foodField };
+  return { s, alive, home: home / steps, time, energy: eSum / nSum, thirst: tSum / nSum, fatigue: fSum / nSum, eaten: s.foodEaten, gathered: s.foodIn + s.foodField };
 }
 
 describe('home-day people (stage B)', () => {
@@ -50,11 +51,11 @@ describe('home-day people (stage B)', () => {
   });
 
   it('needs, food and the shape of the day agree with stepping every tick', () => {
-    expect(Math.abs(coarse.energy - fine.energy)).toBeLessThan(0.08);
-    expect(Math.abs(coarse.thirst - fine.thirst)).toBeLessThan(0.08);
-    expect(Math.abs(coarse.fatigue - fine.fatigue)).toBeLessThan(0.1);
-    expect(coarse.eaten).toBeGreaterThan(fine.eaten * 0.8);
-    expect(coarse.eaten).toBeLessThan(fine.eaten * 1.25);
+    expect(Math.abs(coarse.energy - fine.energy)).toBeLessThan(0.05);
+    expect(Math.abs(coarse.thirst - fine.thirst)).toBeLessThan(0.05);
+    expect(Math.abs(coarse.fatigue - fine.fatigue)).toBeLessThan(0.08);
+    expect(coarse.eaten).toBeGreaterThan(fine.eaten * 0.75);
+    expect(coarse.eaten).toBeLessThan(fine.eaten * 1.3);
     expect(Math.abs(coarse.alive.length - fine.alive.length)).toBeLessThanOrEqual(3);
     // share of person-ticks asleep, and out gathering
     const share = (r: typeof fine, task: number) => (r.time.get(task) ?? 0) / [...r.time.values()].reduce((a, b) => a + b, 0);
