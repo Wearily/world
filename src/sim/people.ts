@@ -34,14 +34,26 @@ import { SEA_LEVEL, type WorldData } from './worldgen';
 export const DEFAULT_CAP = 1500;
 export let MAX_PEOPLE = DEFAULT_CAP;
 export function setPeopleCap(n: number) { MAX_PEOPLE = n; }
-const DT = 1 / TICKS_PER_SECOND;
+const DT0 = 1 / TICKS_PER_SECOND;
 // A longer day gives people more daylight to walk and work in, but what a day yields and how
 // often things happen per day should not change: per-tick takes and chances scale by 1/DAY_SCALE.
-const YIELD = 1 / DAY_SCALE;
+const YIELD0 = 1 / DAY_SCALE;
+const DAY0 = 1 / TICKS_PER_DAY;
+/**
+ * The time one step of a person covers, in ticks: 1, or DECIDE_EVERY for people at home in a big
+ * band (docs/SCALE.md stage B), who are stepped every DECIDE_EVERY ticks for that much time.
+ * DT, YIELD, DL and DAY are per-step amounts, scaled with it while such a person is stepped.
+ */
+let TK = 1;
+let DT = DT0, YIELD = YIELD0;
 /** per-tick chance unit for things that happen "per so much time spent doing it" */
-const DL = DT / DAY_SCALE;
+let DL = DT0 / DAY_SCALE;
+let DAY = DAY0;
+/** a person's step covers `k` ticks (1 = back to normal) */
+function stepSpan(k: number) { TK = k; DT = DT0 * k; YIELD = YIELD0 * k; DL = (DT0 / DAY_SCALE) * k; DAY = DAY0 * k; }
+/** a chance per tick, for a step of TK ticks */
+const per = (p: number) => (TK === 1 ? p : 1 - (1 - p) ** TK);
 const graze = (e: Ecology, i: number, kind: 'grass' | 'shrub' | 'berries' | 'fish', amount: number) => grazeEco(e, i, kind, amount * YIELD) ;
-const DAY = 1 / TICKS_PER_DAY;
 const YEAR = DAYS_PER_YEAR;
 const ADULT = 15 * YEAR;
 const ELDER = 45 * YEAR;
@@ -186,6 +198,8 @@ export interface Society {
   foodIn: number; foodEaten: number; foodField: number;
   /** people's positions for the animals (fauna.setHumans) */
   presence: { n: number; x: Float32Array; y: Float32Array; stalking: Uint8Array };
+  /** 1 = stepped coarsely this tick, at home in a big village (docs/SCALE.md stage B); the renderer eases them along */
+  homeDay: Uint8Array;
   /** steps-to-camp over a window around the camp (BFS round rivers and cliffs; -1 = can't) */
   home: { field: Int16Array; x0: number; y0: number };
   /** what the land round camp yields to gatherers right now (siteFood, refreshed daily) */
@@ -240,7 +254,7 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -392,6 +406,9 @@ function buildHomeField(s: Society, w: WorldData) {
   const x0 = Math.floor(c.x) - HOME_R, y0 = Math.floor(c.y) - HOME_R;
   s.home.x0 = x0; s.home.y0 = y0;
   const q = new Int32Array(HOME_W * HOME_W);
+  // each tile's footing, looked at once (the flood below asks about each tile many times)
+  const ok = new Uint8Array(HOME_W * HOME_W);
+  for (let y = 0; y < HOME_W; y++) for (let x = 0; x < HOME_W; x++) ok[y * HOME_W + x] = personWalkable(w, x0 + x + 0.5, y0 + y + 0.5, mask) ? 1 : 0;
   let head = 0, tail = 0;
   const start = HOME_R * HOME_W + HOME_R;
   f[start] = 0; q[tail++] = start;
@@ -402,9 +419,9 @@ function buildHomeField(s: Society, w: WorldData) {
       const nx = kx + dx, ny = ky + dy;
       if (nx < 0 || ny < 0 || nx >= HOME_W || ny >= HOME_W) continue;
       const nk = ny * HOME_W + nx;
-      if (f[nk] >= 0 || !personWalkable(w, x0 + nx + 0.5, y0 + ny + 0.5, mask)) continue;
+      if (f[nk] >= 0 || !ok[nk]) continue;
       // no corner-cutting past a blocked tile
-      if (dx && dy && (!personWalkable(w, x0 + kx + dx + 0.5, y0 + ky + 0.5, mask) || !personWalkable(w, x0 + kx + 0.5, y0 + ky + dy + 0.5, mask))) continue;
+      if (dx && dy && (!ok[ky * HOME_W + kx + dx] || !ok[(ky + dy) * HOME_W + kx])) continue;
       f[nk] = f[k] + 1; q[tail++] = nk;
     }
   }
@@ -551,7 +568,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [], routes: new Map(), faiths: [],
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, territory: new Int16Array(Math.ceil(world.width / TERR) * Math.ceil(world.height / TERR)).fill(-1), territoryVersion: 0, firsts: new Set(), floodWary: new Set(),
     births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
-    presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) },
+    presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) }, homeDay: new Uint8Array(N),
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N), mood: new Float32Array(N).fill(0.55), cheer: new Float32Array(N), cheerWhy: new Uint8Array(N), craft: new Uint8Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
@@ -600,9 +617,9 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
       if (b.leader === i) b.leader = -1;
       if (b.war) b.war.members = b.war.members.filter((k) => k !== i);
       if (b.party) b.party.members = b.party.members.filter((k) => k !== i);
-      if (b.move) b.move.order = b.move.order.filter((k) => k !== i);
+      if (b.move) { b.move.order = b.move.order.filter((k) => k !== i); b.move.at = undefined; }
     }
-    if (s.move) s.move.order = s.move.order.filter((k) => k !== i);
+    if (s.move) { s.move.order = s.move.order.filter((k) => k !== i); s.move.at = undefined; }
   }
   const r = s.rng;
   s.alive[i] = 1; rosterChanged(s); s.uid[i] = s.nextUid++; s.name[i] = makeName(r);
@@ -1412,10 +1429,15 @@ function moodDaily(s: Society, day: number) {
   }
   for (let i = 0; i < s.n; i++) {
     if (!s.alive[i]) continue;
-    let t = MOOD_BASE;
-    for (const [, v] of moodFactors(s, i, day, ctx.get(s.band[i]))) t += v;
-    t = Math.max(0, Math.min(1, t));
-    s.mood[i] += (t - s.mood[i]) * 0.2; // days, not hours: a bad week shows, a bad hour does not
+    // in a town each person is weighed every third day (friends and quarrels are a sum over the
+    // whole band), drifting as far as three days would have taken them
+    const every = bandSize(s, s.band[i]) > 60 ? 3 : 1;
+    if ((i + day) % every === 0) {
+      let t = MOOD_BASE;
+      for (const [, v] of moodFactors(s, i, day, ctx.get(s.band[i]))) t += v;
+      t = Math.max(0, Math.min(1, t));
+      s.mood[i] += (t - s.mood[i]) * (every === 1 ? 0.2 : 1 - 0.8 ** every); // days, not hours: a bad week shows, a bad hour does not
+    }
     if (s.age[i] >= ADULT) { sum.set(s.band[i], (sum.get(s.band[i]) ?? 0) + s.mood[i]); cnt.set(s.band[i], (cnt.get(s.band[i]) ?? 0) + 1); }
   }
   for (const b of s.bands) {
@@ -1766,12 +1788,13 @@ function startMove(s: Society, w: WorldData, day: number) {
   m.started = true; m.since = day;
   const adults = members(s, s.cur).filter((i) => member(s, i) && s.age[i] >= ADULT).sort((a, b) => s.standing[b] - s.standing[a]);
   const order: number[] = [];
-  for (const a of adults) {
-    order.push(a);
-    for (const k of members(s, s.cur)) if (member(s, k) && s.age[k] < ADULT && s.mother[k] === a) order.push(k);
-  }
-  for (const k of members(s, s.cur)) if (member(s, k) && !order.includes(k)) order.push(k);
-  m.order = order;
+  // each adult, then her children (gathered once: a town on the move is a thousand people)
+  const kids = new Map<number, number[]>();
+  for (const k of members(s, s.cur)) if (member(s, k) && s.age[k] < ADULT && s.mother[k] >= 0) { const l = kids.get(s.mother[k]); if (l) l.push(k); else kids.set(s.mother[k], [k]); }
+  for (const a of adults) { order.push(a); for (const k of kids.get(a) ?? []) order.push(k); }
+  const placed = new Set(order);
+  for (const k of members(s, s.cur)) if (member(s, k) && !placed.has(k)) order.push(k);
+  m.order = order; m.at = undefined;
   buildHomeField(s, w);
   const lead = order[0];
   event(s, day, `At first light they broke camp and set off, ${lead !== undefined ? `${s.name[lead]} leading` : 'together'}.${m.ember ? ' They carry embers.' : ''}`);
@@ -1852,16 +1875,30 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   const crowd = size / comfort;
   if (!faction.length && !force && (size < 16 || crowd < 0.7)) return;
   if (!faction.length && !force && day % 3 !== b.id % 3) return; // weighed every few days
+  // the roll for going is drawn before the (costly, in a town) weighing of families: with the most
+  // discord there could be, would they go? if not, nothing below would change that
+  let roll = -1, hunger = 0, seasonF = 1;
+  if (!faction.length && !force) {
+    hunger = hungerOf(s, b);
+    const sd = Math.floor((day % DAYS_PER_YEAR) / DAYS_PER_SEASON);
+    seasonF = sd === 3 ? 0.15 : sd === 2 ? 0.7 : 1.2; // spring and summer are the time to go
+    const xMax = Math.max(0, crowd - 0.75 + 0.8 * hunger + 0.8);
+    roll = r();
+    if (roll > 0.09 * xMax * xMax * seasonF) return;
+  }
   // families of this band, and how content each is with the rest
   const fams = new Map<number, number[]>(), mem: number[] = [];
   for (const i of members(s, s.cur)) if (member(s, i)) { mem.push(i); const f = s.family[i]; if (!fams.has(f)) fams.set(f, []); fams.get(f)!.push(i); }
   // what each family's adults think of each other family, summed once (pairs of families, not of people)
   const fk = [...fams.keys()], fIx = new Map(fk.map((f, k) => [f, k]));
   const F = fk.length, pairSum = new Float64Array(F * F), pairN = new Int32Array(F * F);
-  for (const a of mem) {
+  const famOf = new Int32Array(mem.length);
+  for (let k = 0; k < mem.length; k++) famOf[k] = fIx.get(s.family[mem[k]])!;
+  for (let ka = 0; ka < mem.length; ka++) {
+    const a = mem[ka];
     if (s.age[a] < ADULT) continue;
-    const fa = fIx.get(s.family[a])!;
-    for (const j of mem) { const fj = fIx.get(s.family[j])!; if (fj === fa) continue; pairSum[fa * F + fj] += op(s, a, j); pairN[fa * F + fj]++; }
+    const fa = famOf[ka], row = fa * F;
+    for (let kj = 0; kj < mem.length; kj++) { const fj = famOf[kj]; if (fj === fa) continue; pairSum[row + fj] += op(s, a, mem[kj]); pairN[row + fj]++; }
   }
   /** how family `ms` feels about the families picked by `others` (mean opinion, adults' view) */
   const warmth = (ms: number[], others: (j: number) => boolean) => {
@@ -1874,11 +1911,8 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   let why: 'crowd' | 'hunger' | 'discord' = 'crowd';
   if (!faction.length && !force) {
     const discord = Math.min(1, Math.max(0, -order[0].k * 3, ((b.mood ?? 0.55) < 0.42 ? (0.42 - (b.mood ?? 0.55)) * 3 : 0))); // a family at odds, or a whole band unhappy
-    const hunger = hungerOf(s, b);
-    const sd = Math.floor((day % DAYS_PER_YEAR) / DAYS_PER_SEASON);
-    const seasonF = sd === 3 ? 0.15 : sd === 2 ? 0.7 : 1.2; // spring and summer are the time to go
     const x = Math.max(0, crowd - 0.75 + 0.8 * hunger + 0.8 * discord);
-    if (r() > 0.09 * x * x * seasonF) return;
+    if (roll > 0.09 * x * x * seasonF) return;
     why = discord * 0.8 > crowd - 0.75 && discord * 0.8 > 0.8 * hunger ? 'discord' : hunger * 0.8 > crowd - 0.75 ? 'hunger' : 'crowd';
   }
   const c = s.camps[s.camp];
@@ -1887,13 +1921,21 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     // the most discontented family goes first, and the families that feel closest to those going follow
     const target = size * (0.3 + r() * 0.2);
     const going = new Set<number>();
-    const take = (f: { f: number; ms: number[] }) => { going.add(f.f); leaving.push(...f.ms); };
+    // each family's summed feeling toward all others, and toward those going (kept as families join)
+    const sAll = new Float64Array(F), nAll = new Float64Array(F), sGo = new Float64Array(F), nGo = new Float64Array(F);
+    for (let fa = 0; fa < F; fa++) for (let fj = 0; fj < F; fj++) { sAll[fa] += pairSum[fa * F + fj]; nAll[fa] += pairN[fa * F + fj]; }
+    const take = (f: { f: number; ms: number[] }) => {
+      going.add(f.f); leaving.push(...f.ms);
+      const g = fIx.get(f.f)!;
+      for (let fa = 0; fa < F; fa++) { sGo[fa] += pairSum[fa * F + g]; nGo[fa] += pairN[fa * F + g]; }
+    };
     take(order[0]);
     while (leaving.length < target) {
       let best: (typeof order)[number] | null = null, bk = -Infinity;
       for (const o of order) {
         if (going.has(o.f)) continue;
-        const k = warmth(o.ms, (j) => going.has(s.family[j])) - warmth(o.ms, (j) => !going.has(s.family[j])) + r() * 0.05;
+        const fa = fIx.get(o.f)!, nStay = nAll[fa] - nGo[fa];
+        const k = (nGo[fa] ? sGo[fa] / nGo[fa] : 0) - (nStay ? (sAll[fa] - sGo[fa]) / nStay : 0) + r() * 0.05;
         if (k > bk) { bk = k; best = o; }
       }
       if (!best || leaving.length + best.ms.length > size * 0.6) break;
@@ -1935,7 +1977,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
   s.bands.push(nb);
-  nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]);
+  nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]); nb.move!.at = undefined;
   nb.leader = lead; nb.leaderName = s.name[lead]; reign(nb, s.name[lead], day);
   if (faction.length || faith) { nb.affinity[b.id] = faith ? 0 : 0.1; b.affinity[id] = faith ? 0 : 0.1; } // they part on cool terms
   if (preset?.kind === 'exodus') { nb.affinity[b.id] = 0.4; b.affinity[id] = 0.4; }
@@ -2226,6 +2268,10 @@ function defections(s: Society, day: number) {
     const own = s.bands[s.band[i]];
     const size = bandSize(s, own.id);
     if (size < 6 || own.move) continue;
+    // in a town, a quarter of the adults are weighed each day (at four times the chance): what
+    // the rest of the band thinks of each is a sum over the whole band
+    const every = size > 60 ? 4 : 1;
+    if ((i + day) % every) continue;
     let sum = 0, n = 0;
     for (const j of members(s, own.id)) if (j !== i && s.age[j] >= ADULT) { sum += op(s, j, i); n++; }
     const regard = n ? sum / n : 0;
@@ -2234,7 +2280,7 @@ function defections(s: Society, day: number) {
     const hungry = !!c && edible(c) / size < 0.3 && s.energy[i] < 0.35;
     const miserable = s.mood[i] < 0.25 && regard < 0.1;
     if (!outcast && !hungry && !miserable) continue;
-    if (r() > (outcast ? 0.03 + (-regard - 0.2) * 0.3 : hungry ? 0.04 : 0.015)) continue;
+    if (r() > every * (outcast ? 0.03 + (-regard - 0.2) * 0.3 : hungry ? 0.04 : 0.015)) continue;
     // where would take them in
     let best: Band | null = null, bw = outcast ? 0 : 0.15;
     for (const o of s.bands) {
@@ -2609,15 +2655,37 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
   if (s.move && !s.move.started && tick >= s.move.depart) startMove(s, w, day);
   crowd = 0;
   for (const j of people) if (member(s, j)) crowd++;
+  // a big band in camp (in time, a village or a town): people about their day at home are stepped every DECIDE_EVERY ticks
+  // (on the tick they would decide anyway), for that much time (docs/SCALE.md, stage B)
+  const b = s.bands[s.cur];
+  const village = !!c && c.left < 0 && !s.move && crowd >= HOME_MIN;
   for (const i of people) {
     if (!member(s, i)) continue;
+    const slot = (tick + i) % DECIDE_EVERY === 0;
+    const home = village && atHomeTask(s, i, b);
+    s.homeDay[i] = home ? 1 : 0;
+    if (home && !slot) continue;
+    if (home) stepSpan(DECIDE_EVERY);
     physiology(s, w, fauna, i, season, night, day);
-    if (!s.alive[i]) continue;
-    s.taskT[i] += DT;
-    if ((tick + i) % DECIDE_EVERY === 0) { if (prof && daily) timed('decide (daily tick)', () => decide(s, w, eco, fauna, i, night, day, dp, phase)); else decide(s, w, eco, fauna, i, night, day, dp, phase); }
-    act(s, w, eco, fauna, i, day, night);
+    if (s.alive[i]) {
+      s.taskT[i] += DT;
+      if (slot) { if (prof && daily) timed('decide (daily tick)', () => decide(s, w, eco, fauna, i, night, day, dp, phase)); else decide(s, w, eco, fauna, i, night, day, dp, phase); }
+      act(s, w, eco, fauna, i, day, night);
+    }
+    if (home) stepSpan(1);
   }
   arrive(s, w, day);
+}
+
+/** A band this big, in camp, steps its people at home coarsely. */
+let HOME_MIN = 40;
+/** For tests and the bench: the band size from which people at home are stepped coarsely (Infinity: never). */
+export function setHomeMin(n: number) { HOME_MIN = n; }
+/** What can be done at home in coarse steps: nothing here needs a tick-by-tick reaction. */
+const HOME_TASKS = new Set<number>([Task.Idle, Task.Sleep, Task.Eat, Task.Drink, Task.Gather, Task.Wood, Task.Return, Task.Socialize, Task.Knap, Task.Play]);
+/** Is person i going about a day at home (not leading, visiting, out hunting, fishing, scouting, fighting or fleeing)? */
+function atHomeTask(s: Society, i: number, b: Band | undefined): boolean {
+  return HOME_TASKS.has(s.task[i]) && s.visiting[i] < 0 && b?.leader !== i && s.stalking[i] === 0;
 }
 
 function updatePresence(s: Society) {
@@ -2646,12 +2714,13 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   if (c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 4) {
     if (c.fire > 0) protect += 0.7;
     if (c.shelter === 2) protect += 0.5; else if (c.shelter === 1) protect += 0.35;
-    if (c.structures.some((st) => st.kind === 'windbreak' && st.progress >= 1)) protect += 0.25;
+    const ix = campIx(c);
+    if (ix.windbreak) protect += 0.25;
     if (bandMask2Now & K2.weaving) protect += 0.15; // woven cloth under the hides
     if (s.task[i] === Task.Sleep) {
       // under a roof for the night (your family's, or squeezed in with others): a hide tent is far warmer than boughs
-      let mine: Structure | undefined, any = 0;
-      for (const st of c.structures) if (isShelter(st.kind) && st.progress >= 1) { any++; if (st.owner === s.family[i] || (st.owner === -1 && s.family[i] === i)) mine = st; }
+      const k = Math.max(ix.shLast.get(s.family[i]) ?? -1, s.family[i] === i ? ix.shLast.get(-1) ?? -1 : -1);
+      const mine: Structure | undefined = k >= 0 ? ix.sh[k] : undefined, any = ix.sh.length;
       if (mine) protect += mine.kind === 'longhouse' ? 0.95 : mine.kind === 'house' ? 0.9 : mine.kind === 'pithouse' ? 0.8 : mine.kind === 'tent' ? 0.55 : 0.35;
       else if (any) protect += 0.2;
     }
@@ -2766,7 +2835,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     const ep = s.bands[s.cur]?.sick;
     if (ep) rate += (yrs < 5 ? 0.12 : yrs < 50 ? 0.06 : 0.2) * ep.severity * (bt(s.bands[s.cur], 'monastery') ? 0.75 : 1); // an outbreak: the young and old die first (the monks nurse them)
     if (bandMask2Now & K2.herbs) rate *= ep ? 0.7 : 0.85;
-    if (s.rng() < rate / (YEAR * TICKS_PER_DAY)) return die(DeathCause.Illness);
+    if (s.rng() < (rate * DAY) / YEAR) return die(DeathCause.Illness); // (DAY: the time this step covers)
   }
   // predators: a hungry big hunter may go for someone alone, away from the fire
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
@@ -2777,7 +2846,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && Math.abs(s.x[j] - s.x[i]) < 3 && Math.abs(s.y[j] - s.y[i]) < 3) company++;
       const fireNear = c && c.fire > 0 && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 6;
       const chance = (company >= 2 ? 0.0005 : 0.004) * (fireNear ? 0.2 : 1) * (night ? 2 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
-      if (s.rng() < chance) {
+      if (s.rng() < per(chance)) {
         s.health[i] -= 0.55;
         fauna.energy[threat] = Math.min(1, fauna.energy[threat] + 0.3);
         log(s, i, day, `Mauled by a ${SPECIES[fauna.species[threat]].name.toLowerCase()}.`);
@@ -2790,12 +2859,23 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
 // ── deciding ────────────────────────────────────────────────────────────────
 
 function set(s: Society, i: number, task: number, why: string) {
-  if (s.task[i] !== task) { s.task[i] = task; s.taskT[i] = 0; s.target[i] = -1; }
+  if (s.task[i] !== task) {
+    if (busyBand === s.band[i] && busyTick === tickNow && s.alive[i]) { busyCnt[s.task[i]]--; busyCnt[task]++; }
+    s.task[i] = task; s.taskT[i] = 0; s.target[i] = -1;
+  }
   s.why[i] = why;
 }
 
-/** How many people are already on a task (to spread the work). */
-const busy = (s: Society, task: number) => { let n = 0; for (const j of members(s, s.cur)) if (member(s, j) && s.task[j] === task) n++; return n; };
+/** How many people are already on a task (to spread the work): counted once per band per tick, kept by set(). */
+const busyCnt = new Int32Array(32);
+let busyBand = -1, busyTick = -1;
+const busy = (s: Society, task: number) => {
+  if (busyBand !== s.cur || busyTick !== tickNow) {
+    busyCnt.fill(0); busyBand = s.cur; busyTick = tickNow;
+    for (const j of members(s, s.cur)) if (member(s, j)) busyCnt[s.task[j]]++;
+  }
+  return busyCnt[task];
+};
 
 function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, night: boolean, day: number, dp: number, phase: number) {
   const c = s.camps[s.camp];
@@ -2827,7 +2907,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   near(fauna, s.x[i], s.y[i], desperate ? 2 : 7, (j, d2) => { if (isDanger(fauna, j, d2)) { danger = j; return true; } });
   // three or more together stand their ground (and the animal usually backs off)
   let company = 0;
-  if (danger >= 0) for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
+  if (danger >= 0) for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
   if (danger >= 0 && company < 2 && t !== Task.Flee && t !== Task.Hunt) {
     s.tx[i] = fauna.x[danger]; s.ty[i] = fauna.y[danger];
     set(s, i, Task.Flee, `A ${SPECIES[fauna.species[danger]].name.toLowerCase()} is close`);
@@ -2900,7 +2980,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   const people = crowd; // the band's head count, taken this tick in stepBand
   const r = s.rng;
   const options: [number, number, string][] = [];
-  const hearth = c.structures.find((st) => st.kind === 'hearth');
+  const cx = campIx(c), hearth = cx.hearth;
   const fireKnown = knows(bandMaskNow, K.fireMaking);
   if (c.fire > 0 && c.fire < 0.45 && c.wood >= 1 && busy(s, Task.Tend) === 0) options.push([Task.Tend, 0.95, 'The fire is low']);
   if (c.fire === 0 && hearth && hearth.progress >= 1 && busy(s, Task.MakeFire) < (fireKnown ? 1 : 2)) {
@@ -2909,9 +2989,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (c.wood < 4 && busy(s, Task.Wood) < 3) options.push([Task.Wood, 0.55 + (4 - c.wood) * 0.08, 'Firewood is running low']);
   // meat brought home is roasted at the fire, or (if they know how) dried on the rack for later
   if (c.meat > 0.3 && c.fire > 0 && busy(s, Task.Cook) < 2) options.push([Task.Cook, 0.8 + Math.min(0.3, c.meat * 0.05), 'Meat to roast before it spoils']);
-  const rack = c.structures.find((st) => st.kind === 'rack');
+  const rack = cx.rack;
   if (c.meat > 1 && rack && rack.progress >= 1 && busy(s, Task.Dry) < 2) options.push([Task.Dry, 0.75 + (phase > 0.45 && phase < 0.8 ? 0.2 : 0), 'Drying meat for the lean months']);
-  const unbuilt = c.structures.some(needsWork);
+  const unbuilt = cx.unbuilt;
   if (unbuilt && busy(s, Task.Build) < 4) options.push([Task.Build, 0.7, 'The camp is still being made']);
   // four days of food; in autumn they lay in stores for the lean winter
   const autumn = phase > 0.45 && phase < 0.8;
@@ -4861,7 +4941,7 @@ function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; 
 // whole villages only after disaster; they spread by daughter hamlets founded on free land nearby.
 
 /** Size (tiles) of a territory cell. */
-export const TERR = 4;
+export const TERR = 2;
 /**
  * Who claims the land (docs/PROGRESSION.md §7, track 4): round each band's home, land it knows,
  * out to a reach that grows with its numbers and its standing (settled peoples, chiefs, kings);
@@ -4879,22 +4959,35 @@ function territoryDaily(s: Society, w: WorldData) {
     const R = reach * 1.25;
     const x0 = Math.max(0, Math.floor((c.x - R) / TERR)), x1 = Math.min(cols - 1, Math.floor((c.x + R) / TERR));
     const y0 = Math.max(0, Math.floor((c.y - R) / TERR)), y1 = Math.min(rows - 1, Math.floor((c.y + R) / TERR));
+    const rMax = reach * 1.22;
     for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
-      const tx = X * TERR + TERR / 2, ty = Y * TERR + TERR / 2;
-      // a claim is not a circle: it bulges along some ways and falls short along others
-      const a = Math.atan2(ty - c.y, tx - c.x), r = reach * (1 + 0.14 * Math.sin(3 * a + b.id * 1.7) + 0.08 * Math.sin(5 * a + b.id * 0.9));
-      const d = Math.hypot(tx - c.x, ty - c.y);
-      if (d > r) continue;
+      const tx = X * TERR + TERR / 2, ty = Y * TERR + TERR / 2, k = Y * cols + X;
+      // cheap tests first: out of any reach, or no better than a claim already made (claim <= weight * (1 - d / rMax))
+      const dx = tx - c.x, dy = ty - c.y, d2 = dx * dx + dy * dy;
+      if (d2 > rMax * rMax) continue;
+      const d = Math.sqrt(d2);
+      if (weight * (1 - d / rMax) + 1e-3 <= best[k]) continue;
       const t = Math.min(w.height - 1, ty) * w.width + Math.min(w.width - 1, tx);
-      if (w.elevation[t] < SEA_LEVEL || isWater(w.biome[t]) || landAt(b, tx, ty) < 1) continue; // water, or land they have never even heard of
+      if (w.elevation[t] < SEA_LEVEL || isWater(w.biome[t])) continue;
+      // a claim is not a circle: it bulges along some ways and falls short along others
+      const a = Math.atan2(dy, dx), r = reach * (1 + 0.14 * Math.sin(3 * a + b.id * 1.7) + 0.08 * Math.sin(5 * a + b.id * 0.9));
+      if (d > r) continue;
       const claim = weight * (1 - d / r) + 1e-3;
-      const k = Y * cols + X;
-      if (claim > best[k]) { best[k] = claim; next[k] = b.id; }
+      if (claim <= best[k]) continue;
+      if (knownEdge(b, tx, ty) < 0.5 + 0.12 * Math.sin(tx * 0.37 + ty * 0.23 + b.id)) continue; // land they have never even heard of
+      best[k] = claim; next[k] = b.id;
     }
   }
   let changed = false;
   for (let k = 0; k < next.length; k++) if (next[k] !== s.territory[k]) { changed = true; break; }
   if (changed) { s.territory = next; s.territoryVersion++; }
+}
+
+/** How well a band knows the ground at a tile, 0..1, blended between the centres of its mental-map cells (so the edge of known land is not a staircase of map cells). */
+function knownEdge(b: Band, x: number, y: number): number {
+  const fx = x / RC - 0.5, fy = y / RC - 0.5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+  const k = (X: number, Y: number) => (X < 0 || Y < 0 || X >= rangeCols ? 0 : (b.range[Y * rangeCols + X] ?? 0) >= 1 ? 1 : 0);
+  return (k(i, j) * (1 - u) + k(i + 1, j) * u) * (1 - v) + (k(i, j + 1) * (1 - u) + k(i + 1, j + 1) * u) * v;
 }
 
 /** Size (tiles) of one cell of a band's mental map. */
@@ -5396,18 +5489,52 @@ function step(s: Society, w: WorldData, i: number, gx: number, gy: number, speed
   return 0;
 }
 
+/**
+ * What a camp has standing, indexed once per tick (people ask for their bed, shelter and yard every
+ * tick, and a town has hundreds of structures). A house finished during the tick shows up the next.
+ */
+interface CampIx {
+  c: Camp; tick: number; len: number;
+  /** finished shelters in order; the first and last of each owner (-1 = shared) */
+  sh: Structure[]; shFirst: Map<number, Structure>; shLast: Map<number, number>;
+  beds: Structure[];
+  /** finished houses, long houses and pit houses in order; the last of each owner */
+  houses: Structure[]; houseLast: Map<number, Structure>;
+  windbreak: boolean;
+  /** the first hearth and rack (built or not), and whether anything wants work */
+  hearth?: Structure; rack?: Structure; unbuilt: boolean;
+}
+let campIxNow: CampIx | null = null;
+function campIx(c: Camp): CampIx {
+  const x = campIxNow;
+  if (x && x.c === c && x.tick === tickNow && x.len === c.structures.length) return x;
+  const ix: CampIx = { c, tick: tickNow, len: c.structures.length, sh: [], shFirst: new Map(), shLast: new Map(), beds: [], houses: [], houseLast: new Map(), windbreak: false, unbuilt: false };
+  for (const t of c.structures) {
+    if (t.kind === 'hearth') ix.hearth ??= t;
+    if (t.kind === 'rack') ix.rack ??= t;
+    if (!ix.unbuilt && needsWork(t)) ix.unbuilt = true;
+    if (t.progress < 1) continue;
+    if (isShelter(t.kind)) { const o = t.owner ?? NaN; if (!ix.shFirst.has(o)) ix.shFirst.set(o, t); ix.shLast.set(o, ix.sh.length); ix.sh.push(t); }
+    if (t.kind === 'bed') ix.beds.push(t);
+    if (t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') { ix.houses.push(t); if (t.owner !== undefined) ix.houseLast.set(t.owner, t); }
+    if (t.kind === 'windbreak') ix.windbreak = true;
+  }
+  campIxNow = ix;
+  return ix;
+}
+
 /** Where person i sits/sleeps in camp: their bed, or a spot around the hearth. */
 function campSpot(s: Society, i: number): [number, number] {
   const c = s.camps[s.camp];
   if (s.task[i] === Task.Sleep) {
-    const sh = c.structures.filter((st) => isShelter(st.kind) && st.progress >= 1);
+    const ix = campIx(c), sh = ix.sh;
     if (sh.length) {
       // your family's shelter; the unattached share theirs; otherwise squeeze in somewhere
-      const mine = sh.find((t) => t.owner === s.family[i]) ?? sh.find((t) => t.owner === -1 && s.family[i] === i) ?? sh[i % sh.length];
+      const mine = ix.shFirst.get(s.family[i]) ?? (s.family[i] === i ? ix.shFirst.get(-1) : undefined) ?? sh[i % sh.length];
       const o = ((i * 7) % 5 - 2) * 0.18;
       return [mine.x + o, mine.y + 0.15];
     }
-    const beds = c.structures.filter((st) => st.kind === 'bed' && st.progress >= 1);
+    const beds = campIx(c).beds;
     if (beds.length) { const b = beds[i % beds.length]; return [b.x, b.y]; }
   }
   const a = (i * 2.399) % (Math.PI * 2);
@@ -5423,13 +5550,9 @@ function campSpot(s: Society, i: number): [number, number] {
 
 /** The family's house where a camp has houses (two or more), else null: theirs, or one shared by lot. */
 function familyHouse(s: Society, c: Camp, i: number): Structure | null {
-  let n = 0, mine: Structure | null = null;
-  for (const t of c.structures) if ((t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') && t.progress >= 1) { n++; if (t.owner === s.family[i]) mine = t; }
+  const ix = campIx(c), n = ix.houses.length;
   if (n < 2) return null;
-  if (mine) return mine;
-  let k = Math.abs(s.family[i]) % n;
-  for (const t of c.structures) if ((t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse') && t.progress >= 1 && k-- === 0) return t;
-  return null;
+  return ix.houseLast.get(s.family[i]) ?? ix.houses[Math.abs(s.family[i]) % n];
 }
 
 function deposit(s: Society, i: number, day: number) {
@@ -5499,7 +5622,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // a long way from camp and running low: eat what they carry, or stop to pick what grows here
       // (people walking home from far off, or held up by a stream, starved with the store full)
       if (s.energy[i] < 0.3 && c && Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 4) {
-        if (s.carryFood[i] > 0.01) { const t = Math.min(s.carryFood[i], 0.02); s.carryFood[i] -= t; s.energy[i] += t; s.foodField += t; break; }
+        if (s.carryFood[i] > 0.01) { const t = Math.min(s.carryFood[i], 0.02 * TK); s.carryFood[i] -= t; s.energy[i] += t; s.foodField += t; break; }
         const vt = tileOf(w, s.x[i], s.y[i]);
         if (vt >= 0) {
           const got = eco.berries[vt] > 0.03 ? graze(eco, vt, 'berries', 0.015) * 3 : graze(eco, vt, 'shrub', 0.005) * 2.8 + graze(eco, vt, 'grass', 0.009) * 1.8;
@@ -5524,7 +5647,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
     case Task.Eat: {
       if (!c || edible(c) <= 0) { set(s, i, Task.Idle, ''); break; }
       // fresh food first, then the dried stores, raw meat last (it gives less than roasted)
-      let take = Math.min(0.02, 1 - s.energy[i]);
+      let take = Math.min(0.02 * TK, 1 - s.energy[i]);
       if (c.food > 0) { take = Math.min(take, c.food); c.food -= take; if (c.fire > 0 && knows(s.knows[i], K.cookingRoots)) take *= 1.15; }
       else if (c.dried > 0) { take = Math.min(take, c.dried); c.dried -= take; }
       else { take = Math.min(take, c.meat); c.meat -= take; take *= 0.8; }
@@ -5598,11 +5721,11 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // the well when it is nearer than open water and can be walked to (not across a river or a cliff)
       const wd = ti >= 0 ? fauna.waterDist[ti] : 99;
       if (well && wd > 1 && Math.hypot(well.x - s.x[i], well.y - s.y[i]) < Math.min(14, wd) && s.taskT[i] < 20 * DAY_SCALE) {
-        if (step(s, w, i, well.x + 0.6, well.y + 0.5, walk) < 0.5) { s.thirst[i] = Math.max(0, s.thirst[i] - 0.08); if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank at the well'); }
+        if (step(s, w, i, well.x + 0.6, well.y + 0.5, walk) < 0.5) { s.thirst[i] = Math.max(0, s.thirst[i] - 0.08 * TK); if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank at the well'); }
         break;
       }
       if (ti >= 0 && fauna.waterDist[ti] <= 1) {
-        s.thirst[i] = Math.max(0, s.thirst[i] - 0.08);
+        s.thirst[i] = Math.max(0, s.thirst[i] - 0.08 * TK);
         if (s.thirst[i] < 0.03) set(s, i, Task.Return, 'Drank');
       } else if (ti >= 0 && fauna.waterNext[ti] >= 0) {
         const n = fauna.waterNext[ti];
@@ -5673,7 +5796,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (there < 0.1) { pickSpot(s, w, eco, i, Task.Wood); break; }
       s.carryWood[i] += 0.05 * there * YIELD;
       if (s.rng() < DL / 900) learn(s, i, K.cordage, day, 'twisted bark fibre into a cord to bind a bundle');
-      eco.trees[ti] = Math.max(0, eco.trees[ti] - 0.0002);
+      eco.trees[ti] = Math.max(0, eco.trees[ti] - 0.0002 * TK);
       break;
     }
     case Task.Tend: {
@@ -5799,7 +5922,8 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       const m = s.move;
       if (!m) { set(s, i, Task.Idle, ''); break; }
       // in a file: the leader makes for the new place, everyone else keeps a step behind the one ahead
-      let k = m.order.indexOf(i) - 1;
+      m.at ??= new Map(m.order.map((p, q) => [p, q]));
+      let k = (m.at.get(i) ?? -1) - 1;
       while (k >= 0 && !s.alive[m.order[k]]) k--;
       const ahead = k >= 0 ? m.order[k] : -1;
       if (ahead < 0 || s.task[ahead] !== Task.Travel || Math.hypot(s.x[ahead] - m.x, s.y[ahead] - m.y) < 2) {
@@ -5860,7 +5984,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       // little ones play round the camp, keeping near an elder if there is one about
       if (s.taskT[i] > 6 || Math.hypot(s.tx[i] - s.x[i], s.ty[i] - s.y[i]) < 0.3) {
         let ax = c.x, ay = c.y;
-        for (let k = 0; k < s.n; k++) if (s.alive[k] && s.age[k] > 50 * YEAR && Math.hypot(s.x[k] - c.x, s.y[k] - c.y) < 4) { ax = s.x[k]; ay = s.y[k]; break; }
+        for (const k of members(s, s.cur)) if (s.alive[k] && s.age[k] > 50 * YEAR && Math.hypot(s.x[k] - c.x, s.y[k] - c.y) < 4) { ax = s.x[k]; ay = s.y[k]; break; }
         s.tx[i] = ax + (s.rng() - 0.5) * 5; s.ty[i] = ay + (s.rng() - 0.5) * 5; s.taskT[i] = 0;
       }
       if (personWalkable(w, s.tx[i], s.ty[i])) step(s, w, i, s.tx[i], s.ty[i], WALK * 1.2);
@@ -5915,14 +6039,14 @@ function learn2(s: Society, i: number, bit: number, day: number, how: string) {
 function socialize(s: Society, i: number, day: number) {
   const c = s.camps[s.camp];
   const r = s.rng;
-  for (let j = 0; j < s.n; j++) {
+  for (const j of members(s, s.cur)) {
     if (j === i || !s.alive[j] || s.task[j] !== Task.Socialize) continue;
     if (Math.hypot(s.x[j] - c.x, s.y[j] - c.y) > 3) continue;
     if (r() < DL / 3000) learn(s, i, K.ochre, day, 'ground red earth into paint for the skin');
     // evenings at the fire: people warm to each other (and grief eases in company)
-    if (r() < 0.02) { s.opinion[i * MAX_PEOPLE + j] = Math.min(1, s.opinion[i * MAX_PEOPLE + j] + 0.01); s.grief[i] = Math.max(0, s.grief[i] - 0.02); }
+    if (r() < per(0.02)) { s.opinion[i * MAX_PEOPLE + j] = Math.min(1, s.opinion[i * MAX_PEOPLE + j] + 0.01); s.grief[i] = Math.max(0, s.grief[i] - 0.02); }
     // teaching: j learns something i knows
-    if (s.age[j] > 8 * YEAR && r() < 0.004) {
+    if (s.age[j] > 8 * YEAR && r() < per(0.004)) {
       const k = firstGap(s, i, j);
       if (k >= 0) {
         giveK(s, j, k);
@@ -5932,7 +6056,7 @@ function socialize(s: Society, i: number, day: number) {
       }
     }
     // pairing
-    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < 0.004) {
+    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < per(0.004)) {
       s.partner[i] = j; s.partner[j] = i;
       log(s, i, day, `Paired with ${s.name[j]}.`); log(s, j, day, `Paired with ${s.name[i]}.`);
       glad(s, i, GLAD.paired, 8); glad(s, j, GLAD.paired, 8);
@@ -5942,7 +6066,7 @@ function socialize(s: Society, i: number, day: number) {
   // conception
   const p = s.partner[i];
   const f = s.sex[i] === 0 ? i : p;
-  if (p >= 0 && f >= 0 && r() < 0.009 * (0.7 + 0.45 * s.mood[f]) && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && !nursing(s, f)) {
+  if (p >= 0 && f >= 0 && r() < per(0.009 * (0.7 + 0.45 * s.mood[f])) && s.alive[f] && s.pregnant[f] === 0 && s.age[f] > ADULT && s.age[f] < 40 * YEAR && s.energy[f] > 0.5 && !nursing(s, f)) {
     s.pregnant[f] = 30;
     log(s, f, day, 'Expecting a child.');
   }

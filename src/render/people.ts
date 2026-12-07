@@ -11,6 +11,8 @@ import { TILE } from './constants';
 import { bakeTribesman, type Dir, type Role, type SpriteSet } from './sprites/tribesman';
 
 const SNAP_MS = 100;
+/** a sprite that last moved longer ago than this was standing still: its next move starts a fresh glide */
+const MAX_GLIDE_MS = 700;
 const SHOW_ZOOM = 0.5;
 const DIRS: Dir[] = ['down', 'up', 'right', 'left'];
 
@@ -165,6 +167,9 @@ interface Person {
   dog?: Sprite;
   s: Sprite; set: SpriteSet; key: string; carry: Sprite; bubble: Sprite; emote: number;
   px: number; py: number; tx: number; ty: number;
+  /** when the sprite set off for (tx, ty), and over how long: the time since its last move (people at
+   * home in a big band are stepped every few ticks; they glide between their steps, not hop) */
+  at: number; dur: number;
   dir: number; moving: number; task: number; flags: number; seen: number;
 }
 
@@ -173,12 +178,9 @@ export class PeopleLayer {
   bubbles = true;
   readonly view = new Container({ sortableChildren: true });
   private live = new Map<number, Person>();
-  private snapAt = 0;
   private gen = 0;
 
   setSnapshot(f: SocietySnapshot, now: number) {
-    const t = Math.min(1, (now - this.snapAt) / SNAP_MS);
-    this.snapAt = now;
     this.gen++;
     for (let k = 0; k < f.count; k++) {
       const uid = f.uid[k];
@@ -195,13 +197,18 @@ export class PeopleLayer {
         bubble.anchor.set(0.5, 1);
         bubble.visible = false;
         this.view.addChild(s, carry, bubble);
-        p = { s, set, key, carry, bubble, emote: 0, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
+        p = { s, set, key, carry, bubble, emote: 0, px: f.x[k], py: f.y[k], tx: f.x[k], ty: f.y[k], at: now, dur: SNAP_MS, dir: 0, moving: 0, task: 0, flags: f.flags[k], seen: 0 };
         this.live.set(uid, p);
       } else {
-        p.px = p.px + (p.tx - p.px) * t;
-        p.py = p.py + (p.ty - p.py) * t;
-        p.tx = f.x[k]; p.ty = f.y[k];
-        if (Math.hypot(p.tx - p.px, p.ty - p.py) > 4) { p.px = p.tx; p.py = p.ty; }
+        if (f.x[k] !== p.tx || f.y[k] !== p.ty) {
+          const t = Math.min(1, (now - p.at) / p.dur), since = now - p.at;
+          p.px = p.px + (p.tx - p.px) * t;
+          p.py = p.py + (p.ty - p.py) * t;
+          p.tx = f.x[k]; p.ty = f.y[k];
+          p.dur = since > MAX_GLIDE_MS ? SNAP_MS : Math.max(SNAP_MS, since);
+          p.at = now;
+          if (Math.hypot(p.tx - p.px, p.ty - p.py) > 4) { p.px = p.tx; p.py = p.ty; }
+        }
         if (p.key !== key) { p.key = key; p.set = setFor(f.look[k], f.flags[k], uid, f.band[k]); } // grew up, grew old
       }
       p.dir = f.dir[k]; p.moving = f.moving[k]; p.task = f.task[k]; p.flags = f.flags[k]; p.emote = f.emote[k];
@@ -228,9 +235,9 @@ export class PeopleLayer {
     }
     const sel = this.selected ? this.live.get(this.selected) : undefined;
     this.marker.visible = !!sel && sel.s.visible !== false;
-    const t = Math.min(1, (now - this.snapAt) / SNAP_MS);
     const m = 2 * TILE;
     for (const [uid, p] of this.live) {
+      const t = Math.min(1, (now - p.at) / p.dur);
       const x = (p.px + (p.tx - p.px) * t) * TILE, y = (p.py + (p.ty - p.py) * t) * TILE;
       const vis = x > x0 - m && x < x1 + m && y > y0 - m && y < y1 + m;
       p.s.visible = vis;

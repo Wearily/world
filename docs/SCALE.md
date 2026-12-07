@@ -1,6 +1,6 @@
 # Raising the population cap
 
-Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is done (cap 1,500); stage B is next when the content needs it.
+Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is done (cap 1,500); stage B has a first cut (coarse steps for people at home in big bands; ~22x at 5,000, cap still 1,500).
 
 ## Why
 
@@ -74,21 +74,28 @@ The day tick at 1,500 was 415 ms before band rosters (DECISIONS #32). What is le
 
 ## Stage B: home-day people (cap 5,000)
 
-Built as designed in PROGRESSION.md §5, made concrete:
+**First cut built (2026-12-07).** Not the plan below it: same code, coarser steps.
 
-- **Who:** members of a settled band past 40 people whose task for the day is at or near home:
-  - fields, gathering within the home range, crafts, building;
-  - childcare, the old, the sick at home.
-- **Always full:** leaders, hunters, fishers out, traders, visitors, scouts, war parties, treks, anyone fleeing or fighting, and the person the player follows.
-- **The day resolves once, at dawn.** The same yield functions run on the same ecology tiles: graze at the work spot, field share, wood from the woodlot. They give food in, wood, water drawn, path wear between home and work, fatigue, hunger and thirst.
-  - Needs advance on the daily step; illness, births and deaths are unchanged.
-  - They stay individuals: age, family, health, knowledge, ties, diary.
-- **Deterministic:** chosen only from sim state (band size, era, task), never from the camera.
-- **Renderer: puppets.**
-  - For a home-day person the worker sends home spot, work spot and task.
-  - The client animates them walking out in the morning, working, and back at dusk, so a village still looks busy.
-  - Below city zoom: dots, and above ~1,500 in view, density shading.
-- **Done when:** the parity harness passes, and the budgets hold at 5,000 people.
+- **Who:** members of a band of 40+ sitting in camp (not on a move) whose task is a home task: idle, sleep, eat, drink, gather, wood, return, socialize, knap, play. Not leaders, visitors or stalkers.
+  - Hunters, fishers, traders, scouts, war parties, treks and small bands are stepped every tick as before.
+  - Chosen from sim state only (band size, task), never from the camera.
+- **How:** a home-day person is stepped only on their decide tick (every 5th), with the time units scaled to 5 ticks (`stepSpan`: DT, DAY, YIELD; per-tick chances go through `per()`). `s.homeDay[i]` marks them.
+- **Why not "resolve the day at dawn":** that needs a second copy of every yield, need and illness rule, and a parity harness to keep the two in step. Coarse steps run the same code, so parity holds by construction; what drifts is only the step size. `tests/scale.test.ts` runs a 56-family village both ways and checks needs, food eaten, deaths and the share of time asleep and gathering.
+- **Renderer:** no puppets. Each sprite glides over the gap since its last move (up to 0.7 s), so a walker stepped every 5 ticks moves as smoothly as one stepped every tick.
+- **Also in this cut:** per-tick camp index (shelters, beds, houses, hearth, rack), per-band task counts, socialize and danger checks over the band roster, an O(1) move-order index, defections and mood drift sampled in bands over 60, and an O(F²) family pass in splits.
+
+**Measured** (`npm run bench -- adrian 1500 5000`, one core):
+
+| People | Society ms/tick | All systems | Day tick | MAX | At home | Arrays |
+|---|---|---|---|---|---|---|
+| 1,500 | 2.2 → 1.5 | 2.5 ms | 25 → 47 ms | ~40x | 65% | 61 MB |
+| 5,000 | 9.2 → 3.4 | 4.6 ms | 73 → 44 ms | ~9x → ~22x | 89% | 237 MB |
+
+The 1,500 day tick rose with the finer territory pass (6 ms of it). 150-year runs on four seeds (adrian, moor2, warm42, zz1) end at 390–1,040 people, growing ~2–2.5%/yr late on, as before; illness is still ~70% of deaths. Seeds diverge from the last batch before year 30, while bands are still under 40, so the spread is chaos, not stage B.
+
+**Not yet:** the 30x budget at 5,000. What is left: bands on the move (Travel), bands under 40, animals (~1 ms), daily defections and mood in very big bands. The default cap stays 1,500 until it holds; islands peak at 600–800 anyway. Sparse opinions are still not needed (dense at 5,000 is 100 MB; arrays 237 MB, under 300 but close).
+
+**The original plan,** kept for stage C: the day resolves once at dawn with the same yield functions, and the client animates puppets walking out and back. Worth it only if coarse steps stop being enough.
 
 ## Stage C: cohorts (cap 20,000+)
 
