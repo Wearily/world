@@ -1,6 +1,6 @@
 # Raising the population cap
 
-Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is done (cap 1,500); stage B has a first cut (coarse steps for people at home in big bands; ~20x at 5,000, cap still 1,500).
+Plan, 2026-12-03. Extends the LOD sketch in PROGRESSION.md §5. Stage 0 is built (`npm run bench`); stage A is done (cap 1,500); stage B has a first cut (coarse steps for people at home in big bands; ~22x at 5,000, cap still 1,500).
 
 ## Why
 
@@ -86,12 +86,14 @@ The day tick at 1,500 was 415 ms before band rosters (DECISIONS #32). What is le
 
 **Measured** (`npm run bench -- adrian 1500 5000`, one core):
 
-| People | Society ms/tick | Day tick | MAX | At home |
-|---|---|---|---|---|
-| 1,500 | 1.4 | — | ~40x | — |
-| 5,000 | 14.0 → ~4 | 975 → ~50 ms | ~6x → ~20x | ~75–80% |
+| People | Society ms/tick | All systems | Day tick | MAX | At home | Arrays |
+|---|---|---|---|---|---|---|
+| 1,500 | 2.2 → 1.5 | 2.5 ms | 25 → 47 ms | ~40x | 65% | 61 MB |
+| 5,000 | 9.2 → 3.4 | 4.6 ms | 73 → 44 ms | ~9x → ~22x | 89% | 237 MB |
 
-**Not yet:** the 30x budget at 5,000. What is left: bands on the move (Travel), bands under 40, animals (~1 ms). The default cap stays 1,500 until it holds; islands peak at 600–800 anyway. Sparse opinions are still not needed (dense at 5,000 is 100 MB; arrays 182 MB, under 300).
+The 1,500 day tick rose with the finer territory pass (6 ms of it). 150-year runs on four seeds (adrian, moor2, warm42, zz1) end at 390–1,040 people, growing ~2–2.5%/yr late on, as before; illness is still ~70% of deaths. Seeds diverge from the last batch before year 30, while bands are still under 40, so the spread is chaos, not stage B.
+
+**Not yet:** the 30x budget at 5,000. What is left: bands on the move (Travel), bands under 40, animals (~1 ms), daily defections and mood in very big bands. The default cap stays 1,500 until it holds; islands peak at 600–800 anyway. Sparse opinions are still not needed (dense at 5,000 is 100 MB; arrays 237 MB, under 300 but close).
 
 **The original plan,** kept for stage C: the day resolves once at dawn with the same yield functions, and the client animates puppets walking out and back. Worth it only if coarse steps stop being enough.
 
