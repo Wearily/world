@@ -6,7 +6,7 @@ import { START_TICK, TICKS_PER_DAY } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
-import { _test, addPerson, bandSize, computeFamilies, createSociety, livingCount, setPeopleCap, setProfile, settleIn, stepSociety } from '../src/sim/people.ts';
+import { _test, addPerson, bandSize, TASK_NAMES, computeFamilies, createSociety, livingCount, setPeopleCap, setProfile, settleIn, stepSociety } from '../src/sim/people.ts';
 import { generateWorld } from '../src/sim/worldgen.ts';
 
 const args = process.argv.slice(2);
@@ -92,5 +92,10 @@ for (const N of sizes.length ? sizes : [400, 1500]) {
   let h = 0;
   for (let i = 0; i < s.n; i++) if (s.alive[i]) h = (Math.imul(h, 31) + Math.round(s.x[i] * 100) + Math.round(s.y[i] * 100) * 7 + Math.round(s.energy[i] * 1e4) + Math.round(s.mood[i] * 1e4) * 3 + s.band[i] * 11 + s.task[i]) | 0;
   console.log(`  state ${(h >>> 0).toString(16)}, births ${s.births}, deaths ${s.deaths.join('/')}, events ${s.eventsTotal}`);
+  // stage B: how many are stepped coarsely at home, and what the rest are doing
+  const rest: Record<string, number> = {};
+  let home = 0, alive = 0;
+  for (let i = 0; i < s.n; i++) if (s.alive[i]) { alive++; if (s.homeDay[i]) home++; else rest[TASK_NAMES[s.task[i]]] = (rest[TASK_NAMES[s.task[i]]] ?? 0) + 1; }
+  console.log(`  at home (stepped every 5 ticks): ${Math.round((home / Math.max(1, alive)) * 100)}%; the rest: ${Object.entries(rest).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   console.log(`  daily (ms per day): ${Object.entries(daily).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${(v / MEASURE_DAYS).toFixed(1)}`).join(', ')}`);
 }
