@@ -4,6 +4,7 @@
 //   npm run bench -- [seed] [N...]          e.g. npm run bench -- adrian 400 1500
 import { START_TICK, TICKS_PER_DAY } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
+import { stepFire } from '../src/sim/wildfire.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { _test, addPerson, bandSize, TASK_NAMES, computeFamilies, createSociety, livingCount, setPeopleCap, setProfile, settleIn, stepSociety } from '../src/sim/people.ts';
@@ -36,7 +37,7 @@ for (const N of sizes.length ? sizes : [400, 1500]) {
   // split into villages of ~60 (the daughters walk off to camps of their own)
   const target = Math.max(1, Math.round(N / 60));
   let day = 100, tick = START_TICK;
-  const step = () => { tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick); };
+  const step = () => { tick++; updateWeather(wx, tick); stepEcology(eco, world, wx, tick); stepFire(eco, world, wx, tick); stepFauna(fauna, world, eco, tick); stepSociety(s, world, eco, fauna, tick); };
   // a benchmark of the cost, not of survival: keep stores and people fed while the villages form
   const feed = () => {
     for (const b of s.bands) { const c = _test.campOf(s, b); if (c) c.food = Math.max(c.food, 40 * bandSize(s, b.id)); }
@@ -74,7 +75,7 @@ for (const N of sizes.length ? sizes : [400, 1500]) {
   for (let t = 0; t < ticks; t++) {
     tick++;
     let a = performance.now(); updateWeather(wx, tick);
-    let b = performance.now(); ms.weather += b - a; a = b; stepEcology(eco, world, wx, tick);
+    let b = performance.now(); ms.weather += b - a; a = b; stepEcology(eco, world, wx, tick); stepFire(eco, world, wx, tick);
     b = performance.now(); ms.ecology += b - a; a = b; stepFauna(fauna, world, eco, tick);
     b = performance.now(); ms.fauna += b - a; a = b; stepSociety(s, world, eco, fauna, tick);
     b = performance.now(); ms.society += b - a;

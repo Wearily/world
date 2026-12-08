@@ -99,7 +99,7 @@ setInterval(() => {
   for (const v of viewers) {
     if (!v.view) continue;
     if (nature || v.nature) { const n = nature ?? engine.nature(); if (n) send(v, { type: 'nature', nature: n }); v.nature = false; }
-    send(v, { type: 'time', ...time, speed: 1, actual: 1, weather, fauna: engine.fauna(v.view), society: engine.society(v.view) });
+    send(v, { type: 'time', ...time, speed: 1, actual: 1, weather, fauna: engine.fauna(v.view), society: engine.society(v.view), fires: engine.fires(v.view) });
     if (detailDue) {
       const fresh = v.terr !== engine.territoryVersion || v.paths !== engine.pathVersion;
       const d = fresh ? (full ??= engine.detail(true, true)) : (plain ??= engine.detail(false, false));

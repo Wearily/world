@@ -61,6 +61,10 @@ export interface Fauna {
   /** where a fleeing animal is running from when that isn't another animal (people) */
   fearX: Float32Array; fearY: Float32Array;
   anim: Uint8Array;
+  /** a person this predator is stalking (person index + 1, 0 none): people.ts keeps tx/ty on them and settles the attack */
+  quarry: Int32Array;
+  /** people this animal has killed (a man-eater from the first, hunted down by the band) */
+  maneater: Uint8Array;
   free: number[];
   nextUid: number;
   rng: () => number;
@@ -152,6 +156,7 @@ export function createFauna(world: WorldData): Fauna {
     herd: new Int32Array(MAX_ANIMALS).fill(-1), pregnant: new Float32Array(MAX_ANIMALS),
     facing: new Int8Array(MAX_ANIMALS).fill(1), anim: new Uint8Array(MAX_ANIMALS),
     fearX: new Float32Array(MAX_ANIMALS), fearY: new Float32Array(MAX_ANIMALS),
+    quarry: new Int32Array(MAX_ANIMALS), maneater: new Uint8Array(MAX_ANIMALS),
     free: [], nextUid: 1, rng: mulberry32(hashSeed(world.seed) ^ 0xfa17a),
     cast, preyMask: new Uint32Array(S), predatorMask: new Uint32Array(S),
     dailyCover: new Float32Array(S), bite: new Float32Array(S), foodPerCover: new Float32Array(S), capPop: new Int32Array(S), refPop: new Int32Array(S),
@@ -296,7 +301,7 @@ export function addAnimal(f: Fauna, s: number, x: number, y: number, sex: number
   f.lifespan[i] = sp.lifespan * (0.75 + f.rng() * 0.5);
   f.energy[i] = 0.8; f.thirst[i] = 0; f.stamina[i] = 1;
   f.state[i] = State.Rest; f.stateT[i] = f.rng() * 2;
-  f.target[i] = -1; f.herd[i] = -1; f.pregnant[i] = 0;
+  f.target[i] = -1; f.herd[i] = -1; f.pregnant[i] = 0; f.quarry[i] = 0; f.maneater[i] = 0;
   f.facing[i] = f.rng() < 0.5 ? -1 : 1; f.anim[i] = Anim.Stand;
   f.count[s]++;
   return i;
@@ -537,9 +542,30 @@ export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number
       f.energy[i] = Math.min(1, f.energy[i] + sp.fishes * METABOLISM_SCALE * DAY * 2);
     }
     f.stateT[i] += DT;
+    // fire: everything runs from it (checked now and then, while anything burns)
+    if (eco.burning.length && ti >= 0 && (tick + i) % 6 === 0 && f.state[i] !== State.Flee) {
+      const fx = fireNear(eco, world, ti);
+      if (fx >= 0) scare(f, i, (fx % world.width) + 0.5, Math.floor(fx / world.width) + 0.5);
+    }
     if ((tick + i) % DECIDE_EVERY === 0) decide(f, world, eco, i, sp, ti, season, phase, night);
     act(f, world, eco, i, sp, ti);
   }
+}
+
+/** A burning tile within 2 of tile ti (or -1). */
+export function fireNear(eco: Ecology, world: WorldData, ti: number, r = 2): number {
+  const w = world.width, x = ti % w, y = (ti - x) / w;
+  for (let dy = -r; dy <= r; dy++) {
+    const yy = y + dy;
+    if (yy < 0 || yy >= world.height) continue;
+    for (let dx = -r; dx <= r; dx++) {
+      const xx = x + dx;
+      if (xx < 0 || xx >= w) continue;
+      const j = yy * w + xx;
+      if (eco.fire[j] > 0.1) return j;
+    }
+  }
+  return -1;
 }
 
 function updateHerds(f: Fauna) {
@@ -554,7 +580,19 @@ function updateHerds(f: Fauna) {
 }
 
 function setState(f: Fauna, i: number, s: number) {
-  if (f.state[i] !== s) { f.state[i] = s; f.stateT[i] = 0; }
+  if (f.state[i] !== s) { f.state[i] = s; f.stateT[i] = 0; if (s !== State.Hunt) f.quarry[i] = 0; }
+}
+
+/** A hungry predator goes after a person (people.ts chose them, and moves tx/ty with them). */
+export function stalkPerson(f: Fauna, i: number, person: number, x: number, y: number) {
+  setState(f, i, State.Hunt);
+  f.stateT[i] = 0; f.target[i] = -1; f.quarry[i] = person + 1; f.tx[i] = x; f.ty[i] = y;
+}
+
+/** Driven off (by a crowd, a fire, a spear): it runs from (x, y). */
+export function scare(f: Fauna, i: number, x: number, y: number) {
+  f.quarry[i] = 0; f.target[i] = -1; f.fearX[i] = x; f.fearY[i] = y;
+  setState(f, i, State.Flee); f.stateT[i] = 0;
 }
 
 function decide(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, ti: number, season: number, phase: number, night: boolean) {
@@ -902,6 +940,16 @@ function act(f: Fauna, world: WorldData, eco: Ecology, i: number, sp: Species, t
       break;
     }
     case State.Hunt: {
+      if (f.quarry[i]) {
+        // after a person: creep in, then rush; the attack itself is people.ts's (physiology)
+        const d = Math.hypot(f.tx[i] - f.x[i], f.ty[i] - f.y[i]);
+        if (d > sp.sight * 1.6 || f.stateT[i] > 40) { setState(f, i, State.Rest); break; }
+        if (d < 0.6) { f.anim[i] = Anim.Stand; break; }
+        const rush = d < 3;
+        move(f, world, i, sp, f.tx[i], f.ty[i], rush ? sp.run * (f.stamina[i] > 0.7 ? 1.15 : 1) : d > 6 ? sp.run * 0.45 : sp.walk * 0.9);
+        if (!rush) f.anim[i] = Anim.Walk;
+        break;
+      }
       const j = f.target[i];
       if (j < 0 || !f.alive[j]) { setState(f, i, State.Rest); break; }
       const d = Math.hypot(f.x[j] - f.x[i], f.y[j] - f.y[i]);

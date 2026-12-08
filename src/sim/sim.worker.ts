@@ -37,7 +37,7 @@ function sendTime() {
   const transfer = fs ? [fs.uid, fs.x, fs.y, fs.species, fs.anim, fs.facing, fs.flags, fs.carcX, fs.carcY].map((a) => a.buffer as ArrayBuffer) : [];
   const ss = engine.society();
   if (ss) transfer.push(...[ss.uid, ss.x, ss.y, ss.dir, ss.moving, ss.task, ss.look, ss.flags, ss.emote, ss.band].map((a) => a.buffer as ArrayBuffer));
-  send({ type: 'time', ...engine.time(), speed, actual, weather: engine.weather(), fauna: fs, society: ss }, transfer);
+  send({ type: 'time', ...engine.time(), speed, actual, weather: engine.weather(), fauna: fs, society: ss, fires: engine.fires() }, transfer);
 }
 
 // Fixed timestep: every 100 ms run `speed` ticks (0 = paused).

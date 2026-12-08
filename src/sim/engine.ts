@@ -12,12 +12,13 @@ import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
 import { faithLine, EST, EST_NAMES, estateLine, bandTies, goodsLine, routeList, CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, TERR, eraNext, settleIn, setPeopleCap, DEFAULT_CAP, stepSociety, pathList, newRange, type Society } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
-import { TASK_CANOE, type FaunaSnapshot, type NatureSnapshot, type PersonDetail, type SocietyDetail, type SocietySnapshot, type WeatherSnapshot } from './protocol';
+import { TASK_CANOE, type FaunaSnapshot, type FireSnapshot, type NatureSnapshot, type PersonDetail, type SocietyDetail, type SocietySnapshot, type WeatherSnapshot } from './protocol';
 import { generateWorld, type WorldData } from './worldgen';
+import { addFireFields, stepFire } from './wildfire';
 import { decodeState, encodeState } from './save';
 
 /** Bumped whenever saved state changes shape; `migrate` brings older saves up to it. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** Everything that is the world. Saved and loaded whole. */
 export interface SimState {
@@ -40,7 +41,15 @@ export interface GenerateOpts { seed: string; size: number; startDay?: number; p
  * what a new world would have. The server keeps the save from before a migration (server/store.ts).
  */
 const MIGRATIONS: ((s: SimState) => void)[] = [
-  // [0] would take version 1 to 2
+  // 1 → 2: beasts that stalk people (fauna.quarry, fauna.maneater); deaths by fire (a cause more); wildfire (eco.fire, eco.char)
+  (s) => {
+    addFireFields(s.eco);
+    const N = s.fauna.alive.length;
+    s.fauna.quarry ??= new Int32Array(N);
+    s.fauna.maneater ??= new Uint8Array(N);
+    while (s.society.deaths.length < 8) s.society.deaths.push(0);
+    while (s.society.annalDeaths && s.society.annalDeaths.length < 8) s.society.annalDeaths.push(0);
+  },
 ];
 export function migrate(s: SimState): SimState {
   if (s.v > SAVE_VERSION) throw new Error(`save is version ${s.v}, this code reads up to ${SAVE_VERSION}`);
@@ -79,7 +88,7 @@ export class Engine {
 
   /**
    * One fixed simulation step. Systems run in this order:
-   *   weather → ecology (a slice of rows) → animals → people
+   *   weather → ecology (a slice of rows) → wildfire → animals → people
    * Rule: systems only read/write sim state and use seeded RNG, never Math.random()
    * or wall-clock time, so a seed + inputs always replays the same history.
    */
@@ -89,6 +98,7 @@ export class Engine {
     const tick = ++s.tick;
     updateWeather(s.weather, tick);
     stepEcology(s.eco, s.world, s.weather, tick);
+    stepFire(s.eco, s.world, s.weather, tick);
     stepFauna(s.fauna, s.world, s.eco, tick);
     stepSociety(s.society, s.world, s.eco, s.fauna, tick);
     if (tick % TICKS_PER_DAY === 0) this.dayEnded = true;
@@ -121,7 +131,7 @@ export class Engine {
     return {
       day: Math.floor(this.tick / TICKS_PER_DAY),
       grass: q(e.grass), shrub: q(e.shrub), trees: q(e.trees), snow: q(e.snow),
-      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt),
+      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt), char: q(e.char),
     };
   }
 
@@ -138,6 +148,19 @@ export class Engine {
       cloud: w.cloud.slice(), rain: w.rain.slice(),
       anomaly: w.anomaly, windAngle: Math.atan2(w.windY, w.windX),
     };
+  }
+
+  /** what is burning (in view, with a margin) */
+  fires(view?: View): FireSnapshot | undefined {
+    const e = this.state?.eco;
+    if (!e || !e.burning.length) return undefined;
+    const idx: number[] = [], heat: number[] = [];
+    for (const i of e.burning) {
+      const x = i % e.width, y = (i - x) / e.width;
+      if (!inside(view, x, y, 4)) continue;
+      idx.push(i); heat.push(Math.min(255, Math.round(e.fire[i] * 255)));
+    }
+    return { idx: Int32Array.from(idx), heat: Uint8Array.from(heat) };
   }
 
   fauna(view?: View): FaunaSnapshot | undefined {

@@ -10,6 +10,7 @@ import { Camera } from './render/camera';
 import { TILE } from './render/constants';
 import { TerrainRenderer } from './render/terrain';
 import { Atmosphere } from './render/atmosphere';
+import { WildfireLayer } from './render/wildfire';
 import { Heatmap } from './render/heatmap';
 import { AnimalLayer } from './render/animals';
 import { PeopleLayer, spriteSetCount } from './render/people';
@@ -88,6 +89,7 @@ async function start() {
   let terrain: TerrainRenderer | null = null;
   let tribe: TribeDemo | null = null;
   let atmosphere: Atmosphere | null = null;
+  let wildfire: WildfireLayer | null = null;
   let heatmap: Heatmap | null = null;
   let animals: AnimalLayer | null = null;
   let town: SettlementDemo | null = null;
@@ -136,6 +138,9 @@ async function start() {
   });
   let camps: CampLayer | null = null;
   let focused = false;
+  // ?at=x,y[,zoom]: open looking at that tile instead of the band (to check something by screenshot)
+  const lookAtRaw = params.get('at')?.split(',').map(Number).filter(Number.isFinite) ?? [];
+  const lookAt = lookAtRaw.length >= 2 ? lookAtRaw : null;
   let started = false; // the worker is held at speed 0 until the first view is painted
   let dayProgress = 0.4;
   let speed = 1;
@@ -156,6 +161,7 @@ async function start() {
       people?.frame(performance.now(), camera.x, camera.y, camera.x + sw / z, camera.y + sh / z, z);
       const night = Math.max(0, Math.min(1, (-(-Math.cos(2 * Math.PI * dayProgress)) - 0.15) / 0.55));
       camps?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
+      wildfire?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
       far?.frame(z);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
@@ -180,6 +186,7 @@ async function start() {
       terrain?.destroy();
       tribe?.destroy();
       atmosphere?.destroy();
+      wildfire?.destroy();
       heatmap?.destroy();
       animals?.destroy();
       people?.destroy();
@@ -203,6 +210,8 @@ async function start() {
       people = new PeopleLayer();
       far = new FarLayer();
       entities.addChild(camps.view, people.view);
+      wildfire = new WildfireLayer(world.width);
+      skyLayer.addChildAt(wildfire.view, 0);
       overlayLayer.addChild(territory.view, routes.view, far.view);
       if (showHumans) {
         const camp = findCampSite(world);
@@ -234,7 +243,8 @@ async function start() {
       atmosphere?.setTime(msg.time.dayProgress, msg.seasonTemp);
       if (msg.fauna) animals?.setSnapshot(msg.fauna, performance.now());
       dayProgress = msg.time.dayProgress;
-      if (msg.weather) camps?.setWind(msg.weather.windAngle);
+      if (msg.weather) { camps?.setWind(msg.weather.windAngle); wildfire?.setWind(msg.weather.windAngle); }
+      wildfire?.setFires(msg.fires);
       if (msg.society && world) {
         people?.setSnapshot(msg.society, performance.now());
         far?.setCamps(msg.society.camps); far?.setPeople(msg.society);
@@ -243,7 +253,7 @@ async function start() {
         if (ground && !showHumans) terrain?.setCleared(ground);
         // start the camera on the band
         const home = msg.society.camps.find((c) => c.active);
-        if (!focused && home) { focused = true; camera.focus(home.x * TILE, home.y * TILE, 2); }
+        if (!focused && home) { focused = true; if (lookAt) camera.focus(lookAt[0] * TILE, lookAt[1] * TILE, lookAt[2] || 2); else camera.focus(home.x * TILE, home.y * TILE, 2); }
       }
     } else if (msg.type === 'nature') {
       tabIcon.setSnow(msg.nature.snow);
@@ -328,7 +338,7 @@ async function start() {
   const seed = params.get('seed') || randomSeed();
   // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
   const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));
-  history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}`);
+  history.replaceState(null, '', `?seed=${encodeURIComponent(seed)}${startDay ? `&day=${startDay}` : ''}${showHumans ? '&humans=1' : ''}${lookAt ? `&at=${lookAt.join(',')}` : ''}`);
   const cap = Number(params.get('cap')); // ?cap=1500: population cap (docs/SCALE.md)
   send({ type: 'generate', seed, size: MAP_SIZE, startDay, pace: PACES[paceIx].pace, cap: cap >= 50 && cap <= 5000 ? cap : undefined });
 }

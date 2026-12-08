@@ -70,8 +70,10 @@ function leafStage(phase: number, baseTemp: number, jitter = 0): number {
   return 0;
 }
 
+const ASH_BLACK: RGB = [44, 40, 38], ASH_GREY: RGB = [104, 94, 86];
+
 /** Thresholds for "this chunk looks different enough to repaint". */
-const SIG_EPS = [0.06, 0.03, 0.05, 0.03, 0.05, 0.05, 0.5, 0.5, 0.004];
+const SIG_EPS = [0.06, 0.03, 0.05, 0.03, 0.05, 0.05, 0.5, 0.5, 0.004, 0.006];
 const sigChanged = (a: Float32Array, b: Float32Array) => a.some((v, k) => Math.abs(v - b[k]) > SIG_EPS[k]);
 
 export class TerrainRenderer {
@@ -385,8 +387,8 @@ export class TerrainRenderer {
   private chunkSig(k: number): Float32Array {
     const w = this.world, n = this.nature!;
     const cx = k % this.chunksX, cy = Math.floor(k / this.chunksX);
-    const out = new Float32Array(9);
-    let cnt = 0, temp = 0, frozen = 0, flood = 0;
+    const out = new Float32Array(10);
+    let cnt = 0, temp = 0, frozen = 0, flood = 0, char = 0;
     for (let y = cy * CHUNK; y < Math.min(w.height, (cy + 1) * CHUNK); y++) {
       for (let x = cx * CHUNK; x < Math.min(w.width, (cx + 1) * CHUNK); x++) {
         const i = y * w.width + x;
@@ -394,6 +396,7 @@ export class TerrainRenderer {
         if (this.water[i]) continue;
         out[0] += n.vigor[i]; out[1] += n.snow[i]; out[2] += n.grass[i]; out[3] += n.trees[i]; out[4] += n.shrub[i]; out[5] += n.berries[i];
         if (n.flood) flood += n.flood[i];
+        if (n.char) char += n.char[i];
         temp += w.temperature[i];
         cnt++;
       }
@@ -402,6 +405,7 @@ export class TerrainRenderer {
     out[6] = leafStage(this.phase, cnt ? temp / cnt : 0.5);
     out[7] = frozen;
     out[8] = flood / (Math.max(1, cnt) * 255);
+    out[9] = (char / (Math.max(1, cnt) * 255)) * 8; // a small burn shows
     return out;
   }
 
@@ -654,6 +658,14 @@ export class TerrainRenderer {
     if (cap && cap[0] > 0.3) {
       const g = this.natAt(n.grass, gx, gy) / cap[0];
       if (g < 0.5 && hash2(gx >> 1, gy >> 1, 123) < (0.5 - g) * 1.6) col = mix(COLORS.dirt[1], col, 0.25);
+    }
+    // charred ground after a fire: black ash, patchy at the edges, greening as it fades
+    if (n.char) {
+      const ch = this.natAt(n.char, gx, gy);
+      if (ch > 0.04) {
+        const v = vnoise(gx, gy, 5, 170) * 0.5 + hash2(gx, gy, 171) * 0.5;
+        if (v < ch * 1.5) col = mix(col, hash2(gx >> 1, gy >> 1, 172) < 0.12 ? ASH_GREY : ASH_BLACK, Math.min(0.92, 0.4 + ch * 0.6));
+      }
     }
     return col;
   }
@@ -988,7 +1000,7 @@ export class TerrainRenderer {
         const nat = this.nature;
         const tileSnow = nat ? nat.snow[i] / 255 : 0;
         const tileFlood = nat?.flood ? nat.flood[i] / 255 : 0;
-        const wet = tileFlood > 0.25; // under water: no tufts, flowers or low plants; trees stand in it
+        const wet = tileFlood > 0.25 || (nat?.char ? nat.char[i] > 80 : false); // under water (or burnt): no tufts: no tufts, flowers or low plants; trees stand in it
         if (d?.tuft && !wet && tileSnow < 0.3 && ox >= -TILE && oy >= -TILE && ox < size && oy < size) {
           const tuftCol = nat && GRASSY[b] ? mix(d.tuft, straw(d.tuft), (1 - nat.vigor[i] / 255) * 0.9) : d.tuft;
           for (let k = 0; k < 3; k++) {
