@@ -20,6 +20,8 @@ npm run worldmap -- adrian shots/world.png   # worldgen → PNG + biome shares, 
 npm run ecosim -- adrian 3 640 --no-migrants  # headless nature run: plants + populations, births/deaths/hunts
 npm run bandsim -- adrian 4                   # headless band run: chronicle + status each half-season
 npm run bench -- adrian 400 1500            # cost per system at seeded populations (settled villages), day-tick spike, memory, end-state fingerprint
+npm run server                               # the global island (docs/GLOBAL.md): ws://localhost:8787; browse /global/
+npm run resume -- adrian 60 15              # save after 60 years, resume in a fresh process, must match exactly
 ```
 `npm run shot` needs a running dev/preview server. Run `npx playwright install chromium` once, or set `CHROME_PATH`.
 **Verify visual changes with a screenshot before calling them done.**
@@ -27,9 +29,11 @@ npm run bench -- adrian 400 1500            # cost per system at seeded populati
 ## Stack
 
 Vite + TypeScript (strict) + PixiJS v8 + simplex-noise + Vitest + Playwright (screenshots only).
-No React yet. UI is DOM built from the pixel kit (`src/ui/parts.ts`, `icons.ts`; mock-up page `?ui`): top-left icon menu opens modals (K Knowledge: the viewed band's discoveries as icons, hover for what and when; C Chronicle; B Bands; O Settings; Esc closes). The browser-tab icon is a 32×32 pixel map of the island, redrawn every 20 s. On screen also: one bare label top-right (Day N • speed, 1x–128x then MAX, which runs as fast as the machine allows and shows the speed reached, e.g. "MAX (85x)"; shows the speed actually reached in brackets when the machine can't keep up; click cycles, `.` faster, `,` slower, Shift+`.` MAX, Shift+`,` 1x; red while paused). Click a person to open their card (needs, family, knowledge, diary; follow with the eye button; click empty ground to close). Keys: Space = play/pause, - and = zoom out/in (held; wheel zoom is smooth and eased, about the cursor), P = pan to the nearest person (again: the next one out), N = day/night shading on/off (visual only), H = bubbles over heads on/off, T = territory on/off (each band's claimed land, a wash and border in its colour), R = trade routes on/off (beads between camps that traded lately), F = faith map (the territory overlay in the colour of each band's faith, borders where faiths meet), V = cycle debug heatmaps (grass … berries, floodplain, flood, silt) (a small label shows only while one is on). People show bubbles over their heads (heart, anger, talking, tear, meat, grey cloud, empty bowl = hungry, red cross = hurt or ill, spark = discovery, bundle = new baby). Each band wears its own colour (a headband). The game opens at dawn (`START_TICK`) with the band walking in to its first camp carrying embers; the worker is held at speed 0 until the first view is painted. URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages on a custom domain, https://world.akayvan.com/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/`).
+No React yet. UI is DOM built from the pixel kit (`src/ui/parts.ts`, `icons.ts`; mock-up page `?ui`): top-left icon menu opens modals (K Knowledge: the viewed band's discoveries as icons, hover for what and when; C Chronicle; B Bands; O Settings; Esc closes). The browser-tab icon is a 32×32 pixel map of the island, redrawn every 20 s. On screen also: one bare label top-right (Day N • speed, 1x–128x then MAX, which runs as fast as the machine allows and shows the speed reached, e.g. "MAX (85x)"; shows the speed actually reached in brackets when the machine can't keep up; click cycles, `.` faster, `,` slower, Shift+`.` MAX, Shift+`,` 1x; red while paused). Click a person to open their card (needs, family, knowledge, diary; follow with the eye button; click empty ground to close). Keys: Space = play/pause, - and = zoom out/in (held; wheel zoom is smooth and eased, about the cursor), P = pan to the nearest person (again: the next one out), N = day/night shading on/off (visual only), H = bubbles over heads on/off, T = territory on/off (each band's claimed land, a wash and border in its colour), R = trade routes on/off (beads between camps that traded lately), F = faith map (the territory overlay in the colour of each band's faith, borders where faiths meet), V = cycle debug heatmaps (grass … berries, floodplain, flood, silt) (a small label shows only while one is on). People show bubbles over their heads (heart, anger, talking, tear, meat, grey cloud, empty bowl = hungry, red cross = hurt or ill, spark = discovery, bundle = new baby). Each band wears its own colour (a headband). The game opens at dawn (`START_TICK`) with the band walking in to its first camp carrying embers; the worker is held at speed 0 until the first view is painted. URL: `?seed=`, `?day=N` fast-forwards the sim N days (e.g. 25 = autumn), `?humans=1` shows the old demos. Rebuild UI deliberately, one piece at a time. When UI grows, add React + Zustand for UI state only (Adrian's usual stack is Vite/React/TS/Tailwind/Zustand/Supabase). Hosting: GitHub Pages on a custom domain, https://world.akayvan.com/, built and deployed by `.github/workflows/pages.yml` on push to `main` (Vite `base` is `/`; two pages: `/` and `/global/`). The global island's server runs on Railway from the same `main` (`Dockerfile`, `railway.json`).
 
 ## Architecture rules (do not break)
+
+0. **The global island must keep running** (docs/GLOBAL.md). It is a save from an older build every time `main` deploys. New saved fields get defaults in code or a migration (`SAVE_VERSION`, `engine.ts`) and a new fixture; state outside the save is rebuilt in `Engine.load`; `tests/save.test.ts` must stay green. New content shows up on /global/ by itself (same renderer, same engine).
 
 1. **The sim never imports Pixi or the DOM.** `src/sim/**` is pure TS and runs in a Web Worker and in tests.
 2. **The worker owns the state.** The main thread renders snapshots. All messages go through `src/sim/protocol.ts`.
@@ -62,7 +66,8 @@ No React yet. UI is DOM built from the pixel kit (`src/ui/parts.ts`, `icons.ts`;
   - `materials.ts`: what the ground holds (ore bit mask per tile); `tech.ts`: era 5+ discoveries as rules (cause → rate, chronicle text)
   - `people.ts`: the band: needs, tasks, camps, council moves, logs (`npm run bandsim`)
   - `roles.ts`, `buildingTypes.ts`: catalogs (pure data; eras 0 Band … 4 Town)
-  - `sim.worker.ts`, `protocol.ts`
+  - `engine.ts`: the host-free sim (step, snapshots, save/load) that `sim.worker.ts` and `server/` drive; `save.ts`: the save codec; `sim.worker.ts`, `protocol.ts`
+- `server/`: the global island (Railway): `index.ts` (loop, sockets, /health, /world), `store.ts` (saves, backups). `src/global.ts`: the /global/ page's socket
 - `src/render/`
   - `terrain.ts`: overview + detail chunks (shores, rivers, ground textures, plants); `terrainArt.ts`: plant sprites and per-biome decoration
   - `atmosphere.ts`: cloud shadows/tops, rain/snow particles, day/night tint
@@ -74,7 +79,7 @@ No React yet. UI is DOM built from the pixel kit (`src/ui/parts.ts`, `icons.ts`;
   - `sprites/`: `pixelArt` (text-grid sprites), `painter` (shapes and materials), `tribesman`, `buildings`
   - `spriteSheet.ts` (`?sprites`), `buildingSheet.ts` (`?buildings`): debug pages
 - `src/ui/`: `parts.ts` (pixel wood/parchment/ink 9-slice frames, buttons, bars, Pixelify Sans), `icons.ts` (12×12 procedural icons, one per discovery), `hud.ts` (menu + modals, fed by the worker's `detail` message ~1/s), `kit.ts` (`?ui` design page); `src/render/favicon.ts` (tab icon)
-- `tests/`: `worldgen`, `ecology`, `fauna`, `people`, `village` (raids, treks), `scale` (coarse home steps vs every tick), `icons` (every discovery has its own icon), `camera`
+- `tests/`: `worldgen`, `ecology`, `fauna`, `people`, `village` (raids, treks), `scale` (coarse home steps vs every tick), `save` (exact resume, old saves load), `icons` (every discovery has its own icon), `camera`
 
 ## Docs
 
@@ -82,6 +87,7 @@ No React yet. UI is DOM built from the pixel kit (`src/ui/parts.ts`, `icons.ts`;
 - `docs/ARCHITECTURE.md`: how the pieces fit, data flow, worldgen details
 - `docs/ROADMAP.md`: phases, and the detailed Phase 2 design (ecology)
 - `docs/SETTLEMENTS.md`: plan for settlements, building, town life and the stone-age start (Phase 3+)
+- `docs/GLOBAL.md`: the global island: server, saves, keeping it in step with the game, Railway setup
 - `docs/SCALE.md`: plan for raising the population cap (benchmark → member lists and sparse opinions → home-day people → cohorts)
 - `docs/EARLY-LIFE.md`: how people actually lived by period, and the family → band → people model, interactions and outcomes, tribalism, and the build order for the early game
 - `docs/ART-GUIDE.md`: pixel-art conventions, how to add sprites, buildings and roles

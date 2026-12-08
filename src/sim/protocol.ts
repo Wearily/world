@@ -96,7 +96,9 @@ export type ToSim =
   | { type: 'setPace'; pace: number }
   | { type: 'setSpeed'; speed: number } // 0 = paused
   /** the person the player is looking at (uid), or 0 for none: the worker sends their PersonDetail */
-  | { type: 'select'; uid: number };
+  | { type: 'select'; uid: number }
+  /** the tiles on screen: the global server sends only people and animals there (the worker ignores it) */
+  | { type: 'view'; view: { x0: number; y0: number; x1: number; y1: number } };
 
 export type FromSim =
   | { type: 'world'; world: WorldData }
@@ -104,6 +106,14 @@ export type FromSim =
   | { type: 'person'; person: PersonDetail | null }
   | { type: 'time'; time: GameTime; speed: number; /** speed actually reached (can fall short at high speeds) */ actual?: number; weather?: WeatherSnapshot; seasonTemp: number; fauna?: FaunaSnapshot; society?: SocietySnapshot }
   | { type: 'nature'; nature: NatureSnapshot };
+
+/** The global world (server/): what a browser gets on top of what the worker sends. */
+export type FromServer =
+  | FromSim
+  /** first message: the island to make from the seed (or fetch from /world if the hash differs), the server's build, how fast time runs */
+  | { type: 'hello'; seed: string; size: number; worldHash: string; build: string; protocol: number; tickMs: number; yearSeconds: number };
+/** Bumped when the messages between the global server and browsers change. */
+export const GLOBAL_PROTOCOL = 1;
 
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {

@@ -22,6 +22,7 @@ import { PersonCard } from './ui/personCard';
 import { FarLayer } from './render/far';
 import { RoutesLayer, TerritoryLayer } from './render/territory';
 import type { Era } from './sim/roles';
+import { connectGlobal, serverUrl, type GlobalStatus } from './global';
 import './style.css';
 
 const MAP_SIZE = DEFAULT_SIZE; // tiles per side (16 px tiles)
@@ -64,6 +65,10 @@ async function start() {
     else (await import('./render/buildingSheet')).showBuildingSheet(app);
     return;
   }
+
+  // /global/: the island everyone shares, run by the server (src/global.ts); here only watched
+  const GLOBAL = /\/global\/?$/.test(location.pathname);
+  let liveStatus: GlobalStatus = { state: 'connecting' };
 
   // Phase 2 is nature only: the throwaway tribe/settlement demos show with ?humans=1
   const showHumans = params.get('humans') === '1';
@@ -124,7 +129,7 @@ async function start() {
       { name: 'Faith map: the land in the colour of the faith its band keeps', icon: 'shrine', key: 'F', get: () => territory.visible && territory.faith, set: (v) => { territory.faith = v; if (v) territory.visible = true; } },
       { name: 'Trade routes between camps', icon: 'market', key: 'R', get: () => routes.visible, set: (v) => { routes.visible = v; } },
     ],
-    choices: [{
+    choices: GLOBAL ? [] : [{
       name: 'Pace of history', icon: 'idea', options: PACES.map((p) => ({ name: p.name, tip: p.tip })),
       get: () => paceIx, set: (k) => { paceIx = k; try { localStorage.setItem('pace', String(k)); } catch { /* private mode */ } send({ type: 'setPace', pace: PACES[k].pace }); },
     }],
@@ -134,6 +139,7 @@ async function start() {
   let started = false; // the worker is held at speed 0 until the first view is painted
   let dayProgress = 0.4;
   let speed = 1;
+  let lastView = 0, viewKey = '';
 
   app.ticker.add((t) => {
     camera.update(t.deltaMS);
@@ -155,16 +161,19 @@ async function start() {
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
       // the sim waits for the first painted view, so the opening (the band walking in) is seen
-      if (!started && terrain.done && focused) { started = true; send({ type: 'setSpeed', speed: paused ? 0 : chosen }); }
+      if (!started && terrain.done && focused) { started = true; if (!GLOBAL) send({ type: 'setSpeed', speed: paused ? 0 : chosen }); }
+      // the global server sends only what is on screen (and a margin)
+      if (GLOBAL && performance.now() - lastView > 250) {
+        lastView = performance.now();
+        const v = { x0: Math.floor(camera.x / TILE), y0: Math.floor(camera.y / TILE), x1: Math.ceil((camera.x + sw / z) / TILE), y1: Math.ceil((camera.y + sh / z) / TILE) };
+        const key = `${v.x0},${v.y0},${v.x1},${v.y1}`;
+        if (key !== viewKey) { viewKey = key; send({ type: 'view', view: v }); }
+      }
     }
   });
   window.addEventListener('resize', () => camera.apply());
 
-  const sim = new Worker(new URL('./sim/sim.worker.ts', import.meta.url), { type: 'module' });
-  const send = (msg: ToSim) => sim.postMessage(msg);
-
-  sim.onmessage = (e: MessageEvent<FromSim>) => {
-    const msg = e.data;
+  const onSim = (msg: FromSim) => {
     if (msg.type === 'world') {
       tabIcon.setWorld(msg.world);
       delete document.body.dataset.ready;
@@ -217,6 +226,7 @@ async function start() {
       routes.setRoutes(msg.detail.routes);
     } else if (msg.type === 'time') {
       speed = msg.speed;
+      if (GLOBAL) { dayNum = Math.floor(msg.time.tick / TICKS_PER_DAY) + 1; showSpeed(); }
       if (started) { paused = msg.speed === 0; if (msg.speed > 0) chosen = msg.speed; }
       actual = msg.actual ?? 0;
       dayNum = Math.floor(msg.time.tick / TICKS_PER_DAY) + 1; showSpeed();
@@ -242,6 +252,14 @@ async function start() {
       heatmap?.setNature(msg.nature);
     }
   };
+  let send: (msg: ToSim) => void;
+  if (GLOBAL) {
+    send = connectGlobal(serverUrl(params), onSim, (st) => { liveStatus = st; queueMicrotask(() => showSpeed()); });
+  } else {
+    const sim = new Worker(new URL('./sim/sim.worker.ts', import.meta.url), { type: 'module' });
+    send = (msg: ToSim) => sim.postMessage(msg);
+    sim.onmessage = (e: MessageEvent<FromSim>) => onSim(e.data);
+  }
 
   // debug handle for scripts and the console (e.g. screenshots that focus on an animal)
   (window as unknown as { __game: unknown }).__game = { app, camera, spriteSetCount, get animals() { return animals; }, get tribe() { return tribe; }, get people() { return people; } };
@@ -262,14 +280,26 @@ async function start() {
     userSelect: 'none', letterSpacing: '1px',
   });
   document.body.appendChild(speedEl);
-  const showSpeed = () => { speedEl.textContent = chosen === MAX ? (paused || actual <= 0 ? `Day ${dayNum} • MAX` : `Day ${dayNum} • MAX (${Math.round(actual)}x)`)
+  const showSpeed = () => {
+    if (GLOBAL) {
+      // the global island runs on its own clock: no speed, no pause
+      const yr = liveStatus.yearSeconds ? ` • a year an ${liveStatus.yearSeconds === 3600 ? 'hour' : `${Math.round(liveStatus.yearSeconds / 60)} min`}` : '';
+      speedEl.textContent = liveStatus.state === 'live' ? `Day ${dayNum} • live${yr}` : liveStatus.state === 'offline' ? `Day ${dayNum} • reconnecting…` : `${liveStatus.state[0].toUpperCase()}${liveStatus.state.slice(1)}…`;
+      speedEl.style.color = liveStatus.state === 'offline' ? '#e2483a' : '#f4f1e8';
+      speedEl.style.cursor = 'default';
+      return;
+    }
+    speedEl.textContent = chosen === MAX ? (paused || actual <= 0 ? `Day ${dayNum} • MAX` : `Day ${dayNum} • MAX (${Math.round(actual)}x)`)
       : `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
-  speedEl.onclick = () => { chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };
+  speedEl.onclick = () => {
+    if (GLOBAL) return;
+    chosen = SPEEDS[(SPEEDS.indexOf(chosen) + 1) % SPEEDS.length]; applySpeed(); };
   showSpeed();
 
   window.addEventListener('keydown', (e) => {
+    if (GLOBAL && (e.code === 'Space' || e.key === '.' || e.key === ',' || e.key === '>' || e.key === '<')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       paused = !paused;
@@ -294,6 +324,7 @@ async function start() {
     }
   });
 
+  if (GLOBAL) return;
   const seed = params.get('seed') || randomSeed();
   // ?day=N fast-forwards the nature sim N days (e.g. ?day=25 for autumn)
   const startDay = Math.max(0, Math.min(400, Number(params.get('day')) || 0));

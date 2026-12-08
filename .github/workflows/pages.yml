@@ -27,6 +27,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # the global island's server (Railway), e.g. wss://island-sim.up.railway.app (a repository variable)
+          VITE_GLOBAL_SERVER: ${{ vars.GLOBAL_SERVER }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true
