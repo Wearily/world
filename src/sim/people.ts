@@ -338,6 +338,10 @@ export interface Band {
   dispute?: { rival: number; heir: number; dead: string };
   /** the landless are leaving to clear land of their own (set by landYearly, taken up by maybeSplit) */
   exodus?: boolean;
+  /** landless men are taking to the woods, after a rising put down or in a hungry year (taken up by maybeSplit) */
+  outlaws?: 'rising' | 'hunger';
+  /** outlaws in the woods since this day: they live by taking from others, and everyone is against them */
+  outlaw?: number;
   /** the faith it keeps (Society.faiths id), and the last day a prophet rose among it */
   faith?: number; prophet?: number;
   /** a prophet's teaching branded a heresy here: their followers will go (taken up by maybeSplit) */
@@ -1128,6 +1132,8 @@ function landYearly(s: Society, b: Band, day: number) {
   if (bandEra(s, b) >= 4 && b.unrest > 0.45 && landless >= 5 && day - (b.rose ?? -1e9) > 12 * DAYS_PER_YEAR && r() < 0.5) rising(s, b, day, fieldsL, byUid, mem);
   // or younger sons simply go and clear land of their own
   else if (landless >= 6 && share > 0.3 && bandSize(s, b.id) >= 24 && r() < 0.2) b.exodus = true;
+  // in a hungry year, the landless young men with nothing to lose take to the woods
+  else if (bandEra(s, b) >= 3 && h > 0.35 && landless >= 4 && r() < 0.15 * (1 + Math.max(0, leadTemper(s, b)))) b.outlaws = 'hunger';
 }
 
 /** The Bands view's line on land: the custom and how many of each estate (adults), '' where there are no fields. */
@@ -1169,6 +1175,7 @@ function rising(s: Society, b: Band, day: number, fieldsL: Structure[], byUid: M
     for (const i of bold) { s.health[i] = 0; s.wounded[i] = day; s.woundedBy[i] = b.id; }
     for (const i of poor) { bump(s, i, L, -0.3); feel(s, i, EMOTE.Anger); }
     event(s, day, `The landless of ${b.name} rose against ${ruler}, and ${ruler}'s men put them down.${bold.length ? ` ${bold.map((i) => s.name[i]).join(', ')} ${bold.length > 1 ? 'were' : 'was'} killed.` : ''}`);
+    if (r() < 0.6) b.outlaws = 'rising'; // the rest of the bold run for the woods
   } else {
     b.exodus = true;
     event(s, day, `The landless of ${b.name} rose against ${ruler}, and would not be held: they mean to leave and clear land of their own.`);
@@ -1953,7 +1960,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     if (size - leaving.length < 8) return; // the ones who stay must still be a band
   }
   const adults = leaving.filter((i) => s.age[i] >= ADULT);
-  if (adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return;
+  if (preset?.kind === 'outlaws' ? adults.length < 3 : adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return; // outlaws: a few men
   // somewhere to go: good land a few days off
   let best = -Infinity, bx = 0, by = 0, bsh = 0;
   for (let k = 0; k < 120; k++) {
@@ -1998,6 +2005,11 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     nb.faith = newFaith(s, { name: old ? `the reformed ${old.name.replace(/^the /, '')}` : 'the faith of the readers', kind: 'revealed', tenet: old?.tenet ?? 'purity', x: c0?.x ?? 0, y: c0?.y ?? 0, founded: day, band: id, founder: s.name[lead], crisis: 'reformation', parent: old?.id }).id;
   }
   if (preset?.kind === 'heresy') nb.faith = preset.faith;
+  if (preset?.kind === 'outlaws') {
+    nb.outlaw = day; nb.name = `${s.name[lead]}'s outlaws`;
+    for (const o of s.bands) if (o.id !== id) { const v = o.outlaw !== undefined ? 0.3 : -0.4; nb.affinity[o.id] = v; o.affinity[id] = v; }
+    nb.affinity[b.id] = -0.6; b.affinity[id] = -0.6; addGrudge(s, nb, b.id, 0.6); addGrudge(s, b, id, 0.6);
+  }
   for (const i of leaving) { s.band[i] = id; rosterChanged(s); set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (const j of members(s, s.cur)) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
@@ -2005,6 +2017,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   else if (preset?.kind === 'dispute') event(s, day, `When ${preset.dead ?? 'the old chief'} died, ${s.name[lead]} would not bow to ${b.leaderName ?? 'the heir'}. ${b.name} broke apart in a civil war: ${leaving.length} followed ${s.name[lead]}, as ${nb.name}.`);
   else if (preset?.kind === 'heresy') event(s, day, `${leaving.length} of ${b.name} would not give up ${s.faiths[preset.faith!].name}; they left with ${s.name[lead]} to keep it: ${nb.name}.`);
   else if (preset?.kind === 'exodus') event(s, day, `${leaving.length} of ${b.name}, younger sons with no land and their families, left to clear land of their own: ${nb.name}.`);
+  else if (preset?.kind === 'outlaws') event(s, day, `${preset.dead === 'rising' ? 'Hunted after the rising' : 'Hungry, with no land and nothing to lose'}, ${leaving.length} men of ${b.name} ${preset.dead === 'rising' ? 'fled' : 'went off'} to the woods with ${s.name[lead]}. Outlaws now, they will live by what they can take: ${nb.name}.`);
   else if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
   else {
     const fams3 = [...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ');
@@ -2308,7 +2321,7 @@ function defections(s: Society, day: number) {
       const welcome = (o.affinity[own.id] ?? 0) * 0.5 + Math.min(2, kin) * 0.3 + there + r() * 0.1;
       if (welcome > bw) { bw = welcome; best = o; }
     }
-    if (!best) continue;
+    if (!best) { if (outcast && regard < -0.35 && s.sex[i] === 1 && bandEra(s, own) >= 3) toTheWoods(s, i, own, day); continue; }
     const p = s.partner[i];
     const partnerComes = p >= 0 && s.alive[p] && s.band[p] === own.id && op(s, p, i) > 0.3 && (hungry || r() < 0.6);
     const going = new Set<number>([i]);
@@ -2632,7 +2645,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) timed('ruins', () => ruins(s, day));
   if (daily) lastOfKind(s, fauna, day);
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
-  if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
+  if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); outlawLife(s, day); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
   if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
   stalkers(s, fauna);
   updatePresence(s);
@@ -3965,7 +3978,7 @@ function launchRaid(s: Society, a: Band, b: Band, kind: War['kind'], day: number
   a.lastRaid = day;
   const lead = men[0];
   for (const i of men) { s.visiting[i] = -1; set(s, i, Task.Raid, `On a raid against ${b.name}`); log(s, i, day, kind === 'revenge' ? `Went with ${s.name[lead]} to take revenge on ${b.name}.` : `Went with ${s.name[lead]} to raid ${b.name} for food.`); }
-  event(s, day, kind === 'revenge' ? `${men.length} men of ${a.name}, led by ${s.name[lead]}, set out to avenge their dead on ${b.name}.` : `${a.name} were hungry; ${men.length} men led by ${s.name[lead]} set out to raid the stores of ${b.name}.`);
+  event(s, day, kind === 'revenge' ? `${men.length} men of ${a.name}, led by ${s.name[lead]}, set out to avenge their dead on ${b.name}.` : a.outlaw !== undefined ? `${s.name[lead]}'s outlaws crept out of the woods to fall on the stores of ${b.name}.` : `${a.name} were hungry; ${men.length} men led by ${s.name[lead]} set out to raid the stores of ${b.name}.`);
   return true;
 }
 
@@ -5024,6 +5037,8 @@ function feuds(s: Society, day: number) {
     if (g >= 0.9 && d < (bt(a, 'riding') ? 120 : 80) * far && rested && !a.move && r() < 0.008 * priests * Math.min(2, g) * fierce * Math.min(1.2, odds) * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
     // plunder: a hungry settled band, a hostile neighbour with full stores or a herd
     const aff = a.affinity[b.id] ?? 0;
+    // outlaws take from anyone weak enough, hungry or not, and come back for more within the year
+    if (a.outlaw !== undefined && aff < -0.2 && d < 50 && day - (a.lastRaid ?? -999) > DAYS_PER_YEAR * 0.75 && !a.move && (cb.food + cb.dried > bandSize(s, b.id) * 1.5 || (cb.herd?.n ?? 0) > 2) && odds > 0.35 && r() < 0.012 * fierce) { launchRaid(s, a, b, 'pillage', day); continue; }
     if (aff < -0.3 && d < 60 * far && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && (hunger(s, a) > 0.2 || (king && aff < -0.4)) && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * (king ? 1.5 : 1) * fierce * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { launchRaid(s, a, b, 'pillage', day); continue; }
     // peace: the side that did more harm (or the weaker one) pays a blood price and hands back captives
     if (a.id < b.id && (g > 0.5 || grudgeOf(b, a.id) > 0.5) && d < 90 && !a.war && !b.war) {
@@ -5031,6 +5046,67 @@ function feuds(s: Society, day: number) {
       if (r() < 0.006 * calm * (bt(a, 'law') || bt(b, 'law') ? 2 : 1)) makePeace(s, a, b, ca, cb, day);
     }
   }
+}
+
+/**
+ * Outlaws in the woods (bands with `outlaw`), once a day: they waylay traders on the paths near
+ * their camp (the pack taken, the trader sent home or killed); outcasts with nowhere else to go join
+ * them; and after half a generation, a band of them with women among them settles down as a people
+ * like any other. The raids themselves are in feuds (plunder at worse odds), the hunt for them is
+ * the usual revenge.
+ */
+function outlawLife(s: Society, day: number) {
+  const r = s.rng;
+  for (const a of s.bands) {
+    if (a.outlaw === undefined || bandSize(s, a.id) === 0) continue;
+    const ac = campOf(s, a);
+    if (!ac || a.move) continue;
+    // waylaying: a trader on the road near the outlaws' camp
+    for (let i = 0; i < s.n; i++) {
+      if (!s.alive[i] || s.pack[i] < 0 || s.visiting[i] < 0 || s.band[i] === a.id) continue;
+      if (Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) > 14 || r() > 0.3) continue;
+      const home = s.bands[s.band[i]], g = GOOD_KEYS[s.pack[i]];
+      goodsOf(ac)[g] += s.packAmt[i];
+      s.pack[i] = -1; s.packAmt[i] = 0;
+      const killed = r() < 0.25;
+      if (killed) { s.health[i] = 0; s.wounded[i] = day; s.woundedBy[i] = a.id; }
+      else { s.visiting[i] = -1; set(s, i, Task.Return, 'Robbed on the road, going home'); feel(s, i, EMOTE.Hurt, 1); log(s, i, day, `Outlaws took my pack of ${GOOD_NAMES[g]} on the road.`); }
+      if (home) addGrudge(s, home, a.id, killed ? 1 : 0.4);
+      event(s, day, `${a.name} waylaid ${s.name[i]} of ${home?.name ?? 'another band'} on the road and took the ${GOOD_NAMES[g]} they carried${killed ? `; ${s.name[i]} was killed` : ''}.`);
+      break; // one a day
+    }
+    // settling down: half a generation on, with women and children among them
+    if (day - a.outlaw > 15 * DAYS_PER_YEAR && day % DAYS_PER_YEAR === 11) {
+      let women = 0;
+      for (const i of members(s, a.id)) if (s.alive[i] && s.band[i] === a.id && s.sex[i] === 0 && s.age[i] >= ADULT) women++;
+      if (women >= 2 && bandSize(s, a.id) >= 8) {
+        a.outlaw = undefined;
+        a.name = a.name.replace(/'s outlaws$/, "'s people");
+        for (const o of s.bands) if (o.id !== a.id) { a.affinity[o.id] = Math.max(a.affinity[o.id] ?? 0, -0.15); o.affinity[a.id] = Math.max(o.affinity[a.id] ?? 0, -0.15); }
+        event(s, day, `The outlaws in the woods have wives and children now, and have settled down: ${a.name}, a people like any other.`);
+      }
+    }
+  }
+}
+
+/** Someone no one will have goes to the outlaws, if there are any within reach. Returns whether they did. */
+function toTheWoods(s: Society, i: number, own: Band, day: number): boolean {
+  let best: Band | null = null, bd = 60;
+  for (const o of s.bands) {
+    if (o.outlaw === undefined || o.id === own.id || o.move || bandSize(s, o.id) === 0) continue;
+    const oc = campOf(s, o);
+    if (!oc) continue;
+    const d = Math.hypot(oc.x - s.x[i], oc.y - s.y[i]);
+    if (d < bd) { bd = d; best = o; }
+  }
+  if (!best) return false;
+  const p = s.partner[i];
+  if (p >= 0 && s.alive[p]) { s.partner[p] = -1; s.partner[i] = -1; log(s, p, day, `${s.name[i]} left me and went to the outlaws.`); }
+  s.band[i] = best.id; rosterChanged(s); s.visiting[i] = -1; s.visitT[i] = 0; s.defected[i] = day;
+  set(s, i, Task.Return, `Going to the outlaws, ${best.name}`);
+  log(s, i, day, `No one in ${own.name} would have me; I went to the woods, to ${best.name}.`);
+  event(s, day, `${s.name[i]}, whom no one in ${own.name} would stand by, went to the woods and joined ${best.name}.`);
+  return true;
 }
 
 /** A blood price: the band owing more pays in goods or food and returns the captives it holds. */
@@ -5165,9 +5241,15 @@ function followers(s: Society, L: number, rival: number): number[] {
 }
 
 /** A split already decided: a contested succession (civil war) or the landless going off (docs/PROGRESSION.md §7, track 3). One try each. */
-function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus' | 'heresy'; lead?: number; dead?: string; faith?: number } | null {
-  const d = b.dispute, ex = b.exodus, h = b.heresy;
-  b.dispute = undefined; b.exodus = undefined; b.heresy = undefined;
+function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus' | 'heresy' | 'outlaws'; lead?: number; dead?: string; faith?: number } | null {
+  const d = b.dispute, ex = b.exodus, h = b.heresy, ol = b.outlaws;
+  b.dispute = undefined; b.exodus = undefined; b.heresy = undefined; b.outlaws = undefined;
+  if (ol) {
+    // young landless men with no wife to keep them, the boldest first
+    const men = [...members(s, b.id)].filter((i) => member(s, i) && s.sex[i] === 1 && s.age[i] >= ADULT && s.age[i] < 45 * YEAR && s.estate[i] === EST.landless && s.temper[i] > -0.3 && (s.partner[i] < 0 || !s.alive[s.partner[i]]) && i !== b.leader);
+    const leaving = men.sort((x, y) => s.temper[y] - s.temper[x]).slice(0, 12);
+    if (leaving.length >= 3 && size - leaving.length >= 8) return { leaving, kind: 'outlaws', lead: leaving[0], dead: ol };
+  }
   if (h) {
     const L = b.leader ?? -1;
     const ok = h.prophet >= 0 && s.alive[h.prophet] === 1 && s.band[h.prophet] === b.id && L >= 0 && s.alive[L] === 1 && L !== h.prophet;
@@ -6534,7 +6616,7 @@ export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n;
 
 /** Internals exposed for tests only. */
 export const _test = { levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
-  sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
+  sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
   forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {

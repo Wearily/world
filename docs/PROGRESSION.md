@@ -272,6 +272,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - routes worn by traders and carts, and ships between harbours;
   - prices from scarcity;
   - towns that grow where routes cross.
+- **Outlaws** (built, first pass): when a rising of the landless is put down, or in a hungry year in a village with landless men, young unmarried landless men take to the woods as an outlaw band (`Band.outlaw`). Everyone is against them; they pillage stores and herds at worse odds than a hungry village would risk, waylay traders on the paths near their camp (the pack taken, sometimes the trader killed), and take in outcasts no other band will have. Grudges bring the usual revenge raids. Half a generation on, an outlaw band with women among them settles down as a people like any other.
 
 ### Track 5: Knowledge as a living thing. Cap: none
 

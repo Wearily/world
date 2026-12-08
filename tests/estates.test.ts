@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEcology } from '../src/sim/ecology';
 import { createFauna } from '../src/sim/fauna';
-import { _test, addPerson, computeFamilies, createSociety, EST, estateLine, moodFactors, settleIn, type Society } from '../src/sim/people';
+import { _test, addPerson, computeFamilies, createSociety, EST, estateLine, moodFactors, noGoods, settleIn, type Society } from '../src/sim/people';
 import { generateWorld } from '../src/sim/worldgen';
 
 const Y = 40;
@@ -177,5 +177,34 @@ describe('estates and risings', () => {
     expect(b.affinity[nb.id]).toBeLessThan(0);
     expect(b.grudge?.[nb.id] ?? 0).toBeGreaterThan(0.4);
     expect(s.events.some((e) => /civil war/.test(e.text))).toBe(true);
+  });
+
+  it('the bold flee to the woods as outlaws: everyone is against them, and they rob traders on the road', () => {
+    const { world, eco, fauna, s, b, c } = setup(0);
+    b.outlaws = 'rising';
+    const n0 = s.bands.length;
+    _test.maybeSplit(s, world, eco, fauna, b, 400, true);
+    expect(s.bands.length).toBe(n0 + 1);
+    const ol = s.bands[n0];
+    expect(ol.outlaw).toBe(400);
+    const men = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === ol.id);
+    expect(men.length).toBeGreaterThanOrEqual(3);
+    expect(men.every((i) => s.sex[i] === 1 && s.estate[i] === EST.landless && s.partner[i] < 0)).toBe(true);
+    expect(b.affinity[ol.id]).toBeLessThan(-0.3);
+    expect(b.grudge?.[ol.id] ?? 0).toBeGreaterThan(0.4);
+    expect(s.events.some((e) => /to the woods/.test(e.text))).toBe(true);
+    // their camp in the woods, and a trader of the village walking past it
+    if (ol.camp === b.camp || !_test.campOf(s, ol)) { s.camps.push({ ...structuredClone(c), id: s.camps.length, x: c.x + 20, structures: [], base: false }); ol.camp = s.camps.length - 1; }
+    ol.move = null;
+    const oc = _test.campOf(s, ol)!;
+    const trader = [...Array(s.n).keys()].find((i) => s.alive[i] && s.band[i] === b.id && s.age[i] >= 16 * Y)!;
+    s.pack[trader] = 0; s.packAmt[trader] = 5; s.visiting[trader] = b.id; s.x[trader] = oc.x + 3; s.y[trader] = oc.y;
+    oc.goods = noGoods();
+    const before = Object.values(oc.goods).reduce((a, v) => a + (v as number), 0);
+    for (let d = 0; d < 40 && s.pack[trader] >= 0; d++) _test.outlawLife(s, 401 + d);
+    expect(s.pack[trader]).toBe(-1);
+    expect(Object.values(oc.goods ?? {}).reduce((a, v) => a + (v as number), 0)).toBe(before + 5);
+    expect(s.events.some((e) => /waylaid/.test(e.text))).toBe(true);
+    expect(b.grudge?.[ol.id] ?? 0).toBeGreaterThan(0.6);
   });
 });
