@@ -2863,7 +2863,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     if (s.rng() < (rate * DAY) / YEAR) return die(DeathCause.Illness); // (DAY: the time this step covers)
   }
   // a wildfire: whoever is caught in it is burned (most get out of its way; the slow and the sleeping less)
-  if (ecoRef && ti >= 0 && ecoRef.fire[ti] > 0.3 && s.rng() < per(0.03 * (s.task[i] === Task.Sleep ? 3 : 1))) {
+  if (ecoRef && ti >= 0 && ecoRef.fire[ti] > 0.3 && s.rng() < per(0.012 * (s.task[i] === Task.Sleep ? 3 : 1))) {
     s.health[i] -= 0.12 + ecoRef.fire[ti] * 0.2;
     s.wounded[i] = day; s.woundedBy[i] = BURNT;
     log(s, i, day, s.health[i] > 0 ? 'Burned getting out of a grass fire.' : 'Caught by the fire.');
@@ -4517,12 +4517,12 @@ function townFire(s: Society, w: WorldData, b: Band, day: number) {
   if (homes < 6) return;
   const ti = tileOf(w, c.x, c.y);
   const dry = ecoRef && ti >= 0 ? Math.max(0, 1 - ecoRef.soil[ti] * 2.2) : 0.5;
-  const chance = 0.0012 * Math.min(4, homes / 8) * (0.3 + dry) * (c.structures.some((t) => t.kind === 'well' && t.progress >= 1) ? 0.6 : 1);
+  const chance = 0.0008 * Math.min(4, homes / 8) * (0.3 + dry) * (c.structures.some((t) => t.kind === 'well' && t.progress >= 1) ? 0.6 : 1);
   if (s.rng() >= chance) return;
   const lit = c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'granary') && t.progress >= 1 && catches(t) > 0.5);
   if (!lit.length) return;
   const at = lit[Math.floor(s.rng() * lit.length)];
-  const { burnt, dead } = burn(s, b, c, at.x, at.y, 0.55 * (0.5 + dry), day, 0.05);
+  const { burnt, dead } = burn(s, b, c, at.x, at.y, 0.55 * (0.5 + dry), day, 0.025);
   if (!burnt) return;
   const great = burnt >= Math.max(4, homes * 0.3);
   if (great) {
@@ -4583,7 +4583,7 @@ function wildfireAtCamp(s: Society, w: WorldData, eco: Ecology, b: Band, day: nu
     const fi = tileOf(w, t.x, t.y);
     if (fi >= 0 && (eco.fire[fi] > 0.1 || Math.hypot(t.x - hx, t.y - hy) < 2.5)) { t.grow = 0; crops++; }
   }
-  const { burnt, dead } = burn(s, b, c, hx, hy, 0.5, day, 0.03);
+  const { burnt, dead } = burn(s, b, c, hx, hy, 0.5, day, 0.015);
   if (!burnt && !crops) {
     bandEvent(s, b.id, day, 'A grass fire came up to the camp; they beat it back with green branches.');
     return;
