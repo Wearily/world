@@ -5,6 +5,7 @@
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
 import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
+import { stepFire } from '../src/sim/wildfire.ts';
 import { createEcology, ecologyStats, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna, Cause } from '../src/sim/fauna.ts';
 import { SPECIES } from '../src/sim/species.ts';
@@ -32,7 +33,7 @@ const row = (label: string) => {
 row('start       ');
 for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   updateWeather(wx, tick);
-  stepEcology(eco, world, wx, tick);
+  stepEcology(eco, world, wx, tick); stepFire(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);
   if (tick % (TICKS_PER_DAY * DAYS_PER_SEASON / 2) === 0) {
     const t = timeFromTick(tick);

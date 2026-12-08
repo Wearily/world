@@ -272,6 +272,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - routes worn by traders and carts, and ships between harbours;
   - prices from scarcity;
   - towns that grow where routes cross.
+- **Outlaws** (built, first pass): when a rising of the landless is put down, or in a hungry year in a village with landless men, young unmarried landless men take to the woods as an outlaw band (`Band.outlaw`). Everyone is against them; they pillage stores and herds at worse odds than a hungry village would risk, waylay traders on the paths near their camp (the pack taken, sometimes the trader killed), and take in outcasts no other band will have. Grudges bring the usual revenge raids. Half a generation on, an outlaw band with women among them settles down as a people like any other.
 
 ### Track 5: Knowledge as a living thing. Cap: none
 
@@ -294,7 +295,9 @@ The eras are the spine; what makes later history worth watching is the world cha
 ### Track 7: Hazards and turning points. Cap: none
 
 - **Climate:** famine years from climate swings (the wet/dry anomaly exists); a cold century.
-- **Fire** in dense thatched towns, leading to stone-building rules.
+- **Fire** in dense thatched towns, leading to stone-building rules. *Built (first pass):* a hearth spark catches a roof in a settled home of 6+ houses (thatch and reed most, shingles less, turf and flat clay hardly; stone and brick walls stop it inside; a well helps); a great fire (≥ 30% of homes) has the town rebuilt in what does not burn (`townFire`). Raiders who win set fire to the beaten home (`sack`) and burn written records.
+- **Wildfire** *(built, first pass):* lightning in the dry season (more in a drought) and camp fires that get away in dry wind start fires that run downwind through dry grass, scrub and woods (`src/sim/wildfire.ts`, `eco.fire`/`eco.char`); rain puts them out; burnt ground is black and greens again over a year or so. Animals flee it; it burns what catches in a camp it reaches, and the crops in the fields; people caught in it are burned.
+- **Beasts** *(built, first pass):* a hungry big hunter may stalk someone alone away from camp (more at night, children more), springs, and mauls; an adult with a spear fights back and sometimes kills it; company and a lit fire drive it off. A beast that kills twice is a man-eater: the band's spear-holders hunt it. Cornered predators maul hunters, big game gores them.
 - **Plague waves:** exist, and get better made.
 - **Strangers from over the sea** (eras 6–8): ships arrive from off the map to trade or raid, and bring something unknown. This is the island's only outside contact; optional, off by default.
 

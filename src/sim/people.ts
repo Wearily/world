@@ -22,13 +22,14 @@ import { Biome, isWater } from './biomes';
 import { type Culture, type Land, Layout, PLAN_NAMES, ROOF_NAMES, STOREY, WALL_NAMES, townForm, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
-import { Cause, kill, near, nearestCarcass, setHumans, State as AnimalState, type Fauna } from './fauna';
+import { Cause, kill, near, nearestCarcass, scare, setHumans, stalkPerson, State as AnimalState, type Fauna } from './fauna';
 import { ALL_KNOWLEDGE, K, K2, KNOWLEDGE, KNOWLEDGE2, KX, START_KNOWLEDGE, T, kBit, kWord, knows , KI } from './knowledge';
 import { ORE, oreNear } from './materials';
 import { TECH_RULES, type TechCtx } from './tech';
 import { hash2, hashSeed, mulberry32 } from './rng';
 import { SPECIES } from './species';
 import { SEA_LEVEL, type WorldData } from './worldgen';
+import { dryness, ignite } from './wildfire';
 
 /** the population cap (people slots); a setting read when a society is created (`setPeopleCap`, before `createSociety`) */
 export const DEFAULT_CAP = 1500;
@@ -70,8 +71,10 @@ export const TASK_NAMES = ['resting', 'sleeping', 'eating', 'drinking', 'gatheri
   'tending the fire', 'building', 'trying to make fire', 'by the fire', 'travelling', 'fleeing', 'knapping stone', 'playing', 'heading back to camp', 'fishing', 'roasting meat', 'drying meat', 'visiting another band', 'scouting far country', 'on a raid'];
 /** Emotes shown over people's heads: 1 love, 2 anger, 3 talking, 4 grief, 5 sharing, 6 hurt feelings */
 export const EMOTE = { Love: 1, Anger: 2, Talk: 3, Grief: 4, Share: 5, Hurt: 6, Hungry: 7, Sick: 8, Idea: 9, Baby: 10 } as const;
-export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6 } as const;
-export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'a predator', 'illness', 'wounds from a fight'];
+export const DeathCause = { Starved: 0, Thirst: 1, Cold: 2, Age: 3, Predator: 4, Illness: 5, Violence: 6, Fire: 7 } as const;
+export const DEATH_NAMES = ['starvation', 'thirst', 'the cold', 'old age', 'wounds from a beast', 'illness', 'wounds from a fight', 'burns'];
+/** `woundedBy` for someone hurt by fire, not by a band */
+const BURNT = -2;
 
 export type StructureKind = 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour';
 /** a family's roof: bough or grass hut, hide tent, or (at a base camp) a pit house */
@@ -280,6 +283,12 @@ export interface Band {
   scouted?: number;
   /** the day the band's herd was last raided (stock theft), and beasts lost to predators since */
   raided?: number; losses?: number;
+  /** a man-eater preying on the band (the animal's uid): hunters go after it */
+  maneater?: number;
+  /** the day of its last great fire */
+  fire?: number;
+  /** the day a wildfire last reached the camp */
+  wildfire?: number;
   /** wrongs it holds against other bands, by band id (a killing ≈ 1); fades over a generation */
   grudge?: number[];
   /** a war party out: who, against whom, why, and what it is bringing back */
@@ -329,6 +338,10 @@ export interface Band {
   dispute?: { rival: number; heir: number; dead: string };
   /** the landless are leaving to clear land of their own (set by landYearly, taken up by maybeSplit) */
   exodus?: boolean;
+  /** landless men are taking to the woods, after a rising put down or in a hungry year (taken up by maybeSplit) */
+  outlaws?: 'rising' | 'hunger';
+  /** outlaws in the woods since this day: they live by taking from others, and everyone is against them */
+  outlaw?: number;
   /** the faith it keeps (Society.faiths id), and the last day a prophet rose among it */
   faith?: number; prophet?: number;
   /** a prophet's teaching branded a heresy here: their followers will go (taken up by maybeSplit) */
@@ -567,7 +580,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     stalking: new Uint8Array(N), stuck: new Uint16Array(N), logs: Array.from({ length: N }, () => []),
     free: [], nextUid: 1, rng, camps: [], camp: -1, move: null, events: [], bandEvents: [], eventsTotal: 0, annals: [], routes: new Map(), faiths: [],
     wear: new Float32Array(world.width * world.height), worn: new Set(), path: new Uint8Array(world.width * world.height), pathVersion: 0, territory: new Int16Array(Math.ceil(world.width / TERR) * Math.ceil(world.height / TERR)).fill(-1), territoryVersion: 0, firsts: new Set(), floodWary: new Set(),
-    births: 0, deaths: [0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
+    births: 0, deaths: [0, 0, 0, 0, 0, 0, 0, 0], discoveries: 0, foodIn: 0, foodEaten: 0, foodField: 0,
     presence: { n: 0, x: new Float32Array(N), y: new Float32Array(N), stalking: new Uint8Array(N) }, homeDay: new Uint8Array(N),
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: 1, embers: 0, family: new Int32Array(N).fill(-1),
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N), mood: new Float32Array(N).fill(0.55), cheer: new Float32Array(N), cheerWhy: new Uint8Array(N), craft: new Uint8Array(N),
@@ -1119,6 +1132,8 @@ function landYearly(s: Society, b: Band, day: number) {
   if (bandEra(s, b) >= 4 && b.unrest > 0.45 && landless >= 5 && day - (b.rose ?? -1e9) > 12 * DAYS_PER_YEAR && r() < 0.5) rising(s, b, day, fieldsL, byUid, mem);
   // or younger sons simply go and clear land of their own
   else if (landless >= 6 && share > 0.3 && bandSize(s, b.id) >= 24 && r() < 0.2) b.exodus = true;
+  // in a hungry year, the landless young men with nothing to lose take to the woods
+  else if (bandEra(s, b) >= 3 && h > 0.35 && landless >= 4 && r() < 0.15 * (1 + Math.max(0, leadTemper(s, b)))) b.outlaws = 'hunger';
 }
 
 /** The Bands view's line on land: the custom and how many of each estate (adults), '' where there are no fields. */
@@ -1160,6 +1175,7 @@ function rising(s: Society, b: Band, day: number, fieldsL: Structure[], byUid: M
     for (const i of bold) { s.health[i] = 0; s.wounded[i] = day; s.woundedBy[i] = b.id; }
     for (const i of poor) { bump(s, i, L, -0.3); feel(s, i, EMOTE.Anger); }
     event(s, day, `The landless of ${b.name} rose against ${ruler}, and ${ruler}'s men put them down.${bold.length ? ` ${bold.map((i) => s.name[i]).join(', ')} ${bold.length > 1 ? 'were' : 'was'} killed.` : ''}`);
+    if (r() < 0.6) b.outlaws = 'rising'; // the rest of the bold run for the woods
   } else {
     b.exodus = true;
     event(s, day, `The landless of ${b.name} rose against ${ruler}, and would not be held: they mean to leave and clear land of their own.`);
@@ -1944,7 +1960,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     if (size - leaving.length < 8) return; // the ones who stay must still be a band
   }
   const adults = leaving.filter((i) => s.age[i] >= ADULT);
-  if (adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return;
+  if (preset?.kind === 'outlaws' ? adults.length < 3 : adults.length < 4 || !adults.some((i) => s.sex[i] === 0) || !adults.some((i) => s.sex[i] === 1)) return; // outlaws: a few men
   // somewhere to go: good land a few days off
   let best = -Infinity, bx = 0, by = 0, bsh = 0;
   for (let k = 0; k < 120; k++) {
@@ -1989,6 +2005,11 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     nb.faith = newFaith(s, { name: old ? `the reformed ${old.name.replace(/^the /, '')}` : 'the faith of the readers', kind: 'revealed', tenet: old?.tenet ?? 'purity', x: c0?.x ?? 0, y: c0?.y ?? 0, founded: day, band: id, founder: s.name[lead], crisis: 'reformation', parent: old?.id }).id;
   }
   if (preset?.kind === 'heresy') nb.faith = preset.faith;
+  if (preset?.kind === 'outlaws') {
+    nb.outlaw = day; nb.name = `${s.name[lead]}'s outlaws`;
+    for (const o of s.bands) if (o.id !== id) { const v = o.outlaw !== undefined ? 0.3 : -0.4; nb.affinity[o.id] = v; o.affinity[id] = v; }
+    nb.affinity[b.id] = -0.6; b.affinity[id] = -0.6; addGrudge(s, nb, b.id, 0.6); addGrudge(s, b, id, 0.6);
+  }
   for (const i of leaving) { s.band[i] = id; rosterChanged(s); set(s, i, Task.Travel, 'Leaving with my family to make our own band'); log(s, i, day, `Left with ${s.name[lead]}'s people to make a new band.`); }
   // the old band thinks a little less of those who left, and they of it
   for (const a of leaving) for (const j of members(s, s.cur)) if (member(s, j)) { bump(s, a, j, -0.05); bump(s, j, a, -0.05); }
@@ -1996,6 +2017,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   else if (preset?.kind === 'dispute') event(s, day, `When ${preset.dead ?? 'the old chief'} died, ${s.name[lead]} would not bow to ${b.leaderName ?? 'the heir'}. ${b.name} broke apart in a civil war: ${leaving.length} followed ${s.name[lead]}, as ${nb.name}.`);
   else if (preset?.kind === 'heresy') event(s, day, `${leaving.length} of ${b.name} would not give up ${s.faiths[preset.faith!].name}; they left with ${s.name[lead]} to keep it: ${nb.name}.`);
   else if (preset?.kind === 'exodus') event(s, day, `${leaving.length} of ${b.name}, younger sons with no land and their families, left to clear land of their own: ${nb.name}.`);
+  else if (preset?.kind === 'outlaws') event(s, day, `${preset.dead === 'rising' ? 'Hunted after the rising' : 'Hungry, with no land and nothing to lose'}, ${leaving.length} men of ${b.name} ${preset.dead === 'rising' ? 'fled' : 'went off'} to the woods with ${s.name[lead]}. Outlaws now, they will live by what they can take: ${nb.name}.`);
   else if (faction.length) event(s, day, `${b.name} split over who should lead: ${s.name[lead]} would not follow ${b.leaderName ?? 'them'} any longer, and ${leaving.length} went with ${s.name[lead]}.`);
   else {
     const fams3 = [...new Set(leaving.map((i) => s.name[s.family[i]]))].slice(0, 3).join(', ');
@@ -2299,7 +2321,7 @@ function defections(s: Society, day: number) {
       const welcome = (o.affinity[own.id] ?? 0) * 0.5 + Math.min(2, kin) * 0.3 + there + r() * 0.1;
       if (welcome > bw) { bw = welcome; best = o; }
     }
-    if (!best) continue;
+    if (!best) { if (outcast && regard < -0.35 && s.sex[i] === 1 && bandEra(s, own) >= 3) toTheWoods(s, i, own, day); continue; }
     const p = s.partner[i];
     const partnerComes = p >= 0 && s.alive[p] && s.band[p] === own.id && op(s, p, i) > 0.3 && (hungry || r() < 0.6);
     const going = new Set<number>([i]);
@@ -2608,7 +2630,9 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     keepBand(s, b);
   }
   if (daily) for (const b of [...s.bands]) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('maybeSplit', () => maybeSplit(s, w, eco, fauna, b, day, false, reformation(s, b))); timed('maybeMerge', () => maybeMerge(s, b, day)); } keepBand(s, b); }
-  if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('settlingDown', () => settlingDown(s, w, fauna, day, phase)); timed('floodCheck', () => floodCheck(s, w, day)); if (day % DAYS_PER_YEAR === 32) timed('landYearly', () => landYearly(s, b, day)); } keepBand(s, b); }
+  if (daily) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) { timed('settlingDown', () => settlingDown(s, w, fauna, day, phase)); timed('floodCheck', () => floodCheck(s, w, day)); townFire(s, w, b, day); fireGetsAway(s, w, eco, b, day); if (day % DAYS_PER_YEAR === 32) timed('landYearly', () => landYearly(s, b, day)); } keepBand(s, b); }
+  // a wildfire reaching a camp (checked every few hours while anything burns)
+  if (tick % 20 === 0 && eco.burning.length) for (const b of s.bands) { useBand(s, b); if (bandSize(s, b.id) > 0) wildfireAtCamp(s, w, eco, b, day); keepBand(s, b); }
   if (daily && day % DAYS_PER_YEAR === 0) {
     const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
     routesYearly(s);
@@ -2621,8 +2645,9 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) timed('ruins', () => ruins(s, day));
   if (daily) lastOfKind(s, fauna, day);
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
-  if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
+  if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); outlawLife(s, day); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
   if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
+  stalkers(s, fauna);
   updatePresence(s);
 }
 
@@ -2819,7 +2844,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   };
   if (s.energy[i] <= 0) return die(DeathCause.Starved);
   if (s.thirst[i] >= 1) return die(DeathCause.Thirst);
-  if (s.health[i] <= 0) return die(s.wounded[i] >= 0 && day - s.wounded[i] < 20 ? DeathCause.Violence : s.cold[i] > 0.05 ? DeathCause.Cold : DeathCause.Predator);
+  if (s.health[i] <= 0) return die(s.wounded[i] >= 0 && day - s.wounded[i] < 20 ? (s.woundedBy[i] === BURNT ? DeathCause.Fire : DeathCause.Violence) : s.cold[i] > 0.05 ? DeathCause.Cold : DeathCause.Predator);
   if (s.age[i] > s.lifespan[i]) return die(DeathCause.Age);
   // illness and accidents: the everyday deaths of forager life. About a third of children never
   // reach adulthood; hunger, cold and a crowded camp (disease) make it worse (docs/EARLY-LIFE.md)
@@ -2837,22 +2862,108 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     if (bandMask2Now & K2.herbs) rate *= ep ? 0.7 : 0.85;
     if (s.rng() < (rate * DAY) / YEAR) return die(DeathCause.Illness); // (DAY: the time this step covers)
   }
+  // a wildfire: whoever is caught in it is burned (most get out of its way; the slow and the sleeping less)
+  if (ecoRef && ti >= 0 && ecoRef.fire[ti] > 0.3 && s.rng() < per(0.012 * (s.task[i] === Task.Sleep ? 3 : 1))) {
+    s.health[i] -= 0.12 + ecoRef.fire[ti] * 0.2;
+    s.wounded[i] = day; s.woundedBy[i] = BURNT;
+    log(s, i, day, s.health[i] > 0 ? 'Burned getting out of a grass fire.' : 'Caught by the fire.');
+    if (s.health[i] <= 0) return die(DeathCause.Fire);
+  }
   // predators: a hungry big hunter may go for someone alone, away from the fire
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
-    let threat = -1;
-    near(fauna, s.x[i], s.y[i], 1.2, (j, d2) => { if (isDanger(fauna, j, d2) && fauna.energy[j] < 0.5) { threat = j; return true; } });
-    if (threat >= 0) {
-      let company = 0;
-      for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && Math.abs(s.x[j] - s.x[i]) < 3 && Math.abs(s.y[j] - s.y[i]) < 3) company++;
-      const fireNear = c && c.fire > 0 && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 6;
-      const chance = (company >= 2 ? 0.0005 : 0.004) * (fireNear ? 0.2 : 1) * (night ? 2 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
-      if (s.rng() < per(chance)) {
-        s.health[i] -= 0.55;
-        fauna.energy[threat] = Math.min(1, fauna.energy[threat] + 0.3);
-        log(s, i, day, `Mauled by a ${SPECIES[fauna.species[threat]].name.toLowerCase()}.`);
-        if (s.health[i] <= 0) { s.cold[i] = 0; return die(DeathCause.Predator); }
+    // picked out: someone on their own away from camp, by a hungry beast near (a man-eater hardly needs to be hungry)
+    if ((tickNow + i) % DECIDE_EVERY === 0 && (!c || Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 5) && s.task[i] !== Task.Hunt && s.task[i] !== Task.Raid) {
+      let cand = -1;
+      near(fauna, s.x[i], s.y[i], 10, (j, d2) => {
+        const sp = SPECIES[fauna.species[j]], st = fauna.state[j];
+        if (sp.prey.length === 0 || sp.mass < 30 || fauna.quarry[j] || st === AnimalState.Sleep || st === AnimalState.Flee || st === AnimalState.Eat) return;
+        if (sp.waterside && d2 > 9) return; // a crocodile takes only who comes to the water's edge
+        if (fauna.energy[j] < (fauna.maneater[j] ? 0.9 : 0.6)) { cand = j; return true; }
+      });
+      if (cand >= 0) {
+        const eater = fauna.maneater[cand] > 0;
+        let company = 0;
+        for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
+        const chance = 0.1 * (night ? 2 : 1) * (eater ? 5 : 1) * (s.age[i] < 12 * YEAR ? 1.5 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
+        if (company < (eater ? 3 : 2) && s.rng() < chance) {
+          stalkPerson(fauna, cand, i, s.x[i], s.y[i]);
+          log(s, i, day, `A ${SPECIES[fauna.species[cand]].name.toLowerCase()} was following.`);
+        }
       }
     }
+    let threat = -1;
+    near(fauna, s.x[i], s.y[i], 1.2, (j, d2) => { if (fauna.quarry[j] === i + 1 || (isDanger(fauna, j, d2) && fauna.energy[j] < 0.5)) { threat = j; return true; } });
+    if (threat >= 0) {
+      const stalked = fauna.quarry[threat] === i + 1;
+      let company = 0;
+      for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && Math.abs(s.x[j] - s.x[i]) < 3 && Math.abs(s.y[j] - s.y[i]) < 3) company++;
+      const fireNear = c && c.fire > 0 && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 6;
+      const chance = stalked ? 0.3 : (company >= 2 ? 0.0005 : 0.004) * (fireNear ? 0.2 : 1) * (night ? 2 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
+      if (s.rng() < per(chance)) {
+        const sp = SPECIES[fauna.species[threat]], beast = sp.name.toLowerCase();
+        const harm = Math.min(0.85, 0.22 + sp.mass / 320) * (s.age[i] < 12 * YEAR ? 1.3 : 1);
+        // an adult with a spear fights back: drives it off, now and then kills it
+        if (s.age[i] >= ADULT && knows(s.knows[i], K.spear) && s.rng() < 0.3 + company * 0.15) {
+          s.health[i] -= harm * 0.4;
+          if (s.rng() < 0.3) {
+            const eater = fauna.maneater[threat] > 0;
+            kill(fauna, threat, Cause.Eaten);
+            log(s, i, day, `Killed the ${beast} that sprang at them.`);
+            event(s, day, eater ? `${s.name[i]} killed the man-eating ${beast} with a spear as it sprang.` : `${s.name[i]} killed a ${beast} that sprang at them.`);
+            if (eater) beastSlain(s, fauna.uid[threat], day);
+            s.standing[i] = Math.min(1, s.standing[i] + 0.08);
+          } else {
+            scare(fauna, threat, s.x[i], s.y[i]);
+            log(s, i, day, `Fought off a ${beast}.`);
+          }
+        } else {
+          s.health[i] -= harm;
+          fauna.energy[threat] = Math.min(1, fauna.energy[threat] + 0.35);
+          log(s, i, day, `Mauled by a ${beast}.`);
+          if (s.health[i] <= 0) {
+            s.cold[i] = 0;
+            maneater(s, fauna, threat, i, day);
+            return die(DeathCause.Predator);
+          }
+          scare(fauna, threat, s.x[i], s.y[i]); // it had its bite, and goes
+        }
+      }
+    }
+  }
+}
+
+/** Someone was killed by a beast: the first time is news, the second makes it a man-eater the band will hunt. */
+function maneater(s: Society, fauna: Fauna, j: number, victim: number, day: number) {
+  const beast = SPECIES[fauna.species[j]].name.toLowerCase();
+  fauna.energy[j] = 1;
+  fauna.maneater[j] = Math.min(255, fauna.maneater[j] + 1);
+  const b = s.bands[s.band[victim]];
+  if (first(s, 'beastKill')) event(s, day, `A ${beast} killed ${s.name[victim]}${s.age[victim] < ADULT ? ', a child,' : ''} away from the fire. They will not walk alone so far again.`);
+  if (fauna.maneater[j] >= 2 && b) {
+    b.maneater = fauna.uid[j];
+    event(s, day, fauna.maneater[j] === 2 ? `The ${beast} that has taken people of ${b.name} took ${s.name[victim]} too: a man-eater. The hunters will go after it.` : `The man-eating ${beast} has killed again: ${s.name[victim]} of ${b.name}.`);
+  }
+}
+
+/** The man-eater is dead: no band hunts it any more. */
+function beastSlain(s: Society, uid: number, day: number) {
+  for (const b of s.bands) if (b.maneater === uid) { b.maneater = undefined; bandEvent(s, b.id, day, 'The man-eater is dead; people walk out to the far gathering grounds again.'); }
+}
+
+/** Beasts after a person keep to them; a crowd (or, mostly, a fire) drives them off. Once a tick, after everyone moved. */
+function stalkers(s: Society, fauna: Fauna) {
+  for (let j = 0; j < fauna.n; j++) {
+    const q = fauna.quarry[j];
+    if (!q) continue;
+    const p = q - 1;
+    if (!fauna.alive[j] || !s.alive[p]) { fauna.quarry[j] = 0; continue; }
+    fauna.tx[j] = s.x[p]; fauna.ty[j] = s.y[p];
+    const eater = fauna.maneater[j] > 0;
+    let company = 0, cx = 0, cy = 0;
+    for (const k of members(s, s.band[p])) if (s.alive[k] && s.age[k] > 12 * YEAR && Math.abs(s.x[k] - s.x[p]) < 3 && Math.abs(s.y[k] - s.y[p]) < 3) { company++; cx += s.x[k]; cy += s.y[k]; }
+    const c = s.camps[s.bands[s.band[p]]?.camp ?? -1];
+    const fire = c && c.left < 0 && c.fire > 0 && Math.hypot(c.x - s.x[p], c.y - s.y[p]) < 4.5;
+    if (company >= (eater ? 4 : 3) || (fire && (!eater || (p + j) % 2 === 0))) scare(fauna, j, company ? cx / company : s.x[p], company ? cy / company : s.y[p]);
   }
 }
 
@@ -3032,6 +3143,22 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
       free.push(k);
     }
     free.sort((a, b) => s.hunterPref[b] - s.hunterPref[a]);
+    // a man-eater about: the hunters go after it first, with spears, together
+    const bm = s.bands[s.cur];
+    if (bm.maneater !== undefined) {
+      let j = -1;
+      for (let k = 0; k < fauna.n; k++) if (fauna.alive[k] && fauna.uid[k] === bm.maneater) { j = k; break; }
+      if (j < 0) bm.maneater = undefined; // it died, or left the island's living
+      else if (Math.hypot(fauna.x[j] - c.x, fauna.y[j] - c.y) < 30 && knows(s.knows[i], K.spear)) {
+        const party = [i, ...free.filter((k) => knows(s.knows[k], K.spear)).slice(0, 4)];
+        if (party.length >= 3) {
+          const name = SPECIES[fauna.species[j]].name.toLowerCase();
+          for (const k of party) { set(s, k, Task.Hunt, `Hunting the man-eating ${name}`); s.target[k] = j; log(s, k, day, `Went after the man-eating ${name}.`); }
+          event(s, day, `${party.map((k) => s.name[k]).join(', ')} took spears and went after the man-eating ${name}.`);
+          return;
+        }
+      }
+    }
     const party = [i, ...free.filter((k) => s.hunterPref[k] > 0.3).slice(0, 3)];
     let prey = party.length > 1 ? findPrey(s, w, fauna, i, party.length) : -1;
     if (prey >= 0 && SPECIES[fauna.species[prey]].mass * (fauna.age[prey] < SPECIES[fauna.species[prey]].maturity ? 0.3 : 1) < 40) prey = -1; // not worth a party
@@ -3851,7 +3978,7 @@ function launchRaid(s: Society, a: Band, b: Band, kind: War['kind'], day: number
   a.lastRaid = day;
   const lead = men[0];
   for (const i of men) { s.visiting[i] = -1; set(s, i, Task.Raid, `On a raid against ${b.name}`); log(s, i, day, kind === 'revenge' ? `Went with ${s.name[lead]} to take revenge on ${b.name}.` : `Went with ${s.name[lead]} to raid ${b.name} for food.`); }
-  event(s, day, kind === 'revenge' ? `${men.length} men of ${a.name}, led by ${s.name[lead]}, set out to avenge their dead on ${b.name}.` : `${a.name} were hungry; ${men.length} men led by ${s.name[lead]} set out to raid the stores of ${b.name}.`);
+  event(s, day, kind === 'revenge' ? `${men.length} men of ${a.name}, led by ${s.name[lead]}, set out to avenge their dead on ${b.name}.` : a.outlaw !== undefined ? `${s.name[lead]}'s outlaws crept out of the woods to fall on the stores of ${b.name}.` : `${a.name} were hungry; ${men.length} men led by ${s.name[lead]} set out to raid the stores of ${b.name}.`);
   return true;
 }
 
@@ -4312,12 +4439,156 @@ function battle(s: Society, a: Band, b: Band, day: number, storm: boolean) {
     for (const i of here) { s.standing[i] += 0.05; glad(s, i, GLAD.feast, 2); }
     const wit = lev.names.length ? ` with men from ${lev.names.slice(0, 3).join(' and ')}` : '';
     event(s, day, storm ? `${a.name}${wit} stormed the walls of ${b.name}${aid}.` : `${a.name}${wit} beat ${b.name} in battle before their homes${aid}.`);
+    sack(s, a, b, bc, day, storm);
     submit(s, a, b, day);
   } else {
     event(s, day, storm ? `${a.name} tried to storm the walls of ${b.name} and were thrown back${aid}.` : `${b.name} met the army of ${a.name} and drove it off${aid}.`);
     shiftAffinity(s, a.id, b.id, -0.2);
     for (const i of members(s, b.id)) if (s.age[i] >= ADULT) s.standing[i] += 0.01;
   }
+}
+
+/** A beaten town is put to the torch: houses burn (more when the walls had to be stormed), and the records with them. */
+function sack(s: Society, a: Band, b: Band, bc: Camp, day: number, storm: boolean) {
+  const r = s.rng;
+  if (r() > (storm ? 0.8 : 0.45)) return;
+  const homes = bc.structures.filter((t) => t.progress >= 1 && BURNS.has(t.kind));
+  if (homes.length < 2) return;
+  const at = homes[Math.floor(r() * homes.length)];
+  const { burnt, dead } = burn(s, b, bc, at.x, at.y, storm ? 0.6 : 0.4, day, 0.04);
+  if (!burnt) return;
+  const lost = b.records?.length ? Math.floor(b.records.length * (0.3 + r() * 0.4)) : 0;
+  for (let k = 0; k < lost; k++) b.records!.splice(Math.floor(r() * b.records!.length), 1);
+  event(s, day, `${a.name} set fire to ${b.name}: ${burnt} ${burnt > 1 ? 'buildings' : 'building'} burned${dead.length ? `, and ${dead.join(' and ')} with them` : ''}${lost ? `; ${lost} of their written records were lost in the flames` : ''}.`);
+  addGrudge(s, b, a.id, 0.5);
+}
+
+/** What fire takes: houses (by their roof), granaries, tents, lean-tos, beds of boughs. */
+const BURNS = new Set<StructureKind>(['house', 'longhouse', 'granary', 'tent', 'leanto', 'bed', 'windbreak', 'rack', 'pithouse', 'temple', 'market', 'smithy']);
+/** How readily a structure catches: thatch and reed go up at once, shingles less, turf and flat clay roofs hardly. */
+function catches(t: Structure): number {
+  if (!BURNS.has(t.kind) || t.progress < 0.3) return 0;
+  if (t.kind === 'pithouse') return 0.15;
+  if (t.style === undefined) return t.kind === 'temple' || t.kind === 'market' || t.kind === 'smithy' ? 0.4 : 1;
+  const roof = (t.style >> 5) & 7, wall = (t.style >> 2) & 7;
+  const r = roof === 0 || roof === 2 ? 1 : roof === 4 ? 0.6 : 0.12; // thatch, reed / shingles / turf, flat
+  return r * (wall === 2 || wall === 4 ? 0.6 : 1); // stone and brick walls stop it spreading inside
+}
+
+/**
+ * Fire among a camp's structures, from (x, y): it takes what catches there and leaps roof to roof
+ * (2.8 tiles at most) with chance `spread`. Burnt houses stand as blackened frames until rebuilt; a
+ * granary takes the store with it. Someone may die in each burning home (`deadly`). Returns how many burned and who died.
+ */
+function burn(s: Society, b: Band, c: Camp, x: number, y: number, spread: number, day: number, deadly: number): { burnt: number; dead: string[] } {
+  const r = s.rng;
+  const lit = new Set<Structure>();
+  const q: Structure[] = [];
+  for (const t of c.structures) if (Math.hypot(t.x - x, t.y - y) < 1.6 && r() < catches(t)) { lit.add(t); q.push(t); }
+  while (q.length) {
+    const f = q.pop()!;
+    for (const t of c.structures) if (!lit.has(t) && Math.hypot(t.x - f.x, t.y - f.y) < 2.8 && r() < spread * catches(t)) { lit.add(t); q.push(t); }
+  }
+  const dead: string[] = [];
+  for (const t of lit) {
+    if (t.kind === 'granary') { c.food *= 0.4; c.dried *= 0.4; }
+    if (t.kind === 'tent') c.hides = Math.max(0, c.hides - 1);
+    t.progress = t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'granary' || t.kind === 'temple' || t.kind === 'market' || t.kind === 'smithy' ? 0.15 : 0;
+    if ((t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse' || t.kind === 'tent') && r() < deadly) {
+      // the old and the small are slowest out
+      let v = -1, worst = -1;
+      for (const i of members(s, b.id)) if (s.alive[i] && s.health[i] > 0 && Math.hypot(s.x[i] - t.x, s.y[i] - t.y) < 4) { const w = (s.age[i] < 6 * YEAR || s.age[i] > 60 * YEAR ? 2 : 1) + r(); if (w > worst) { worst = w; v = i; } }
+      if (v >= 0) { s.health[v] = -1; s.wounded[v] = day; s.woundedBy[v] = BURNT; dead.push(s.name[v]); }
+    }
+  }
+  return { burnt: lit.size, dead };
+}
+
+/**
+ * Once a day in a settled place: a spark from a hearth catches a roof. Crowded thatch in the dry
+ * season burns; a well nearby helps put it out. After a great fire the town rebuilds in stone or
+ * brick where it can (and roofs in turf or clay), which is how fire rules begin.
+ */
+function townFire(s: Society, w: WorldData, b: Band, day: number) {
+  const c = s.camps[b.camp];
+  if (!c || c.left >= 0 || !c.base) return;
+  let homes = 0;
+  for (const t of c.structures) if ((t.kind === 'house' || t.kind === 'longhouse') && t.progress >= 1) homes++;
+  if (homes < 6) return;
+  const ti = tileOf(w, c.x, c.y);
+  const dry = ecoRef && ti >= 0 ? Math.max(0, 1 - ecoRef.soil[ti] * 2.2) : 0.5;
+  const chance = 0.0008 * Math.min(4, homes / 8) * (0.3 + dry) * (c.structures.some((t) => t.kind === 'well' && t.progress >= 1) ? 0.6 : 1);
+  if (s.rng() >= chance) return;
+  const lit = c.structures.filter((t) => (t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'granary') && t.progress >= 1 && catches(t) > 0.5);
+  if (!lit.length) return;
+  const at = lit[Math.floor(s.rng() * lit.length)];
+  const { burnt, dead } = burn(s, b, c, at.x, at.y, 0.55 * (0.5 + dry), day, 0.025);
+  if (!burnt) return;
+  const great = burnt >= Math.max(4, homes * 0.3);
+  if (great) {
+    // rebuilt in what does not burn, where the land gives it
+    c.land ??= landAround(w, ecoRef!.trees, c.x, c.y);
+    const era = Math.max(5, bandEra(s, b));
+    for (const t of c.structures) if (t.kind === 'house' && t.progress < 1 && t.style !== undefined) {
+      let st = townForm(t.style, era, c.land);
+      if (((st >> 5) & 7) === 0 && ((st >> 2) & 7) === 2) st = (st & ~(7 << 5)) | (1 << 5); // stone walls under turf, not thatch
+      t.style = st;
+    }
+    b.fire = day;
+  }
+  event(s, day, great ? `A great fire swept through ${b.name}: ${burnt} buildings burned${dead.length ? `, and ${dead.join(' and ')} died in it` : ''}. They will rebuild in ${WALL_NAMES[(((c.structures.find((t) => t.kind === 'house' && t.progress < 1)?.style ?? 0) >> 2) & 7)]}.`
+    : `Fire caught a roof in ${b.name}${burnt > 1 ? ` and spread: ${burnt} buildings burned` : ''}${dead.length ? `; ${dead.join(' and ')} died in it` : ''}.`);
+}
+
+/**
+ * Once a day: in dry, windy weather a spark from the camp fire can catch the grass round it and run
+ * off downwind as a wildfire (wildfire.ts). Rare; likelier in a drought and on dry grassland.
+ */
+function fireGetsAway(s: Society, w: WorldData, eco: Ecology, b: Band, day: number) {
+  const c = s.camps[b.camp];
+  if (!c || c.left >= 0 || c.fire <= 0) return;
+  const ti = tileOf(w, c.x, c.y);
+  if (ti < 0) return;
+  const dry = dryness(eco, ti);
+  if (dry < 0.3) return;
+  if (s.rng() >= 0.004 * dry * dry * (c.base ? 0.5 : 1)) return; // a settled home keeps its fires in hearths and ovens
+  const a = s.rng() * Math.PI * 2;
+  const j = tileOf(w, c.x + Math.cos(a) * 2, c.y + Math.sin(a) * 2);
+  if (j < 0 || !ignite(eco, j, 0.35)) return;
+  event(s, day, first(s, 'wildfireCamp') ? `A spark from the fire of ${b.name} caught the dry grass, and the fire ran off on the wind. Fire is a tool, and a danger.` : `A fire got away from the camp of ${b.name} and ran off through the dry grass.`);
+}
+
+/**
+ * A wildfire at the edge of a camp: it takes what catches (lean-tos, tents, thatch; see burn) and
+ * the crops standing in the fields; people get out of its way, the slowest not always.
+ */
+function wildfireAtCamp(s: Society, w: WorldData, eco: Ecology, b: Band, day: number) {
+  const c = s.camps[b.camp];
+  if (!c || c.left >= 0) return;
+  const R = c.base ? 4 : 2;
+  let hit = -1;
+  const cx = Math.floor(c.x), cy = Math.floor(c.y);
+  for (let dy = -R; dy <= R && hit < 0; dy++) for (let dx = -R; dx <= R; dx++) {
+    const x = cx + dx, y = cy + dy;
+    if (x < 0 || y < 0 || x >= w.width || y >= w.height) continue;
+    if (eco.fire[y * w.width + x] > 0.2) { hit = y * w.width + x; break; }
+  }
+  if (hit < 0) return;
+  if (b.wildfire === day) return; // once a day is enough news
+  b.wildfire = day;
+  const hx = (hit % w.width) + 0.5, hy = Math.floor(hit / w.width) + 0.5;
+  // crops in the fields burn where the fire runs
+  let crops = 0;
+  for (const t of c.structures) if (t.kind === 'field' && (t.grow ?? 0) > 0.3) {
+    const fi = tileOf(w, t.x, t.y);
+    if (fi >= 0 && (eco.fire[fi] > 0.1 || Math.hypot(t.x - hx, t.y - hy) < 2.5)) { t.grow = 0; crops++; }
+  }
+  const { burnt, dead } = burn(s, b, c, hx, hy, 0.5, day, 0.015);
+  if (!burnt && !crops) {
+    bandEvent(s, b.id, day, 'A grass fire came up to the camp; they beat it back with green branches.');
+    return;
+  }
+  event(s, day, `A wildfire swept into the camp of ${b.name}${burnt ? `: ${burnt} ${burnt > 1 ? 'shelters and buildings' : 'shelter'} burned` : ''}${crops ? `${burnt ? ', and' : ':'} the crops in ${crops} ${crops > 1 ? 'fields' : 'field'} went up` : ''}${dead.length ? `; ${dead.join(' and ')} died in it` : ''}.`);
 }
 
 /** The beaten people submit: plunder for the army, then tribute every year (a tiny one is taken in). */
@@ -4766,6 +5037,8 @@ function feuds(s: Society, day: number) {
     if (g >= 0.9 && d < (bt(a, 'riding') ? 120 : 80) * far && rested && !a.move && r() < 0.008 * priests * Math.min(2, g) * fierce * Math.min(1.2, odds) * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { if (launchRaid(s, a, b, 'revenge', day)) continue; }
     // plunder: a hungry settled band, a hostile neighbour with full stores or a herd
     const aff = a.affinity[b.id] ?? 0;
+    // outlaws take from anyone weak enough, hungry or not, and come back for more within the year
+    if (a.outlaw !== undefined && aff < -0.2 && d < 50 && day - (a.lastRaid ?? -999) > DAYS_PER_YEAR * 0.75 && !a.move && (cb.food + cb.dried > bandSize(s, b.id) * 1.5 || (cb.herd?.n ?? 0) > 2) && odds > 0.35 && r() < 0.012 * fierce) { launchRaid(s, a, b, 'pillage', day); continue; }
     if (aff < -0.3 && d < 60 * far && rested && bandEra(s, a) >= 1 && bandEra(s, b) >= 1 && (hunger(s, a) > 0.2 || (king && aff < -0.4)) && (cb.food + cb.dried > bandSize(s, b.id) * 2 || (cb.herd?.n ?? 0) > 3) && odds > 0.7 && r() < 0.004 * (king ? 1.5 : 1) * fierce * (0.7 + 0.6 * (a.culture?.ways[WAY.war] ?? 0))) { launchRaid(s, a, b, 'pillage', day); continue; }
     // peace: the side that did more harm (or the weaker one) pays a blood price and hands back captives
     if (a.id < b.id && (g > 0.5 || grudgeOf(b, a.id) > 0.5) && d < 90 && !a.war && !b.war) {
@@ -4773,6 +5046,67 @@ function feuds(s: Society, day: number) {
       if (r() < 0.006 * calm * (bt(a, 'law') || bt(b, 'law') ? 2 : 1)) makePeace(s, a, b, ca, cb, day);
     }
   }
+}
+
+/**
+ * Outlaws in the woods (bands with `outlaw`), once a day: they waylay traders on the paths near
+ * their camp (the pack taken, the trader sent home or killed); outcasts with nowhere else to go join
+ * them; and after half a generation, a band of them with women among them settles down as a people
+ * like any other. The raids themselves are in feuds (plunder at worse odds), the hunt for them is
+ * the usual revenge.
+ */
+function outlawLife(s: Society, day: number) {
+  const r = s.rng;
+  for (const a of s.bands) {
+    if (a.outlaw === undefined || bandSize(s, a.id) === 0) continue;
+    const ac = campOf(s, a);
+    if (!ac || a.move) continue;
+    // waylaying: a trader on the road near the outlaws' camp
+    for (let i = 0; i < s.n; i++) {
+      if (!s.alive[i] || s.pack[i] < 0 || s.visiting[i] < 0 || s.band[i] === a.id) continue;
+      if (Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) > 14 || r() > 0.3) continue;
+      const home = s.bands[s.band[i]], g = GOOD_KEYS[s.pack[i]];
+      goodsOf(ac)[g] += s.packAmt[i];
+      s.pack[i] = -1; s.packAmt[i] = 0;
+      const killed = r() < 0.25;
+      if (killed) { s.health[i] = 0; s.wounded[i] = day; s.woundedBy[i] = a.id; }
+      else { s.visiting[i] = -1; set(s, i, Task.Return, 'Robbed on the road, going home'); feel(s, i, EMOTE.Hurt, 1); log(s, i, day, `Outlaws took my pack of ${GOOD_NAMES[g]} on the road.`); }
+      if (home) addGrudge(s, home, a.id, killed ? 1 : 0.4);
+      event(s, day, `${a.name} waylaid ${s.name[i]} of ${home?.name ?? 'another band'} on the road and took the ${GOOD_NAMES[g]} they carried${killed ? `; ${s.name[i]} was killed` : ''}.`);
+      break; // one a day
+    }
+    // settling down: half a generation on, with women and children among them
+    if (day - a.outlaw > 15 * DAYS_PER_YEAR && day % DAYS_PER_YEAR === 11) {
+      let women = 0;
+      for (const i of members(s, a.id)) if (s.alive[i] && s.band[i] === a.id && s.sex[i] === 0 && s.age[i] >= ADULT) women++;
+      if (women >= 2 && bandSize(s, a.id) >= 8) {
+        a.outlaw = undefined;
+        a.name = a.name.replace(/'s outlaws$/, "'s people");
+        for (const o of s.bands) if (o.id !== a.id) { a.affinity[o.id] = Math.max(a.affinity[o.id] ?? 0, -0.15); o.affinity[a.id] = Math.max(o.affinity[a.id] ?? 0, -0.15); }
+        event(s, day, `The outlaws in the woods have wives and children now, and have settled down: ${a.name}, a people like any other.`);
+      }
+    }
+  }
+}
+
+/** Someone no one will have goes to the outlaws, if there are any within reach. Returns whether they did. */
+function toTheWoods(s: Society, i: number, own: Band, day: number): boolean {
+  let best: Band | null = null, bd = 60;
+  for (const o of s.bands) {
+    if (o.outlaw === undefined || o.id === own.id || o.move || bandSize(s, o.id) === 0) continue;
+    const oc = campOf(s, o);
+    if (!oc) continue;
+    const d = Math.hypot(oc.x - s.x[i], oc.y - s.y[i]);
+    if (d < bd) { bd = d; best = o; }
+  }
+  if (!best) return false;
+  const p = s.partner[i];
+  if (p >= 0 && s.alive[p]) { s.partner[p] = -1; s.partner[i] = -1; log(s, p, day, `${s.name[i]} left me and went to the outlaws.`); }
+  s.band[i] = best.id; rosterChanged(s); s.visiting[i] = -1; s.visitT[i] = 0; s.defected[i] = day;
+  set(s, i, Task.Return, `Going to the outlaws, ${best.name}`);
+  log(s, i, day, `No one in ${own.name} would have me; I went to the woods, to ${best.name}.`);
+  event(s, day, `${s.name[i]}, whom no one in ${own.name} would stand by, went to the woods and joined ${best.name}.`);
+  return true;
 }
 
 /** A blood price: the band owing more pays in goods or food and returns the captives it holds. */
@@ -4907,9 +5241,15 @@ function followers(s: Society, L: number, rival: number): number[] {
 }
 
 /** A split already decided: a contested succession (civil war) or the landless going off (docs/PROGRESSION.md §7, track 3). One try each. */
-function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus' | 'heresy'; lead?: number; dead?: string; faith?: number } | null {
-  const d = b.dispute, ex = b.exodus, h = b.heresy;
-  b.dispute = undefined; b.exodus = undefined; b.heresy = undefined;
+function presetLeaving(s: Society, b: Band, size: number): { leaving: number[]; kind: 'dispute' | 'exodus' | 'heresy' | 'outlaws'; lead?: number; dead?: string; faith?: number } | null {
+  const d = b.dispute, ex = b.exodus, h = b.heresy, ol = b.outlaws;
+  b.dispute = undefined; b.exodus = undefined; b.heresy = undefined; b.outlaws = undefined;
+  if (ol) {
+    // young landless men with no wife to keep them, the boldest first
+    const men = [...members(s, b.id)].filter((i) => member(s, i) && s.sex[i] === 1 && s.age[i] >= ADULT && s.age[i] < 45 * YEAR && s.estate[i] === EST.landless && s.temper[i] > -0.3 && (s.partner[i] < 0 || !s.alive[s.partner[i]]) && i !== b.leader);
+    const leaving = men.sort((x, y) => s.temper[y] - s.temper[x]).slice(0, 12);
+    if (leaving.length >= 3 && size - leaving.length >= 8) return { leaving, kind: 'outlaws', lead: leaving[0], dead: ol };
+  }
   if (h) {
     const L = b.leader ?? -1;
     const ok = h.prophet >= 0 && s.alive[h.prophet] === 1 && s.band[h.prophet] === b.id && L >= 0 && s.alive[L] === 1 && L !== h.prophet;
@@ -5879,7 +6219,19 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         const chance = (0.22 + (bow ? 0.2 : knows(s.knows[i], K.spear) ? 0.12 : 0) + (bandKnows(s, K.dogs) ? 0.08 : 0) + helpers * 0.1 + (fauna.state[j] === AnimalState.Sleep ? 0.25 : 0)) * (1 - sp.defense * (young ? 0.3 : 0.7)) * flintFactor(s);
         if (s.rng() < chance * DT * 4) {
           fauna.hunted[fauna.species[j]]++;
+          const eater = fauna.maneater[j] > 0;
+          // big game fights for its life: now and then a hunter is gored or kicked as it goes down
+          if (sp.mass >= 80 && !young && s.rng() < 0.04 * (1 + sp.defense * 2)) {
+            s.health[i] -= 0.2 + sp.mass / 1500;
+            log(s, i, day, `Gored by the ${sp.name.toLowerCase()} as it went down.`);
+            feel(s, i, EMOTE.Hurt, 0.6);
+          }
           const cIdx = kill(fauna, j, Cause.Eaten);
+          if (eater) {
+            event(s, day, `${s.name[i]} speared the man-eating ${sp.name.toLowerCase()}; its skin hangs by the fire.`);
+            beastSlain(s, fauna.uid[j], day);
+            s.standing[i] = Math.min(1, s.standing[i] + 0.1);
+          }
           // everyone in on the hunt carries a share home (a big animal is more than one load)
           const party = [i];
           for (let k = 0; k < s.n; k++) if (k !== i && s.alive[k] && s.task[k] === Task.Hunt && s.target[k] === j && Math.hypot(s.x[k] - s.x[i], s.y[k] - s.y[i]) < 10) party.push(k);
@@ -5898,6 +6250,15 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
           if (!young) tameYoung(s, i, SPECIES.indexOf(sp), day);
           s.stalking[i] = 0;
           s.task[i] = Task.Return;
+          break;
+        }
+        // close in on a hunter (a man-eater, mostly): cornered, it may turn on them
+        const sp2 = SPECIES[fauna.species[j]];
+        if (d < 1.6 && sp2.prey.length > 0 && sp2.mass >= 30 && s.rng() < per(0.004)) {
+          s.health[i] -= Math.min(0.8, 0.22 + sp2.mass / 320);
+          log(s, i, day, `Mauled by the ${sp2.name.toLowerCase()} they were hunting.`);
+          scare(fauna, j, s.x[i], s.y[i]);
+          s.task[i] = Task.Return; s.stalking[i] = 0;
           break;
         }
       }
@@ -6261,7 +6622,7 @@ export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n;
 
 /** Internals exposed for tests only. */
 export const _test = { levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
-  sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, stockRaid, campOf, useBand, farScore,
+  sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
   forceTrek: (s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: number) => {

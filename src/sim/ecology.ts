@@ -84,6 +84,14 @@ export interface Ecology {
   rainWeight: number;
   /** floodplain tiles (indices), for the daily flood pass */
   plain: Int32Array;
+  /** fire burning on a tile, 0..1 (wildfire.ts) */
+  fire: Float32Array;
+  /** charred ground, 0..1, greening again over a year or so */
+  char: Float32Array;
+  /** tiles burning now */
+  burning: number[];
+  /** charred tiles left (the daily fade skips the map when none) */
+  charLeft?: number;
   /** next row to update */
   cursor: number;
   /** completed daily passes over the whole map */
@@ -105,6 +113,7 @@ export function createEcology(world: WorldData): Ecology {
     active: new Uint8Array(N), wetFloor: new Float32Array(N),
     runoff: new Float32Array(N), level: new Float32Array(N).fill(1), flood: new Float32Array(N), silt: new Float32Array(N),
     runoffMean: 0, rainWeight: 0, plain: new Int32Array(0),
+    fire: new Float32Array(N), char: new Float32Array(N), burning: [], charLeft: 0,
     cursor: 0, days: 0,
   };
   {

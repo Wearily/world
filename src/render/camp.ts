@@ -40,7 +40,7 @@ function hearth(lit: boolean): Painter {
   return p;
 }
 
-function flame(frame: number): Painter {
+export function flame(frame: number): Painter {
   const p = new Painter(8, 10);
   const yellow = hex('#f4d04a'), orange = hex('#e8822c'), red = hex('#c4402a');
   const sway = [0, 1, -1][frame];

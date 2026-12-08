@@ -5,20 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "shot": "node scripts/screenshot.mjs",
     "worldmap": "node --import ./scripts/ts-hook.mjs scripts/worldmap.ts",
     "ecosim": "node --import ./scripts/ts-hook.mjs scripts/ecosim.ts",
     "bandsim": "node --import ./scripts/ts-hook.mjs scripts/bandsim.ts",
-    "bench": "node --expose-gc --import ./scripts/ts-hook.mjs scripts/bench.ts"
+    "bench": "node --expose-gc --import ./scripts/ts-hook.mjs scripts/bench.ts",
+    "resume": "node --import ./scripts/ts-hook.mjs scripts/resume.ts",
+    "server": "node --import ./scripts/ts-hook.mjs server/index.ts"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",
-    "simplex-noise": "^4.0.3"
+    "simplex-noise": "^4.0.3",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.1",
     "playwright": "^1.65.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

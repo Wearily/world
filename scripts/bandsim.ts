@@ -5,6 +5,7 @@
 import { DAYS_PER_SEASON, TICKS_PER_DAY, timeFromTick } from '../src/sim/clock.ts';
 import { START_TICK } from '../src/sim/clock.ts';
 import { createWeather, updateWeather } from '../src/sim/climate.ts';
+import { stepFire } from '../src/sim/wildfire.ts';
 import { createEcology, stepEcology } from '../src/sim/ecology.ts';
 import { createFauna, stepFauna } from '../src/sim/fauna.ts';
 import { ALL_KNOWLEDGE } from '../src/sim/knowledge.ts';
@@ -29,7 +30,7 @@ const t0 = performance.now();
 const ticks = years * 4 * DAYS_PER_SEASON * TICKS_PER_DAY;
 for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   updateWeather(wx, tick);
-  stepEcology(eco, world, wx, tick);
+  stepEcology(eco, world, wx, tick); stepFire(eco, world, wx, tick);
   stepFauna(fauna, world, eco, tick);
   // who is about to die of thirst or hunger, and what were they doing (tallied when they do)
   const brink = new Map<number, string>();
