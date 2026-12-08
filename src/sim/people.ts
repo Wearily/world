@@ -6220,6 +6220,12 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (s.rng() < chance * DT * 4) {
           fauna.hunted[fauna.species[j]]++;
           const eater = fauna.maneater[j] > 0;
+          // big game fights for its life: now and then a hunter is gored or kicked as it goes down
+          if (sp.mass >= 80 && !young && s.rng() < 0.04 * (1 + sp.defense * 2)) {
+            s.health[i] -= 0.2 + sp.mass / 1500;
+            log(s, i, day, `Gored by the ${sp.name.toLowerCase()} as it went down.`);
+            feel(s, i, EMOTE.Hurt, 0.6);
+          }
           const cIdx = kill(fauna, j, Cause.Eaten);
           if (eater) {
             event(s, day, `${s.name[i]} speared the man-eating ${sp.name.toLowerCase()}; its skin hangs by the fire.`);
@@ -6246,12 +6252,12 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
           s.task[i] = Task.Return;
           break;
         }
-        // close in on a beast that fights: a cornered predator turns on the hunters, big game gores them
+        // close in on a hunter (a man-eater, mostly): cornered, it may turn on them
         const sp2 = SPECIES[fauna.species[j]];
-        if (d < 1.6 && (sp2.prey.length > 0 ? s.rng() < per(0.03) : sp2.mass >= 80 && s.rng() < per(0.003 * (1 + sp2.defense * 2)))) {
-          s.health[i] -= sp2.prey.length > 0 ? Math.min(0.8, 0.22 + sp2.mass / 320) : 0.2 + sp2.mass / 1500;
-          log(s, i, day, sp2.prey.length > 0 ? `Mauled by the ${sp2.name.toLowerCase()} they were hunting.` : `Gored by a ${sp2.name.toLowerCase()}.`);
-          if (sp2.prey.length > 0) scare(fauna, j, s.x[i], s.y[i]);
+        if (d < 1.6 && sp2.prey.length > 0 && sp2.mass >= 30 && s.rng() < per(0.004)) {
+          s.health[i] -= Math.min(0.8, 0.22 + sp2.mass / 320);
+          log(s, i, day, `Mauled by the ${sp2.name.toLowerCase()} they were hunting.`);
+          scare(fauna, j, s.x[i], s.y[i]);
           s.task[i] = Task.Return; s.stalking[i] = 0;
           break;
         }
