@@ -35,7 +35,7 @@ export class PersonCard {
   set(p: PersonDetail | null) {
     if (!p) { this.box.style.display = 'none'; this.shownKey = ''; return; }
     // needs move every tick; only rebuild what changes (the bars are updated in place)
-    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.siblings.join()}:${p.grandchildren}:${p.knows.join()}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${this.hooks.following()}`;
+    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.siblings.join()}:${p.grandchildren}:${p.knows.join()}:${p.had?.join() ?? ''}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${this.hooks.following()}`;
     if (key !== this.shownKey) { this.shownKey = key; this.build(p); }
     this.bars(p);
     this.box.style.display = 'block';
@@ -101,6 +101,13 @@ export class PersonCard {
     for (const c of p.children) fam.appendChild(kin('birth', 'Child', c));
     if (p.grandchildren) fam.appendChild(kin('birth', 'Grandchildren living', `${p.grandchildren} grandchild${p.grandchildren > 1 ? 'ren' : ''}`));
     if (fam.childElementCount) card.appendChild(fam);
+    // the sicknesses they lived through (safe from them now)
+    if (p.had?.length) {
+      const h = el('div', { display: 'flex', alignItems: 'center', gap: '4px', font: `${T.small} ${font}` }, undefined, img(icon('sick'), 7), el('span', { color: UI.textSoft }, 'lived through'), el('span', {}, p.had.join(', ')));
+      h.onmouseenter = () => this.hooks.tip(h, ['Sicknesses lived through', 'they cannot catch these again']);
+      h.onmouseleave = () => this.hooks.untip();
+      card.appendChild(h);
+    }
     // what they know
     // two rows show; more scroll (the scroll position is kept while the card refreshes)
     const known = el('div', { display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: `${28 * S + 4}px`, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: `${UI.woodDark} transparent` });

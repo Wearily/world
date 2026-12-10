@@ -18,7 +18,7 @@ import { addFireFields, stepFire } from './wildfire';
 import { decodeState, encodeState } from './save';
 
 /** Bumped whenever saved state changes shape; `migrate` brings older saves up to it. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** Everything that is the world. Saved and loaded whole. */
 export interface SimState {
@@ -49,6 +49,11 @@ const MIGRATIONS: ((s: SimState) => void)[] = [
     s.fauna.maneater ??= new Uint8Array(N);
     while (s.society.deaths.length < 8) s.society.deaths.push(0);
     while (s.society.annalDeaths && s.society.annalDeaths.length < 8) s.society.annalDeaths.push(0);
+  },
+  // 2 → 3: named sicknesses the island remembers (society.ills), and who has lived through which (society.had)
+  (s) => {
+    s.society.ills ??= [];
+    s.society.had ??= new Uint32Array(s.society.alive.length);
   },
 ];
 export function migrate(s: SimState): SimState {
@@ -260,7 +265,7 @@ export class Engine {
       task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
       energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
       partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
-      knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
+      knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i], had: s.ills.filter((_, k) => (s.had[i] >>> k) & 1).map((x) => x.name),
       mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
       x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
     };

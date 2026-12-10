@@ -245,7 +245,7 @@ describe('band fission', () => {
 });
 
 describe('outbreaks', () => {
-  it('a sickness runs its course, kills only some, passes to visitors, and leaves the band safe for years', async () => {
+  it('a sickness runs its course, passes to visitors, and those who lived through it are safe from it for life', async () => {
     const { DAYS_PER_YEAR } = await import('../src/sim/clock');
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);
@@ -258,14 +258,28 @@ describe('outbreaks', () => {
     const [a, b] = s.bands;
     _test.catchSickness(s, a, null, 50);
     expect(a.sick).toBeTruthy();
+    const k = a.sick!.ill!;
+    expect(s.ills[k].name).toBe(a.sick!.name); // a named sickness the island now knows
+    expect(s.ills[k].outbreaks).toBe(1);
     _test.catchSickness(s, b, a, 52);
     expect(b.sick?.name).toBe(a.sick!.name);
+    expect(b.sick?.ill).toBe(k);
     const until = a.sick!.until;
-    for (let d = 50; d <= until; d++) _test.epidemics(s, d);
+    for (let d = 50; d <= until; d++) _test.epidemics(s, world, d);
     expect(a.sick).toBeNull();
-    expect(a.immune!).toBeGreaterThan(until + 5 * DAYS_PER_YEAR);
-    _test.catchSickness(s, a, b, until + 1); // still immune
+    const inA = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === a.id);
+    expect(inA.every((i) => (s.had[i] >>> k) & 1)).toBe(true);
+    expect(a.immune!).toBeGreaterThan(until);
+    // years later the same sickness comes back: nearly everyone has had it, so it does not take hold
+    a.immune = 0;
+    b.sick = { name: s.ills[k].name, ill: k, start: 0, until: 99999, dead: 0, severity: 1 };
+    _test.catchSickness(s, a, b, until + 3 * DAYS_PER_YEAR);
     expect(a.sick).toBeNull();
+    // ... until a new generation has grown up that never had it
+    for (const i of inA.slice(0, Math.ceil(inA.length * 0.5))) s.had[i] = 0;
+    a.immune = 0;
+    _test.catchSickness(s, a, b, until + 4 * DAYS_PER_YEAR);
+    expect(a.sick?.ill).toBe(k);
   });
 });
 

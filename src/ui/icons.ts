@@ -536,7 +536,7 @@ export function eventIcon(text: string): string {
   if (t.includes('came to live in the town') || t.includes('took the land of')) return 'houses';
   if (t.includes('fell on the camp') || t.includes('war party') || t.includes('raid') || t.includes('drove off') || t.includes('captive')) return 'army';
   if (t.includes('fought over') || t.includes('blood price') || t.includes('speared')) return 'spear';
-  if (t.includes('sickness') || t.includes('fever') || t.includes('flux') || t.includes('plague') || t.includes('outbreak')) return 'sick';
+  if (t.includes('sickness') || t.includes('fever') || t.includes('flux') || t.includes('plague') || t.includes('outbreak') || t.includes(' pox') || t.includes('rash') || t.includes('cough')) return 'sick';
   if (t.includes('trader') || t.includes('traded') || t.includes('market')) return 'market';
   if (t.includes('oxen') || t.includes('bison calf') || t.includes('herd') || t.includes('pen of')) return 'herding';
   if (t.includes('hungry') || t.includes('famine') || t.includes('starv')) return 'hungry';

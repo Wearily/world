@@ -155,6 +155,8 @@ export interface PersonDetail {
   /** the wider family: mother's mother, brothers and sisters, how many grandchildren live; '†' marks the dead */
   grandmother: string | null; siblings: string[]; grandchildren: number;
   knows: string[]; standing: number;
+  /** the sicknesses they have lived through (safe from them for life) */
+  had?: string[];
   /** happiness 0..1, and what weighs on it or lifts it most (e.g. '+a partner', '-hungry') */
   mood: number; moodWhy: string[];
   x: number; y: number;

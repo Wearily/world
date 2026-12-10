@@ -143,6 +143,20 @@ export interface Camp {
 
 export interface LogEntry { day: number; text: string }
 
+/** A sickness the island has known: where it first broke out, how hard it is, whom it kills. */
+export interface Ill {
+  name: string;
+  /** common: fevers, coughs, fluxes; child: the rashes and coughs of childhood (adults mostly had them);
+   *  pox: from the penned beasts; plague: a city's; marsh: the summer fever of warm marshes */
+  kind: 'common' | 'child' | 'pox' | 'plague' | 'marsh';
+  severity: number;
+  /** deaths per year per unit of severity: infants (< 5), children (< 15), adults, the old (50+) */
+  ages: [number, number, number, number];
+  /** the day and band it first broke out in */
+  first: number; origin: string;
+  outbreaks: number; dead: number;
+}
+
 export interface Society {
   n: number;
   alive: Uint8Array; uid: Uint32Array; name: string[];
@@ -188,6 +202,10 @@ export interface Society {
   annals: { year: number; people: number; bands: number; era: number; /** deaths that year: hunger and thirst, illness, violence */ starved?: number; ill?: number; killed?: number; /** the year's climate: 1 a cold spell, 2 a year without a summer */ cold?: number; /** homes whose harvest failed */ lean?: number }[];
   /** s.deaths when the last year was written into the annals */
   annalDeaths?: number[];
+  /** the sicknesses the island has known (an outbreak's `ill` indexes it; at most 32) */
+  ills: Ill[];
+  /** per person: bit k set = lived through sickness k (immune to it for life) */
+  had: Uint32Array;
   /** trade between pairs of bands (key 'lo-hi' by band id): goods carried, fading each year; for the map */
   routes: Map<string, { a: number; b: number; n: number }>;
   /** the faiths of the island (docs/PROGRESSION.md §7, track 6), by id; bands hold one (Band.faith) */
@@ -307,7 +325,7 @@ export interface Band {
   /** the highest era it has reached (for the chronicle) */
   eraSeen?: number;
   /** a sickness running through the band (an outbreak), and the day it is safe from another */
-  sick?: { name: string; start: number; until: number; dead: number; severity: number } | null;
+  sick?: { name: string; start: number; until: number; dead: number; severity: number; /** which of s.ills (old saves: none) */ ill?: number } | null;
   /** its ways, house form and layout (docs/PROGRESSION.md §2) */
   culture?: Culture;
   immune?: number;
@@ -595,7 +613,7 @@ export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Soc
     opinion: new Float32Array(N * N), standing: new Float32Array(N), generosity: new Float32Array(N), temper: new Float32Array(N), grief: new Float32Array(N), mood: new Float32Array(N).fill(0.55), cheer: new Float32Array(N), cheerWhy: new Uint8Array(N), craft: new Uint8Array(N),
     emote: new Uint8Array(N), emoteT: new Float32Array(N),
     tradition: { burial: 0, kinFirst: false, talkItOut: true, residence: 2 }, places: [],
-    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), woundedBy: new Int32Array(N).fill(-1), captive: new Int32Array(N).fill(-1), captiveDay: new Int32Array(N), defected: new Int32Array(N).fill(-1),
+    bands: [], band: new Int32Array(N), cur: 0, gathering: null, lastGathering: -1, marks: [], visiting: new Int32Array(N).fill(-1), visitT: new Float32Array(N), visitDay: new Int32Array(N), pack: new Int8Array(N).fill(-1), packAmt: new Float32Array(N), wounded: new Int32Array(N).fill(-1), woundedBy: new Int32Array(N).fill(-1), captive: new Int32Array(N).fill(-1), captiveDay: new Int32Array(N), defected: new Int32Array(N).fill(-1), had: new Uint32Array(N), ills: [],
   };
 
   // Where the band starts: the best of many sampled places (fresh water, food, mild, shelter near)
@@ -655,7 +673,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   s.hunterPref[i] = r() * 0.65 + (sex === 1 ? 0.35 : 0);
   s.generosity[i] = Math.min(1, Math.max(0, 0.6 + (r() - 0.5) * 0.7));
   s.temper[i] = Math.max(-1, Math.min(1, (r() + r() - 1) * 1.1));
-  s.standing[i] = 0; s.grief[i] = 0; s.mood[i] = 0.55; s.cheer[i] = 0; s.craft[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0; s.woundedBy[i] = -1; s.captive[i] = -1;
+  s.standing[i] = 0; s.grief[i] = 0; s.mood[i] = 0.55; s.cheer[i] = 0; s.craft[i] = 0; s.emote[i] = 0; s.emoteT[i] = 0; s.visiting[i] = -1; s.visitT[i] = 0; s.wounded[i] = -1; s.defected[i] = -1; s.pack[i] = -1; s.packAmt[i] = 0; s.woundedBy[i] = -1; s.captive[i] = -1; s.had[i] = 0;
   for (let j = 0; j < MAX_PEOPLE; j++) { s.opinion[i * MAX_PEOPLE + j] = 0.1; s.opinion[j * MAX_PEOPLE + i] = 0.1; }
   s.partner[i] = -1; s.pregnant[i] = 0; s.mother[i] = -1; s.father[i] = -1; s.estate[i] = 0; s.stalking[i] = 0;
   s.logs[i] = [];
@@ -2687,7 +2705,7 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
   if (daily) { lastOfKind(s, fauna, day); climateNews(s, w, day); }
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); outlawLife(s, day); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
-  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
+  if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, w, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
   stalkers(s, fauna);
   updatePresence(s);
 }
@@ -2899,7 +2917,12 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     rate *= 1 + 2 * stress;
     if (crowd > 40) rate *= 1 + (crowd - 40) / (bt(s.bands[s.cur], 'aqueduct') ? 60 : 30); // a crowded village breeds disease (less with clean water and drains)
     const ep = s.bands[s.cur]?.sick;
-    if (ep) rate += (yrs < 5 ? 0.12 : yrs < 50 ? 0.06 : 0.2) * ep.severity * (bt(s.bands[s.cur], 'monastery') ? 0.75 : 1); // an outbreak: the young and old die first (the monks nurse them)
+    // an outbreak: those who have had it before are safe; it kills by age as the sickness does
+    // (most: the young and old first; the childhood sicknesses, children) (the monks nurse them)
+    if (ep && (ep.ill === undefined || !((s.had[i] >>> ep.ill) & 1))) {
+      const a = ep.ill !== undefined ? s.ills[ep.ill].ages : COMMON_AGES;
+      rate += (yrs < 5 ? a[0] : yrs < 15 ? a[1] : yrs < 50 ? a[2] : a[3]) * ep.severity * (bt(s.bands[s.cur], 'monastery') ? 0.75 : 1);
+    }
     if (bandMask2Now & K2.herbs) rate *= ep ? 0.7 : 0.85;
     if (s.rng() < (rate * DAY) / YEAR) return die(DeathCause.Illness); // (DAY: the time this step covers)
   }
@@ -4960,24 +4983,96 @@ function houseSlot(s: Society, w: WorldData, b: Band, c: Camp, owner: number): {
 // beside their beasts and their own waste, and carried between bands by visitors, traders and
 // gatherings. Those who live through one are safe from the next for some years.
 
-const SICKNESS = ['a fever', 'a coughing sickness', 'a flux of the bowels', 'a spotted sickness', 'a wasting sickness'];
+const COMMON_AGES: Ill['ages'] = [0.12, 0.06, 0.06, 0.2];
+/** New sicknesses as they appear: the everyday kind and the childhood kind (names not yet used are taken first). */
+const NEW_ILLS: { name: string; kind: 'common' | 'child'; ages: Ill['ages']; sev: [number, number] }[] = [
+  { name: 'the shaking fever', kind: 'common', ages: COMMON_AGES, sev: [0.6, 1.4] },
+  { name: 'the coughing sickness', kind: 'common', ages: [0.12, 0.04, 0.05, 0.25], sev: [0.6, 1.3] },
+  { name: 'the bloody flux', kind: 'common', ages: [0.16, 0.06, 0.06, 0.2], sev: [0.7, 1.5] },
+  { name: 'the spotted sickness', kind: 'child', ages: [0.3, 0.12, 0.03, 0.08], sev: [0.8, 1.5] },
+  { name: 'the wasting sickness', kind: 'common', ages: [0.08, 0.05, 0.07, 0.2], sev: [0.6, 1.2] },
+  { name: 'the red rash', kind: 'child', ages: [0.25, 0.1, 0.02, 0.05], sev: [0.7, 1.3] },
+  { name: 'the sweating sickness', kind: 'common', ages: [0.06, 0.05, 0.1, 0.15], sev: [0.8, 1.6] },
+  { name: 'the whooping cough', kind: 'child', ages: [0.35, 0.06, 0.01, 0.04], sev: [0.7, 1.2] },
+  { name: 'the throat sickness', kind: 'child', ages: [0.2, 0.15, 0.03, 0.05], sev: [0.7, 1.3] },
+  { name: 'the swelling sickness', kind: 'common', ages: [0.1, 0.06, 0.06, 0.18], sev: [0.6, 1.2] },
+];
+const MAX_ILLS = 32;
 
-function catchSickness(s: Society, b: Band, from: Band | null, day: number) {
+function newIll(s: Society, b: Band, day: number, ill: Omit<Ill, 'first' | 'origin' | 'outbreaks' | 'dead'>): number {
+  s.ills.push({ ...ill, first: day, origin: b.name, outbreaks: 0, dead: 0 });
+  return s.ills.length - 1;
+}
+
+/** What breaks out in a band of itself: a city's plague, a pox from its beasts, the marsh fever,
+ *  one of the sicknesses already going round the island, or (now and then) a new one. */
+function whichIll(s: Society, b: Band, day: number, marsh: boolean): number {
+  const r = s.rng, c = campOf(s, b);
+  const find = (f: (x: Ill) => boolean) => s.ills.findIndex(f);
+  const full = s.ills.length >= MAX_ILLS;
+  if (marsh) {
+    const k = find((x) => x.kind === 'marsh');
+    return k >= 0 || full ? k : newIll(s, b, day, { name: 'the marsh fever', kind: 'marsh', severity: 0.7, ages: [0.2, 0.05, 0.015, 0.06] });
+  }
+  if (bandEra(s, b) >= 6 && bandSize(s, b.id) >= 100 && r() < 0.2) {
+    // a city's rats, fleas and crowding: the great dying, which then travels the roads
+    const k = find((x) => x.kind === 'plague');
+    if (k >= 0 || full) return k;
+    return newIll(s, b, day, { name: 'the plague', kind: 'plague', severity: 2.2 + r() * 0.8, ages: COMMON_AGES });
+  }
+  // beasts penned beside the houses pass their sicknesses on: once per kind of beast
+  if (c?.herd && c.herd.n >= 4 && !full && r() < 0.35) {
+    const beasts = HERD_NAMES[SPECIES[c.herd.species].key] ?? 'beasts';
+    const name = `the ${beasts === 'cattle' ? 'cow' : beasts === 'pigs' ? 'swine' : beasts === 'goats' ? 'goat' : beasts} pox`;
+    const k = find((x) => x.name === name);
+    if (k < 0) return newIll(s, b, day, { name, kind: 'pox', severity: 1.2 + r() * 0.6, ages: [0.18, 0.1, 0.08, 0.25] });
+  }
+  const going = s.ills.map((x, k) => (x.kind === 'common' || x.kind === 'child' || x.kind === 'pox' ? k : -1)).filter((k) => k >= 0);
+  if (going.length && (full || r() < 0.75)) return going[Math.floor(r() * going.length)];
+  const fresh = NEW_ILLS.filter((t) => find((x) => x.name === t.name) < 0);
+  if (!fresh.length) return going.length ? going[Math.floor(r() * going.length)] : -1;
+  const t = fresh[Math.floor(r() * Math.min(3, fresh.length))]; // roughly in order
+  return newIll(s, b, day, { name: t.name, kind: t.kind, severity: t.sev[0] + r() * (t.sev[1] - t.sev[0]), ages: t.ages });
+}
+
+function catchSickness(s: Society, b: Band, from: Band | null, day: number, marsh = false) {
   if (b.sick || day < (b.immune ?? 0) || bandSize(s, b.id) === 0) return;
   const r = s.rng;
   if (from && faithOf(s, b)?.tenet === 'purity' && r() < 0.4) return; // washing, and keeping the sick apart
-  b.sick = from?.sick ? { name: from.sick.name, start: day, until: day + 15 + Math.floor(r() * 20), dead: 0, severity: from.sick.severity * (0.8 + r() * 0.3) }
-    : bandEra(s, b) >= 6 && bandSize(s, b.id) >= 100 && r() < 0.2
-      // a city's rats, fleas and crowding: the great dying, which then travels the roads
-      ? { name: 'the plague', start: day, until: day + 30 + Math.floor(r() * 20), dead: 0, severity: 2.2 + r() * 0.8 }
-      : { name: SICKNESS[Math.floor(r() * SICKNESS.length)], start: day, until: day + 20 + Math.floor(r() * 20), dead: 0, severity: 0.6 + r() * 1.0 };
+  const known = s.ills.length;
+  const k = from?.sick ? from.sick.ill ?? -1 : whichIll(s, b, day, marsh);
+  const ill = k >= 0 ? s.ills[k] : undefined;
+  // only those who have not had it can catch it: where nearly everyone has, it hardly takes hold
+  if (ill) {
+    let n = 0, open = 0;
+    for (const i of members(s, b.id)) if (member(s, i)) { n++; if (!((s.had[i] >>> k) & 1)) open++; }
+    if (n && open / n < 0.2) { b.immune = day + DAYS_PER_YEAR / 2; return; }
+    ill.outbreaks++;
+  }
+  const name = ill?.name ?? from?.sick?.name ?? 'a fever';
+  const sev = ill?.severity ?? from?.sick?.severity ?? 1;
+  b.sick = { name, ill: k >= 0 ? k : undefined, start: day, until: day + (ill?.kind === 'plague' ? 30 : ill?.kind === 'marsh' ? 15 : 20) + Math.floor(r() * 20), dead: 0, severity: sev * (from ? 0.8 + r() * 0.3 : 0.85 + r() * 0.3) };
   const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
-  event(s, day, from ? `${b.sick.name[0].toUpperCase()}${b.sick.name.slice(1)} came to ${b.name} from ${from.name}.` : `${b.sick.name[0].toUpperCase()}${b.sick.name.slice(1)} broke out among ${b.name}.`);
+  const Name = `${name[0].toUpperCase()}${name.slice(1)}`;
+  event(s, day, from ? `${Name} came to ${b.name} from ${from.name}.`
+    : s.ills.length > known ? (ill?.kind === 'pox' ? `A sickness never seen before came from the penned beasts of ${b.name}: ${name}.` : ill?.kind === 'marsh' ? `A fever came up from the marshes in the summer heat: ${name}.` : `A sickness never seen before broke out among ${b.name}: ${name}.`)
+    : `${Name} broke out among ${b.name}.`);
   for (const i of members(s, s.cur)) if (member(s, i) && r() < 0.2) feel(s, i, EMOTE.Hurt);
   s.cur = prev;
 }
 
-function epidemics(s: Society, day: number) {
+/** The summer fever of warm marshes: a camp within a few tiles of marsh, bog or mangrove in warm country. */
+function marshy(w: WorldData, c: Camp): boolean {
+  const t0 = tileOf(w, c.x, c.y);
+  if (t0 < 0 || w.temperature[t0] < 0.55) return false;
+  for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+    const t = tileOf(w, c.x + dx, c.y + dy);
+    if (t >= 0 && (w.biome[t] === Biome.Marsh || w.biome[t] === Biome.Bog || w.biome[t] === Biome.Mangrove)) return true;
+  }
+  return false;
+}
+
+function epidemics(s: Society, w: WorldData, day: number) {
   const r = s.rng;
   for (const b of s.bands) {
     const size = bandSize(s, b.id);
@@ -4987,8 +5082,10 @@ function epidemics(s: Society, day: number) {
         const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
         event(s, day, `The ${b.sick.name.replace(/^an? /, '')} has passed from ${b.name}${b.sick.dead ? `; ${b.sick.dead} died of it` : ', and no one died of it'}.`);
         s.cur = prev;
-        const dead = b.sick.dead;
-        b.sick = null; b.immune = day + 6 * DAYS_PER_YEAR + Math.floor(r() * 4 * DAYS_PER_YEAR);
+        const dead = b.sick.dead, k = b.sick.ill;
+        // those who lived through it are safe from it for life
+        if (k !== undefined && s.ills[k]) { s.ills[k].dead += dead; for (const i of members(s, b.id)) if (member(s, i)) s.had[i] |= 1 << k; }
+        b.sick = null; b.immune = day + (k !== undefined ? 1 : 6) * DAYS_PER_YEAR + Math.floor(r() * (k !== undefined ? 1 : 4) * DAYS_PER_YEAR);
         if (dead >= 3) crisis(s, b, 'plague', day);
       }
       continue;
@@ -5000,6 +5097,9 @@ function epidemics(s: Society, day: number) {
     const water = bt(b, 'aqueduct') ? 0.5 : 1; // clean water and drains
     const p = Math.min(3, (size / 40) ** 2) * herd * settled * water / (10 * DAYS_PER_YEAR);
     if (r() < p) catchSickness(s, b, null, day);
+    // the marsh fever rises in the summer heat round warm marshes, most years (the children who
+    // have not had it yet keep it going)
+    else if (c && phaseNow > 0.35 && phaseNow < 0.7 && day % 5 === b.id % 5 && r() < 0.06 && marshy(w, c)) catchSickness(s, b, null, day, true);
   }
   // healing herbs: found by those who nurse the sick, or by long-practised gatherers
   for (const b of s.bands) {
@@ -5043,6 +5143,9 @@ function feuds(s: Society, day: number) {
       a.war = null; continue;
     }
     if (W.struck && (alive.some((i) => Math.hypot(s.x[i] - ac.x, s.y[i] - ac.y) < 4) || day - W.start > (W.kind === 'conquest' ? 50 : 14))) {
+      // the sickness of the beaten home comes back with the warriors
+      const tb = s.bands[W.target];
+      if (tb?.sick && s.rng() < 0.6) catchSickness(s, a, tb, day);
       ac.food += W.loot.food;
       const g = goodsOf(ac);
       for (const k of GOOD_KEYS) g[k] = Math.min(GOOD_CAP[k] * 1.5, g[k] + W.loot.goods[k]);
