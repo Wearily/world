@@ -5092,7 +5092,7 @@ function epidemics(s: Society, w: WorldData, day: number) {
         const dead = b.sick.dead, k = b.sick.ill;
         // those who lived through it are safe from it for life
         if (k !== undefined && s.ills[k]) { s.ills[k].dead += dead; for (const i of members(s, b.id)) if (member(s, i)) s.had[i] |= 1 << k; }
-        b.sick = null; b.immune = day + (k !== undefined ? 1 : 6) * DAYS_PER_YEAR + Math.floor(r() * (k !== undefined ? 1 : 4) * DAYS_PER_YEAR);
+        b.sick = null; b.immune = day + 6 * DAYS_PER_YEAR + Math.floor(r() * 4 * DAYS_PER_YEAR); // a respite: a band that has just been through one is left alone for years (any more and they do not grow)
         if (dead >= 3) crisis(s, b, 'plague', day);
       }
       continue;
