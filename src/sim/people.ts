@@ -5087,7 +5087,7 @@ function epidemics(s: Society, w: WorldData, day: number) {
     if (b.sick) {
       if (day >= b.sick.until) {
         const prev = s.cur; s.cur = b.id; // only to name the band in the chronicle (the context stays)
-        event(s, day, `The ${b.sick.name.replace(/^an? /, '')} has passed from ${b.name}${b.sick.dead ? `; ${b.sick.dead} died of it` : ', and no one died of it'}.`);
+        event(s, day, `${b.sick.name.startsWith('the ') ? `The ${b.sick.name.slice(4)}` : `The ${b.sick.name.replace(/^an? /, '')}`} has passed from ${b.name}${b.sick.dead ? `; ${b.sick.dead} died of it` : ', and no one died of it'}.`);
         s.cur = prev;
         const dead = b.sick.dead, k = b.sick.ill;
         // those who lived through it are safe from it for life
