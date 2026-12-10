@@ -103,7 +103,7 @@ export class PersonCard {
     if (fam.childElementCount) card.appendChild(fam);
     // the sicknesses they lived through (safe from them now)
     if (p.had?.length) {
-      const h = el('div', { display: 'flex', alignItems: 'center', gap: '4px', font: `${T.small} ${font}` }, undefined, img(icon('sick'), 7), el('span', { color: UI.textSoft }, 'lived through'), el('span', {}, p.had.join(', ')));
+      const h = el('div', { display: 'flex', alignItems: 'flex-start', gap: '4px', font: `${T.small} ${font}` }, undefined, img(icon('sick'), 7), el('div', {}, undefined, el('span', { color: UI.textSoft }, 'lived through '), el('span', {}, p.had.join(', '))));
       h.onmouseenter = () => this.hooks.tip(h, ['Sicknesses lived through', 'they cannot catch these again']);
       h.onmouseleave = () => this.hooks.untip();
       card.appendChild(h);
