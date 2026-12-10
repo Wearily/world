@@ -4,7 +4,7 @@
 
 import { Application, Container } from 'pixi.js';
 import type { FromSim, ToSim } from './sim/protocol';
-import { TICKS_PER_DAY } from './sim/clock';
+import { DAYS_PER_YEAR, TICKS_PER_DAY } from './sim/clock';
 import { DEFAULT_SIZE, type WorldData } from './sim/worldgen';
 import { Camera } from './render/camera';
 import { TILE } from './render/constants';
@@ -281,6 +281,8 @@ async function start() {
   const SPEEDS = [1, 2, 4, 8, 16, 32, 64, 128, MAX];
   let actual = 0;
   let dayNum = 1;
+  /** "Year 3, Day 12": the day counted within the year (DAYS_PER_YEAR days a year) */
+  const dateLabel = () => `Year ${Math.floor((dayNum - 1) / DAYS_PER_YEAR) + 1}, Day ${((dayNum - 1) % DAYS_PER_YEAR) + 1}`;
   let chosen = 1; // the speed to run at when not paused
   let paused = false;
   const speedEl = document.createElement('div');
@@ -294,13 +296,13 @@ async function start() {
     if (GLOBAL) {
       // the global island runs on its own clock: no speed, no pause
       const yr = liveStatus.yearSeconds ? ` • a year an ${liveStatus.yearSeconds === 3600 ? 'hour' : `${Math.round(liveStatus.yearSeconds / 60)} min`}` : '';
-      speedEl.textContent = liveStatus.state === 'live' ? `Day ${dayNum} • live${yr}` : liveStatus.state === 'offline' ? `Day ${dayNum} • reconnecting…` : `${liveStatus.state[0].toUpperCase()}${liveStatus.state.slice(1)}…`;
+      speedEl.textContent = liveStatus.state === 'live' ? `${dateLabel()} • live${yr}` : liveStatus.state === 'offline' ? `${dateLabel()} • reconnecting…` : `${liveStatus.state[0].toUpperCase()}${liveStatus.state.slice(1)}…`;
       speedEl.style.color = liveStatus.state === 'offline' ? '#e2483a' : '#f4f1e8';
       speedEl.style.cursor = 'default';
       return;
     }
-    speedEl.textContent = chosen === MAX ? (paused || actual <= 0 ? `Day ${dayNum} • MAX` : `Day ${dayNum} • MAX (${Math.round(actual)}x)`)
-      : `Day ${dayNum} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
+    speedEl.textContent = chosen === MAX ? (paused || actual <= 0 ? `${dateLabel()} • MAX` : `${dateLabel()} • MAX (${Math.round(actual)}x)`)
+      : `${dateLabel()} • ${chosen}x${!paused && actual > 0 && actual < chosen * 0.85 ? ` (~${Math.round(actual)}x)` : ''}`; speedEl.style.color = paused ? '#e2483a' : '#f4f1e8'; };
   const applySpeed = () => { send({ type: 'setSpeed', speed: paused ? 0 : chosen }); showSpeed(); };
   const stepSpeed = (d: number) => { chosen = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(chosen) + d))]; applySpeed(); };
   speedEl.onclick = () => {
