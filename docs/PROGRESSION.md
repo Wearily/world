@@ -306,7 +306,7 @@ The eras are the spine; what makes later history worth watching is the world cha
 - **History view** (built: people by year with an era strip, and years of war, plague and famine marked along the top, in the Chronicle; each band's last rulers in the Bands view):
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
-- **Family trees and dynasties** on the person card.
+- **Family trees and dynasties** on the person card. *Dynasties built (first pass):* a chiefdom's seat belongs to a ruling house named for its founder (`Band.house`); heirs carry it on, anyone else (a rival, a usurper, a line that died out) ends it, and if the seat is still handed down founds their own. Fallen houses are kept (`s.houses`) and the Bands view shows the house and the one before it. *Later:* family trees on the person card.
 - **Map overlays:** territory (T, built), faith (F, built), trade routes (R, built), the knowledge map, wealth.
 - **"What next" for a band** (built, in the Bands view): to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
 

@@ -90,7 +90,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}:${d.annals?.length}`; }
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.ties}/${x.faith}/${x.estates}/${x.rulers}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.ties}/${x.faith}/${x.estates}/${x.house}/${x.rulers}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -264,6 +264,7 @@ export class Hud {
           b.ties ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.ties) : el('div', {}),
           b.faith ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.faith) : el('div', {}),
           b.estates ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.estates) : el('div', {}),
+          b.house ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.house) : el('div', {}),
           b.rulers.includes(',') ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${b.era >= 4 ? 'Rulers' : 'Leaders'}: ${b.rulers}`) : el('div', {}),
           b.mood ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Mood: ${b.mood}`) : el('div', {}),
           b.crafts ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Specialists: ${b.crafts}`) : el('div', {}),
