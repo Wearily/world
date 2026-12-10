@@ -3499,7 +3499,10 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
       c.crop.got += got; c.crop.full += full;
       c.food += got;
       s.foodIn += got;
-      f.fert = Math.max(0, Math.min(1, fert - tire + (t >= 0 ? eco.silt[t] : 0) * 0.25));
+      // on a hillside the rain washes the worked soil away, unless it is held up in terraces
+      const wash = t >= 0 && w.terrain[t] >= 1 && !bt(b, 'terraces') ? tire * 0.8 : 0;
+      if (wash && first(s, `wash:${s.cur}`)) event(s, day, 'The rains wash the soil off the hillside fields; each year they give a little less.');
+      f.fert = Math.max(0, Math.min(1, fert - tire - wash + (t >= 0 ? eco.silt[t] : 0) * 0.25));
       // water led onto dry land leaves its salt behind, crop after crop
       if (bt(b, 'irrigation') && water < 0.35) f.salt = salt + 0.006 * (0.35 - water) / 0.35;
       if ((f.salt ?? 0) > 0.6) {

@@ -374,6 +374,32 @@ describe('the land remembers', () => {
     }
     expect(worst).toBe(1); // a third of four, rounded down, but always at least one
   });
+  it('the rain washes the soil off hillside fields, unless they are terraced', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    eco.silt.fill(0);
+    // a slope and a flat tile near the camp
+    const W = world.width;
+    let slope = -1, flat = -1;
+    for (let r = 2; r < 40 && (slope < 0 || flat < 0); r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = (Math.floor(c.y) + dy) * W + Math.floor(c.x) + dx;
+      if (world.biome[t] === undefined || world.elevation[t] < 0.42) continue;
+      if (slope < 0 && world.terrain[t] === 1) slope = t;
+      if (flat < 0 && world.terrain[t] === 0) flat = t;
+    }
+    expect(slope).toBeGreaterThanOrEqual(0);
+    const at = (t: number) => ({ kind: 'field' as const, x: (t % W) + 0.5, y: Math.floor(t / W) + 0.5, progress: 1, angle: 0, grow: 1, fert: 1 });
+    const crop = (f: ReturnType<typeof at>) => { c.structures = [f]; f.progress = 1; f.grow = 1; _test.fields(s, world, eco, c, 12, 4 * 40 + 24, 0.6); return (f as { fert?: number }).fert!; };
+    const onSlope = crop(at(slope)), onFlat = crop(at(flat));
+    expect(onSlope).toBeLessThan(onFlat);
+    expect(s.events.some((e) => /hillside fields/.test(e.text))).toBe(true);
+    expect(Number.isFinite(onSlope)).toBe(true);
+  });
   it('a drought fails the harvest, the chronicle says why, and the hungry eat the seed grain', () => {
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);

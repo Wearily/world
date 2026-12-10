@@ -215,7 +215,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - Houses, firewood, kilns, smelting (charcoal), ships and castles all draw on the woods round home, which ecology already grows.
   - Woods retreat from towns, and wood is fetched from further off (walking is the cost the sim already counts).
   - Wood scarcity pushes peat, then coal where the island has it (era 9).
-- **Cleared slopes erode.** Silt runs into the rivers and floods grow worse (the flood and silt fields exist), and terraces hold the soil.
+- **Cleared slopes erode** (built, first pass: the rain washes the soil off hillside fields, so they tire nearly twice as fast unless the band has terraces). *Tried and dropped:* extra runoff from cleared slopes barely moved flood peaks, which come on days the ground is soaked anyway. *Later:* silt from eroded hills feeding the floodplain.
 - **Fields tire** (built: fertility per field, fallow staggered, dung and rotation slow it, silt renews; irrigation salts dry fields).
   - Fertility per field falls under the same crop year after year.
   - Fallow, manure from the herd and rotation restore it.
