@@ -2277,6 +2277,22 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
         continue;
       }
     }
+    // a market town with grain to spare sells it to a hungry neighbour who is not an enemy, for
+    // whatever they have of worth (the dearer the scarcer: half a load of goods for a load of grain)
+    if (d < reach && aff > -0.15 && r() < 0.08) {
+      const na = bandSize(s, a.id), nb = bandSize(s, b.id);
+      const pa = edible(ca) / na, pb = edible(cb) / nb;
+      const [seller, sc, buyer, bc, ps, pbuy, nbuy] = pa > pb ? [a, ca, b, cb, pa, pb, nb] : [b, cb, a, ca, pb, pa, na];
+      const gb = goodsOf(bc), pay = GOOD_KEYS.filter((k) => gb[k] >= 1).sort((x, y) => gb[y] - gb[x])[0];
+      if (bt(seller, 'market') && ps > 3 && pbuy < 0.5 && pay) {
+        const load = Math.min((ps - 2) * bandSize(s, seller.id), nbuy * 1.2, gb[pay] * 2);
+        sc.food -= load; bc.food += load;
+        gb[pay] -= load / 2; goodsOf(sc)[pay] = Math.min(GOOD_CAP[pay] * 1.5, goodsOf(sc)[pay] + load / 2);
+        shiftAffinity(s, seller.id, buyer.id, 0.02);
+        event(s, day, `${buyer.name}, going hungry, bought ${Math.round(load)} loads of grain at the market of ${seller.name}, paying in ${GOOD_NAMES[pay]}.`);
+        continue;
+      }
+    }
     // two small friendly bands camped close come together as one
     if (d < 30 && aff > 0.45 && !a.move && !b.move && r() < 0.04) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
@@ -2320,7 +2336,7 @@ function defections(s: Society, day: number) {
     if (!outcast && !hungry && !miserable) continue;
     if (r() > every * (outcast ? 0.03 + (-regard - 0.2) * 0.3 : hungry ? 0.04 : 0.015)) continue;
     // where would take them in
-    let best: Band | null = null, bw = outcast ? 0 : 0.15;
+    let best: Band | null = null, bw = outcast ? 0 : 0.15, bond = false;
     for (const o of s.bands) {
       if (o.id === own.id || o.move) continue;
       const oc = campOf(s, o);
@@ -2334,8 +2350,11 @@ function defections(s: Society, day: number) {
       }
       const there = fn ? fr / fn : 0;
       if (outcast && there < regard + 0.2) continue; // no better liked there than at home
-      const welcome = (o.affinity[own.id] ?? 0) * 0.5 + Math.min(2, kin) * 0.3 + there + r() * 0.1;
-      if (welcome > bw) { bw = welcome; best = o; }
+      // the starving with no kin there can still be taken in by a chief's household or a town:
+      // as bondsmen, working for their bread
+      const bondage = hungry && !kin && (!!o.chief || bandEra(s, o) >= 4) && (o.affinity[own.id] ?? 0) > -0.3;
+      const welcome = (o.affinity[own.id] ?? 0) * 0.5 + Math.min(2, kin) * 0.3 + there + (bondage ? 0.3 : 0) + r() * 0.1;
+      if (welcome > bw) { bw = welcome; best = o; bond = bondage; }
     }
     if (!best) { if (outcast && regard < -0.35 && s.sex[i] === 1 && bandEra(s, own) >= 3) toTheWoods(s, i, own, day); continue; }
     const p = s.partner[i];
@@ -2349,11 +2368,14 @@ function defections(s: Society, day: number) {
     }
     for (const k of going) {
       s.band[k] = best.id; rosterChanged(s); s.visiting[k] = -1; s.visitT[k] = 0; s.defected[k] = day;
+      if (bond) { s.captive[k] = own.id; s.captiveDay[k] = day; } // unfree: held, not stolen
       set(s, k, Task.Return, `Going to live with ${best.name}`);
-      log(s, k, day, outcast && k === i ? `No one in ${own.name} would stand by me; I went to live with ${best.name}.` : `Went to live with ${best.name}.`);
+      log(s, k, day, bond ? `We had nothing left to eat; I gave myself to ${best.name} to work for my bread.` : outcast && k === i ? `No one in ${own.name} would stand by me; I went to live with ${best.name}.` : `Went to live with ${best.name}.`);
     }
     const others = going.size - 1;
-    event(s, day, outcast
+    event(s, day, bond
+      ? `Starving, ${s.name[i]}${others ? ` and family (${others})` : ''} of ${own.name} gave themselves to ${best.name} as bondsmen, to work for their bread.`
+      : outcast
       ? `${s.name[i]}, at odds with most of ${own.name}, left to live with ${best.name}${others ? ` (${others} went with them)` : ''}.`
       : `Hungry, ${s.name[i]}${others ? ` and family (${others})` : ''} left ${own.name} for kin in ${best.name}, who were eating well.`);
     if (hungry) shiftAffinity(s, own.id, best.id, 0.03);
