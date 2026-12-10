@@ -20,6 +20,8 @@ export interface NatureSnapshot {
   silt?: Uint8Array;
   /** charred ground after a fire, 0..255 */
   char?: Uint8Array;
+  /** the cold of the age that day (≤ 0, added to the season's temperature) */
+  cold?: number;
 }
 
 /** Tiles on fire (index y * width + x) and how hot each burns (0..255). Sent with every time update. */
@@ -134,7 +136,7 @@ export interface SocietyDetail {
   /** trade routes between camps (tiles), with how much went along each lately */
   routes: { ax: number; ay: number; bx: number; by: number; n: number }[];
   /** the island year by year: people, bands, highest era */
-  annals: { year: number; people: number; bands: number; era: number; starved?: number; ill?: number; killed?: number }[];
+  annals: { year: number; people: number; bands: number; era: number; starved?: number; ill?: number; killed?: number; cold?: number; lean?: number }[];
   /** each band's own chronicle (newest last), by band id */
   bandEvents: { day: number; text: string }[][];
   /** graves and middens on the land */

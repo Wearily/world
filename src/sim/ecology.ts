@@ -96,6 +96,8 @@ export interface Ecology {
   cursor: number;
   /** completed daily passes over the whole map */
   days: number;
+  /** the year's wetness as the plants feel it (the weather's slow anomaly: < -0.35 drought, > 0.45 a wet year); crops read it */
+  wet?: number;
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -179,7 +181,8 @@ const rowsAt = (e: Ecology, tick: number) => {
 /** Run one tick's slice of the daily update. */
 export function stepEcology(e: Ecology, world: WorldData, wx: Weather, tick: number) {
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
-  const season = seasonTemp(phase);
+  const season = seasonTemp(phase) + (wx.cold ?? 0); // a cold age shortens the summers
+  e.wet = wx.anomaly;
   // berries ripen from late summer into autumn (phase ~0.4–0.7)
   const fruiting = Math.max(0, Math.sin(Math.PI * (phase - 0.35) / 0.35)) * (phase > 0.35 && phase < 0.7 ? 1 : 0);
   const rows = rowsAt(e, tick);

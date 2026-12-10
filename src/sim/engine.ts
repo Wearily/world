@@ -4,7 +4,7 @@
 // per-run state at module level.
 
 import { DAYS_PER_YEAR, START_TICK, TICKS_PER_DAY, seasonTemp, timeFromTick, type GameTime } from './clock';
-import { WCELL, createWeather, updateWeather, type Weather } from './climate';
+import { WCELL, climateCold, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, setHumans, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
@@ -116,7 +116,7 @@ export class Engine {
   load(bytes: Uint8Array) {
     const s = migrate(decodeState<SimState>(bytes));
     const fresh = createWeather(s.world);
-    s.weather.noise = fresh.noise; s.weather.slow = fresh.slow;
+    s.weather.noise = fresh.noise; s.weather.slow = fresh.slow; s.weather.seed = s.world.seed;
     setPeopleCap(s.society.alive.length);
     newRange(s.world); // the size of band mental maps
     setHumans(s.society.presence);
@@ -131,13 +131,14 @@ export class Engine {
     return {
       day: Math.floor(this.tick / TICKS_PER_DAY),
       grass: q(e.grass), shrub: q(e.shrub), trees: q(e.trees), snow: q(e.snow),
-      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt), char: q(e.char),
+      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt), char: q(e.char), cold: this.state!.weather.cold ?? 0,
     };
   }
 
   time(): { time: GameTime; seasonTemp: number } {
     const time = timeFromTick(this.tick);
-    return { time, seasonTemp: seasonTemp(time.yearPhase) };
+    const w = this.state?.world;
+    return { time, seasonTemp: seasonTemp(time.yearPhase) + (w ? climateCold(w.seed, this.tick / TICKS_PER_DAY) : 0) };
   }
 
   weather(): WeatherSnapshot | undefined {

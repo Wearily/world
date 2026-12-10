@@ -149,7 +149,7 @@ export class TerrainRenderer {
     const first = !this.nature;
     this.nature = n;
     this.phase = (n.day / DAYS_PER_YEAR) % 1;
-    this.seasonOff = seasonTemp(this.phase);
+    this.seasonOff = seasonTemp(this.phase) + (n.cold ?? 0);
     let changed = first;
     for (const [k, c] of this.chunks) if (!c.sig || sigChanged(c.sig, this.chunkSig(k))) changed = true;
     const g = this.globalSig();

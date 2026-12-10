@@ -21,6 +21,7 @@
 import { Biome, isWater } from './biomes';
 import { type Culture, type Land, Layout, PLAN_NAMES, ROOF_NAMES, STOREY, WALL_NAMES, townForm, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
+import { climateCold, coldSpell, dimYear } from './climate';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
 import { Cause, kill, near, nearestCarcass, scare, setHumans, stalkPerson, State as AnimalState, type Fauna } from './fauna';
 import { ALL_KNOWLEDGE, K, K2, KNOWLEDGE, KNOWLEDGE2, KX, START_KNOWLEDGE, T, kBit, kWord, knows , KI } from './knowledge';
@@ -93,6 +94,8 @@ export interface Structure {
   fert?: number;
   /** a field left to rest under weeds this year (not sown) */
   fallow?: boolean;
+  /** a field: share of this year's crop lost to the weather so far (drought, a cold age) */
+  lost?: number;
   /** a field: salt left by irrigation water in dry country (0 … 1); past ~0.6 the field is given up */
   salt?: number;
   /** a palisade: the radius of its ring round the camp centre (tiles) */
@@ -102,6 +105,8 @@ export interface Structure {
 }
 export interface Camp {
   id: number;
+  /** this year's harvest: what came in, what a good year would have given, and what spoiled it (`cropWhy`) */
+  crop?: { y: number; got: number; full: number; why: string; told?: boolean };
   /** trade goods the band carries (flint, shells, ochre) and the sources in reach of this camp (bits) */
   goods?: Goods; src?: number;
   /** the land round it (what houses are built of), worked out when first needed */
@@ -180,7 +185,7 @@ export interface Society {
   /** every event ever logged (the list above keeps only the latest 60) */
   eventsTotal: number;
   /** the island year by year (taken at each new year): people alive, living bands, the highest era */
-  annals: { year: number; people: number; bands: number; era: number; /** deaths that year: hunger and thirst, illness, violence */ starved?: number; ill?: number; killed?: number }[];
+  annals: { year: number; people: number; bands: number; era: number; /** deaths that year: hunger and thirst, illness, violence */ starved?: number; ill?: number; killed?: number; /** the year's climate: 1 a cold spell, 2 a year without a summer */ cold?: number; /** homes whose harvest failed */ lean?: number }[];
   /** s.deaths when the last year was written into the annals */
   annalDeaths?: number[];
   /** trade between pairs of bands (key 'lo-hi' by band id): goods carried, fading each year; for the map */
@@ -278,6 +283,8 @@ export interface Band {
   range: Uint8Array;
   /** pressure to leave (0..1, remembered over a season), scouts out, their last word, when last sent */
   stress?: number;
+  /** the last year its harvest failed (less than about half a crop), and the last lean year it ate its seed grain */
+  lean?: number; seedEaten?: number;
   party?: { members: number[]; tx: number; ty: number; start: number; bx: number; by: number; best: number; back: boolean; dir: string } | null;
   report?: { x: number; y: number; score: number; day: number } | null;
   scouted?: number;
@@ -490,6 +497,8 @@ const tileOf = (w: WorldData, x: number, y: number) => {
 };
 /** Season temperature offset now (people can walk on frozen lakes). */
 let seasonNow = 0;
+/** the cold of the age today (climateCold, ≤ 0) */
+let coldNow = 0;
 export function personWalkable(w: WorldData, x: number, y: number, mask = 0): boolean {
   const i = tileOf(w, x, y);
   if (i < 0) return false;
@@ -564,7 +573,7 @@ function siteScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: numb
 
 export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Society {
   // module state must not leak from a previous run (determinism)
-  seasonNow = seasonTemp(0); ecoRef = eco; dayNow = 0;
+  seasonNow = seasonTemp(0); coldNow = 0; ecoRef = eco; dayNow = 0;
   const N = MAX_PEOPLE;
   const rng = mulberry32(hashSeed(world.seed) ^ 0xba0d);
   const s: Society = {
@@ -681,6 +690,13 @@ function lastOfKind(s: Society, fauna: Fauna, day: number) {
     if (!fauna.gone[sp] || fauna.count[sp] > 0 || !first(s, `extinct:${sp}`)) continue;
     islandEvent(s, day, `The last ${SPECIES[sp].name.toLowerCase()} on the island has been killed; no one will see one again.`);
   }
+}
+/** Once a day: the island's chronicle notes a cold age coming and going, and a year without a summer. */
+function climateNews(s: Society, w: WorldData, day: number) {
+  const now = coldSpell(w.seed, day), then = coldSpell(w.seed, day - 1);
+  if (now >= 0.3 && then < 0.3) islandEvent(s, day, 'The winters have grown long and the summers short; the old people say it was never so cold.');
+  else if (now < 0.1 && then >= 0.1) islandEvent(s, day, 'The cold years are passing: the summers are warm again, and the snow goes early.');
+  if (day % DAYS_PER_YEAR === 4 && dimYear(w.seed, Math.floor(day / DAYS_PER_YEAR))) islandEvent(s, day, 'A haze hangs over the sun; the light is dim and red at noon, and the spring is cold. No one has seen the like.');
 }
 function bandEvent(s: Society, band: number, day: number, text: string) {
   if (band < 0) return;
@@ -2607,7 +2623,8 @@ function timed(name: string, f: () => void) {
 
 export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: number) {
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
-  const season = seasonTemp(phase);
+  coldNow = climateCold(w.seed, tick / TICKS_PER_DAY);
+  const season = seasonTemp(phase) + coldNow;
   const dp = (tick % TICKS_PER_DAY) / TICKS_PER_DAY;
   const night = dp < 0.13 || dp > 0.88; // about a quarter of the day: a short game day is mostly for work
   const day = dayOf(tick);
@@ -2637,13 +2654,15 @@ export function stepSociety(s: Society, w: WorldData, eco: Ecology, fauna: Fauna
     const live = s.bands.filter((b) => bandSize(s, b.id) > 0);
     routesYearly(s);
     const d0 = s.annalDeaths ?? s.deaths.map(() => 0), d = s.deaths;
-    s.annals.push({ year: Math.floor(day / DAYS_PER_YEAR) + 1, people: livingCount(s), bands: live.length, era: live.reduce((e, b) => Math.max(e, bandEra(s, b)), 0),
+    const past = Math.floor(day / DAYS_PER_YEAR) - 1; // the year just ended
+    const cold = dimYear(w.seed, past) ? 2 : coldSpell(w.seed, day - DAYS_PER_YEAR / 2) > 0.3 ? 1 : 0, lean = live.filter((b) => b.lean === past).length;
+    s.annals.push({ ...(cold ? { cold } : {}), ...(lean ? { lean } : {}), year: Math.floor(day / DAYS_PER_YEAR) + 1, people: livingCount(s), bands: live.length, era: live.reduce((e, b) => Math.max(e, bandEra(s, b)), 0),
       starved: d[DeathCause.Starved] + d[DeathCause.Thirst] - d0[DeathCause.Starved] - d0[DeathCause.Thirst], ill: d[DeathCause.Illness] - d0[DeathCause.Illness], killed: d[DeathCause.Violence] - d0[DeathCause.Violence] });
     s.annalDeaths = [...d];
   }
   if (daily && day % 5 === 0) timed('leaders', () => leaders(s, day));
   if (daily) timed('ruins', () => ruins(s, day));
-  if (daily) lastOfKind(s, fauna, day);
+  if (daily) { lastOfKind(s, fauna, day); climateNews(s, w, day); }
   if (daily && day % 5 === 2) timed('territory', () => territoryDaily(s, w));
   if (daily && s.bands.length > 1) { timed('bandRelations', () => bandRelations(s, day)); timed('bandDynamics', () => bandDynamics(s, w, eco, fauna, day)); timed('feuds', () => feuds(s, day)); outlawLife(s, day); timed('defections', () => defections(s, day)); timed('gatherings', () => gatherings(s, w, day, phase)); timed('feast', () => feast(s, day)); }
   if (daily) { timed('noteKnowledge', () => noteKnowledge(s, day)); timed('wearDaily', () => wearDaily(s, w)); timed('epidemics', () => epidemics(s, day)); timed('cultureDaily', () => cultureDaily(s)); timed('techDaily', () => techDaily(s, w, fauna, day)); timed('records', () => records(s, day)); timed('polityDaily', () => polityDaily(s, day)); timed('faithDaily', () => faithDaily(s, w, fauna, day)); if (s.bands.length > 1) timed('diplomacy', () => diplomacyDaily(s, w, day)); }
@@ -3397,6 +3416,10 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     }
     if (bestF > 0) c.structures.push({ kind: 'field', x: bx, y: by, progress: 0, angle: 0, grow: 0 });
   }
+  // the year's weather: a drought (the slow anomaly well below normal) and the cold of the age
+  const year = Math.floor(day / DAYS_PER_YEAR), wet = eco.wet ?? 0;
+  const dryHarm = (Math.max(0, -0.35 - wet) / 0.55) * (bt(b, 'irrigation') ? 0.2 : 1);
+  const coldHarm = Math.max(0, -coldNow - 0.005) * 4;
   // the soil: each crop takes some of it; dung from the herd and oxen, and crops grown in turn
   // (rotation), take less; flood silt gives some back
   const dung = (c.herd?.n ?? 0) >= 4 || !!c.oxen;
@@ -3415,11 +3438,20 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
     const water = t >= 0 ? eco.soil[t] : 0.4;
     // grows from sowing to late summer; dry soil grows less
     if (phase < 0.6 && (f.grow ?? 0) < 1) f.grow = Math.min(1, (f.grow ?? 0) + (1 / (DAYS_PER_YEAR * 0.38)) * (0.35 + Math.min(1, water * 1.6) * 0.65));
+    // the year's weather takes its share through the growing season: a drought (high dry ground
+    // worst; water led onto the fields saves them), the short summers of a cold age
+    if (phase > 0.1 && phase < 0.55) f.lost = Math.min(1, (f.lost ?? 0) + (dryHarm * (water < 0.5 ? 1 : 0.45) + coldHarm) / (DAYS_PER_YEAR * 0.45));
     // the harvest: late summer into autumn, a few days' work for the camp
     if (phase >= 0.58 && phase < 0.85 && (f.grow ?? 0) > 0.3) {
       const crop = 14 * (f.grow ?? 0) * (1 + (t >= 0 ? eco.silt[t] : 0) * 0.6) * (ard ? 1.4 : 1) * (bt(s.bands[s.cur], 'irrigation') ? 1 + Math.max(0, 0.5 - water) : 1) * (1 + 0.04 * Math.min(bt(s.bands[s.cur], 'manufactory') ? 10 : bt(s.bands[s.cur], 'guild') ? 6 : 3, s.bands[s.cur]?.crafts?.[CRAFT.smith] ?? 0)) * (bt(s.bands[s.cur], 'iron') ? 1.1 : 1) * (bt(s.bands[s.cur], 'mill') || bt(s.bands[s.cur], 'windmill') ? 1.1 : 1) * (bt(s.bands[s.cur], 'heavyPlough') ? 1.15 : 1) * (bt(s.bands[s.cur], 'rotation') ? 1.1 : 1) * (bt(s.bands[s.cur], 'enclosure') ? 1.12 : 1); // metal sickles and hoes; iron ploughshares; flour from the mill; the heavy clay turned; rested fields
       const fert = f.fert ?? 1, salt = f.salt ?? 0;
-      const got = crop * (0.5 + 0.6 * fert) * (1 - salt); // fresh ground a little above the old flat yield, worn ground well below
+      const full = crop * (0.5 + 0.6 * fert) * (1 - salt); // fresh ground a little above the old flat yield, worn ground well below
+      // what spoiled it this year: frost, blight, a summer that never came, rain at the harvest
+      const harm = yearHarm(w, c, year, wet, water);
+      if (!c.crop || c.crop.y !== year) c.crop = { y: year, got: 0, full: 0, why: harm.why || (dryHarm > 0.25 ? 'dry' : coldHarm > 0.08 ? 'cold' : '') };
+      const lost = 1 - (1 - Math.min(0.9, f.lost ?? 0)) * (1 - harm.loss);
+      const got = full * (1 - lost);
+      c.crop.got += got; c.crop.full += full;
       c.food += got;
       s.foodIn += got;
       f.fert = Math.max(0, Math.min(1, fert - tire + (t >= 0 ? eco.silt[t] : 0) * 0.25));
@@ -3436,10 +3468,51 @@ function fields(s: Society, w: WorldData, eco: Ecology, c: Camp, adults: number,
         if (first(s, `fallow:${s.cur}`)) event(s, day, 'The oldest field gave a thin crop; they will leave it to rest under the weeds and clear fresh ground.');
       }
       if (first(s, 'harvest')) event(s, day, 'The first harvest is brought in from the fields: seed enough to eat and to sow again.');
-      if ((f.grow ?? 0) > 0.75) for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT) glad(s, i, GLAD.harvest, 5); // a full field
-      f.grow = 0; f.progress = 0; // stubble until spring
-    } else if (phase >= 0.85 && f.progress >= 1 && (f.grow ?? 0) <= 0.3) { f.progress = 0; f.grow = 0; }
+      if ((f.grow ?? 0) > 0.75 && lost < 0.3) for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT) glad(s, i, GLAD.harvest, 5); // a full field
+      f.grow = 0; f.progress = 0; f.lost = 0; // stubble until spring
+    } else if (phase >= 0.85 && f.progress >= 1 && (f.grow ?? 0) <= 0.3) { f.progress = 0; f.grow = 0; f.lost = 0; }
   }
+  // the harvest in: a failed one goes into the chronicle, and the band remembers the lean year
+  const cr = c.crop;
+  if (phase >= 0.85 && cr && cr.y === year && !cr.told && cr.full > 0) {
+    cr.told = true;
+    const share = cr.got / cr.full;
+    if (share < 0.55) {
+      b.lean = year;
+      event(s, day, `${CROP_WHY[cr.why] ?? 'The harvest was a poor one.'} ${share < 0.3 ? 'Hardly a third of a crop was brought in.' : 'Half a crop or less was brought in.'}`);
+    }
+  }
+  // in the hungry months after a failed harvest, the seed grain is eaten: it saves lives now, and
+  // half the fields lie unsown next spring
+  const n = Math.max(1, bandSize(s, s.cur));
+  if ((phase > 0.88 || phase < 0.06) && b.lean !== undefined && year - b.lean <= 1 && (b.seedEaten ?? -1) < b.lean && (c.food + c.dried + c.meat) / n < 0.25 && working >= 2) {
+    b.seedEaten = b.lean;
+    const idle = mine.filter((t) => !t.fallow).slice(0, Math.floor(working / 2));
+    for (const f of idle) { f.fallow = true; f.fert = Math.min(f.fert ?? 1, 0.45); f.progress = 0; f.grow = 0; }
+    c.food += working * 2.5;
+    event(s, day, 'With nothing left in the store, they ate the seed grain. It will see them to spring, but half the fields will lie unsown.');
+  }
+}
+
+/** What spoiled a harvest, for the chronicle. */
+const CROP_WHY: Record<string, string> = {
+  dim: 'A haze dimmed the sun all year and the summer never came; the grain stood green and never ripened.',
+  frost: 'A late frost blackened the young grain.',
+  blight: 'A blight ran through the grain, black and stinking; little of it was worth bringing in.',
+  wet: 'It rained through the harvest; the grain sprouted and rotted in the sheaves.',
+  dry: 'The rains failed and the grain withered in the fields.',
+  cold: 'Another cold summer: the grain was thin and late.',
+};
+/** The harm a year does a home's harvest beyond drought and cold through the summer: a year
+ *  without a summer, a late frost (far likelier in a cold age), blight (likelier in a wet year),
+ *  rain at the harvest. The same for every field of a home in a year (hashed, no rng drawn). */
+function yearHarm(w: WorldData, c: Camp, year: number, wet: number, water: number): { loss: number; why: string } {
+  const seed = hashSeed(w.seed);
+  if (dimYear(w.seed, year)) return { loss: 0.8, why: 'dim' };
+  if (hash2(c.id, year, seed ^ 0xf205) < 0.02 + Math.max(0, -coldNow - 0.01) * 6) return { loss: 0.5, why: 'frost' };
+  if (hash2(c.id, year, seed ^ 0xb119) < 0.015 + (wet > 0.3 ? 0.035 : 0)) return { loss: 0.55, why: 'blight' };
+  if (wet > 0.45 && water > 0.85) return { loss: 0.3, why: 'wet' };
+  return { loss: 0, why: '' };
 }
 
 /** The river over its banks: a flooded camp loses what it can't lift clear; flooded fields lose crop. */
@@ -4992,17 +5065,26 @@ function feuds(s: Society, day: number) {
     for (const b of live) {
       const bc = campOf(s, b);
       if (b.id === a.id || !bc) continue;
+      // a vassal whose harvest has failed: a hard lord takes the tribute anyway (and is hated for
+      // it), a mild or friendly one lets it go this year
+      const failed = bc.crop?.y === Math.floor(day / DAYS_PER_YEAR) && bc.crop.full > 0 && bc.crop.got < bc.crop.full * 0.55;
+      if (b.overlord === a.id && failed && (leadTemper(s, a) < 0.3 || (a.affinity[b.id] ?? 0) > 0.3)) {
+        a.tributaries++;
+        shiftAffinity(s, a.id, b.id, 0.08);
+        event(s, day, `${a.name} let ${b.name} off their tribute this year: their fields had failed.`);
+        continue;
+      }
       if (b.overlord === a.id) {
         a.tributaries++;
         const food = Math.min(bc.food * 0.15, bandSize(s, b.id) * 1.5);
         bc.food -= food; ac.food += food;
         const gb = goodsOf(bc), ga = goodsOf(ac);
         for (const k of GOOD_KEYS) { const m = gb[k] * 0.15; gb[k] -= m; ga[k] += m; }
-        addGrudge(s, b, a.id, 0.05);
-        event(s, day, `${b.name} sent their tribute to ${a.name}, as vassals must.`);
+        addGrudge(s, b, a.id, failed ? 0.3 : 0.05);
+        event(s, day, failed ? `${a.name} took their tribute from ${b.name} though the fields there had failed; the hungry will remember it.` : `${b.name} sent their tribute to ${a.name}, as vassals must.`);
         continue;
       }
-      if (b.overlord !== undefined || b.chief || Math.hypot(ac.x - bc.x, ac.y - bc.y) > (empire ? 150 : king ? 100 : 60)) continue;
+      if (b.overlord !== undefined || b.chief || failed || Math.hypot(ac.x - bc.x, ac.y - bc.y) > (empire ? 150 : king ? 100 : 60)) continue;
       const nb = bandSize(s, b.id), aff = b.affinity[a.id] ?? 0;
       if (nb > na * (empire ? 0.95 : king ? 0.8 : 0.6) || (aff < 0.2 && nb > na * (empire ? 0.75 : king ? 0.6 : 0.4))) continue;
       a.tributaries++;
@@ -6441,7 +6523,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   if (!c) return;
   const here = Math.floor(c.y) * w.width + Math.floor(c.x);
   const winterComing = phase > 0.55 && phase < 0.95;
-  const coldHere = clamp01((0.45 - (w.temperature[here] + seasonTemp((phase + 0.1) % 1))) * 3);
+  const coldHere = clamp01((0.45 - (w.temperature[here] + seasonTemp((phase + 0.1) % 1) + coldNow)) * 3);
   const cold = winterComing ? coldHere : coldHere * 0.3;
   const current = siteScore(s, w, eco, fauna, c.x, c.y, c.shelter, cold);
   const days = day - c.founded;

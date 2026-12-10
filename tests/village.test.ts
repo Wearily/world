@@ -360,6 +360,45 @@ describe('the land remembers', () => {
     }
     expect(worst).toBe(1); // a third of four, rounded down, but always at least one
   });
+  it('a drought fails the harvest, the chronicle says why, and the hungry eat the seed grain', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true;
+    eco.silt.fill(0);
+    const fs = [0, 1, 2, 3].map((k) => ({ kind: 'field' as const, x: c.x + 5 * Math.cos(k * 1.6), y: c.y + 5 * Math.sin(k * 1.6), progress: 1, angle: 0, grow: 0 }));
+    c.structures.push(...fs);
+    // a summer: grow from spring to harvest, in a year of the given wetness; what came in
+    const summer = (year: number, wet: number) => {
+      eco.wet = wet;
+      for (const f of fs) { f.progress = 1; f.grow = 0; (f as { fert?: number }).fert = 1; }
+      for (let d = 2; d <= 32; d++) _test.fields(s, world, eco, c, 12, year * 40 + d, d / 40);
+      _test.fields(s, world, eco, c, 12, year * 40 + 35, 0.87); // the harvest is in
+      return c.crop!;
+    };
+    c.food = 500;
+    const good = summer(4, 0);
+    expect(good.got / good.full).toBeGreaterThan(0.8);
+    expect(b.lean).toBeUndefined();
+    const dry = summer(5, -0.9);
+    expect(dry.got / dry.full).toBeLessThan(0.55);
+    expect(b.lean).toBe(5);
+    expect(s.events.some((e) => /grain|harvest|crop/.test(e.text))).toBe(true);
+    // the store runs out in winter: the seed is eaten, half the fields lie unsown
+    c.food = 0; c.dried = 0; c.meat = 0;
+    _test.fields(s, world, eco, c, 12, 5 * 40 + 37, 0.93);
+    expect(b.seedEaten).toBe(5);
+    expect(c.food).toBeGreaterThan(0);
+    expect(fs.filter((f) => (f as { fallow?: boolean }).fallow).length).toBe(2);
+    expect(s.events.some((e) => e.text.includes('seed grain'))).toBe(true);
+    // and not twice for the same lean year
+    c.food = 0;
+    _test.fields(s, world, eco, c, 12, 5 * 40 + 38, 0.95);
+    expect(c.food).toBe(0);
+  });
   it('a village burns and builds with the woods nearest home, never below bare', () => {
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);
