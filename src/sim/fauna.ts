@@ -17,6 +17,7 @@
 
 import { Biome, isWater } from './biomes';
 import { DAYS_PER_YEAR, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
+import { climateCold } from './climate';
 import { graze, isFrozen, type Ecology } from './ecology';
 import { hashSeed, mulberry32 } from './rng';
 import { SPECIES, SPECIES_BY_KEY, type Species } from './species';
@@ -492,7 +493,7 @@ const fearsPeople = (sp: Species) => sp.prey.length === 0 || sp.mass < 25;
 
 export function stepFauna(f: Fauna, world: WorldData, eco: Ecology, tick: number) {
   const phase = (tick / TICKS_PER_DAY / DAYS_PER_YEAR) % 1;
-  const season = seasonTemp(phase);
+  const season = seasonTemp(phase) + climateCold(world.seed, tick / TICKS_PER_DAY);
   seasonNow = season;
   worldNow = world;
   ecoNow = eco;

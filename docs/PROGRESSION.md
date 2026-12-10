@@ -215,7 +215,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - Houses, firewood, kilns, smelting (charcoal), ships and castles all draw on the woods round home, which ecology already grows.
   - Woods retreat from towns, and wood is fetched from further off (walking is the cost the sim already counts).
   - Wood scarcity pushes peat, then coal where the island has it (era 9).
-- **Cleared slopes erode.** Silt runs into the rivers and floods grow worse (the flood and silt fields exist), and terraces hold the soil.
+- **Cleared slopes erode** (built, first pass: the rain washes the soil off hillside fields, so they tire nearly twice as fast unless the band has terraces). *Tried and dropped:* extra runoff from cleared slopes barely moved flood peaks, which come on days the ground is soaked anyway. *Later:* silt from eroded hills feeding the floodplain.
 - **Fields tire** (built: fertility per field, fallow staggered, dung and rotation slow it, silt renews; irrigation salts dry fields).
   - Fertility per field falls under the same crop year after year.
   - Fallow, manure from the herd and rotation restore it.
@@ -294,11 +294,11 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 7: Hazards and turning points. Cap: none
 
-- **Climate:** famine years from climate swings (the wet/dry anomaly exists); a cold century.
+- **Climate** *(built, first pass):* the cold of the age (`climateCold` in climate.ts, from the seed and the day): a cold spell of a few decades every century or two (longer snow, shorter summers, harsher winters for people and animals) and, about one year in a hundred, a year without a summer behind a far volcano's haze. Crops lose a share to drought (the slow wet/dry anomaly; irrigation saves most of it) and to cold through the summer, and some years to a late frost (much likelier in a cold age), blight (likelier in a wet year) or rain at the harvest. A home that brings in under about half a crop has a lean year: the chronicle says why, people eat the seed grain when the store runs out (half the fields lie unsown next spring), a mild overlord lets the tribute go and a hard one takes it anyway (a grudge), and small neighbours bring no gifts. Starving families with no kin to go to give themselves to a chief's household or a town as bondsmen (unfree, working for their bread), and a market town with grain to spare sells it to a hungry neighbour for goods. Cold years and failed harvests are marked on the History strip. *Later:* famine foods, prices.
 - **Fire** in dense thatched towns, leading to stone-building rules. *Built (first pass):* a hearth spark catches a roof in a settled home of 6+ houses (thatch and reed most, shingles less, turf and flat clay hardly; stone and brick walls stop it inside; a well helps); a great fire (≥ 30% of homes) has the town rebuilt in what does not burn (`townFire`). Raiders who win set fire to the beaten home (`sack`) and burn written records.
 - **Wildfire** *(built, first pass):* lightning in the dry season (more in a drought) and camp fires that get away in dry wind start fires that run downwind through dry grass, scrub and woods (`src/sim/wildfire.ts`, `eco.fire`/`eco.char`); rain puts them out; burnt ground is black and greens again over a year or so. Animals flee it; it burns what catches in a camp it reaches, and the crops in the fields; people caught in it are burned.
 - **Beasts** *(built, first pass):* a hungry big hunter may stalk someone alone away from camp (more at night, children more), springs, and mauls; an adult with a spear fights back and sometimes kills it; company and a lit fire drive it off. A beast that kills twice is a man-eater: the band's spear-holders hunt it. Cornered predators maul hunters, big game gores them.
-- **Plague waves:** exist, and get better made.
+- **Plague waves** *(built, second pass):* sicknesses are named and remembered by the island (`s.ills`): the everyday fevers and fluxes, the childhood rashes and coughs (deadly to children), a pox from each kind of penned beast, the marsh fever that rises in summer round warm marshes, and a city's plague. Whoever lives through one is safe from it for life (`s.had`, a bit per sickness), so an outbreak that comes back finds only those born since: childhood sicknesses return a generation apart, and a band where nearly everyone has had it shrugs it off. They spread by visits, gatherings and traders as before, and come home with war parties from a sick enemy. The person card lists what someone has lived through. *Later:* quarantine and shut gates (era 7+), sicknesses carried over the sea.
 - **Strangers from over the sea** (eras 6–8): ships arrive from off the map to trade or raid, and bring something unknown. This is the island's only outside contact; optional, off by default.
 
 ### Track 8: Legibility (the thinking is visible). Cap: none
@@ -306,7 +306,7 @@ The eras are the spine; what makes later history worth watching is the world cha
 - **History view** (built: people by year with an era strip, and years of war, plague and famine marked along the top, in the Chronicle; each band's last rulers in the Bands view):
   - per band and for the island: eras, rulers, wars, discoveries and plagues on a timeline;
   - population over the centuries as a graph.
-- **Family trees and dynasties** on the person card.
+- **Family trees and dynasties** on the person card. *Dynasties built (first pass):* a chiefdom's seat belongs to a ruling house named for its founder (`Band.house`); heirs carry it on, anyone else (a rival, a usurper, a line that died out) ends it, and if the seat is still handed down founds their own. Fallen houses are kept (`s.houses`) and the Bands view shows the house and the one before it. *Later:* family trees on the person card.
 - **Map overlays:** territory (T, built), faith (F, built), trade routes (R, built), the knowledge map, wealth.
 - **"What next" for a band** (built, in the Bands view): to become a city: iron ✓, law ✗, 60 people (now 48). Every era and polity check shows its parts.
 

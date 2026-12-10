@@ -20,6 +20,8 @@ export interface NatureSnapshot {
   silt?: Uint8Array;
   /** charred ground after a fire, 0..255 */
   char?: Uint8Array;
+  /** the cold of the age that day (≤ 0, added to the season's temperature) */
+  cold?: number;
 }
 
 /** Tiles on fire (index y * width + x) and how hot each burns (0..255). Sent with every time update. */
@@ -126,7 +128,7 @@ export const GLOBAL_PROTOCOL = 1;
 /** Slow-changing society facts for the UI panels (sent about once a second). */
 export interface SocietyDetail {
   day: number;
-  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; /** alliances and overlords, e.g. 'Allied with Oak Folk' */ ties: string; /** who has led them, latest last, e.g. 'Ana (year 3), Bo, her heir (year 20)' */ rulers: string; /** the faith they keep, e.g. 'Keep the way of Ana (purity), taught by Ana in year 80' ('' none) */ faith: string; /** its id (-1 none) and whether it is a revealed faith (for the faith map) */ faithId: number; revealed: boolean; /** who holds the land, e.g. 'Fields go to the eldest son: 14 farmers, 6 landless, 3 high born' ('' without fields) */ estates: string; x: number; y: number; known: number[]; adults: number; children: number; /** the next era and what it needs: [part, has it] */ next: { era: number; parts: [string, boolean][] } | null }[];
+  bands: { id: number; name: string; color: number; size: number; era: number; herd?: string; leader: string; goods: string; land: number; scouts: boolean; trek: boolean; feud: string; raiding: boolean; captives: number; sick: string; /** what others call them (their ways), and how they build */ identity: string; builds: string; /** the band's mood in words, with its main causes */ mood: string; /** its specialists, e.g. '2 smiths, 1 priest' */ crafts: string; /** who rules (a king, the temple keepers, a market league), '' if elders or a plain chief */ rule: string; /** alliances and overlords, e.g. 'Allied with Oak Folk' */ ties: string; /** a chiefdom's ruling house and the one before it ('' none) */ house: string; /** who has led them, latest last, e.g. 'Ana (year 3), Bo, her heir (year 20)' */ rulers: string; /** the faith they keep, e.g. 'Keep the way of Ana (purity), taught by Ana in year 80' ('' none) */ faith: string; /** its id (-1 none) and whether it is a revealed faith (for the faith map) */ faithId: number; revealed: boolean; /** who holds the land, e.g. 'Fields go to the eldest son: 14 farmers, 6 landless, 3 high born' ('' without fields) */ estates: string; x: number; y: number; known: number[]; adults: number; children: number; /** the next era and what it needs: [part, has it] */ next: { era: number; parts: [string, boolean][] } | null }[];
   /** the latest chronicle lines (newest last) */
   events: { day: number; text: string }[];
   /** who claims the land: band id per cell×cell-tile cell (-1 none); sent only when it changed */
@@ -134,7 +136,7 @@ export interface SocietyDetail {
   /** trade routes between camps (tiles), with how much went along each lately */
   routes: { ax: number; ay: number; bx: number; by: number; n: number }[];
   /** the island year by year: people, bands, highest era */
-  annals: { year: number; people: number; bands: number; era: number; starved?: number; ill?: number; killed?: number }[];
+  annals: { year: number; people: number; bands: number; era: number; starved?: number; ill?: number; killed?: number; cold?: number; lean?: number }[];
   /** each band's own chronicle (newest last), by band id */
   bandEvents: { day: number; text: string }[][];
   /** graves and middens on the land */
@@ -153,6 +155,8 @@ export interface PersonDetail {
   /** the wider family: mother's mother, brothers and sisters, how many grandchildren live; '†' marks the dead */
   grandmother: string | null; siblings: string[]; grandchildren: number;
   knows: string[]; standing: number;
+  /** the sicknesses they have lived through (safe from them for life) */
+  had?: string[];
   /** happiness 0..1, and what weighs on it or lifts it most (e.g. '+a partner', '-hungry') */
   mood: number; moodWhy: string[];
   x: number; y: number;

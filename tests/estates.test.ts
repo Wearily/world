@@ -179,6 +179,25 @@ describe('estates and risings', () => {
     expect(s.events.some((e) => /civil war/.test(e.text))).toBe(true);
   });
 
+  it('the heirs of a chief carry on the ruling house; anyone else ends it and founds their own', () => {
+    const { s, b } = setup(0);
+    b.chief = true;
+    _test.reign(s, b, 'Aru', 100);
+    expect(b.house).toEqual({ name: 'Aru', from: 100, rulers: 1 });
+    _test.reign(s, b, 'Tam', 900, true); // the heir
+    expect(b.house?.name).toBe('Aru');
+    expect(b.house?.rulers).toBe(2);
+    _test.reign(s, b, 'Ilo', 1700); // not of the line
+    expect(s.houses?.length).toBe(1);
+    expect(s.houses![0]).toMatchObject({ name: 'Aru', band: b.id, from: 100, to: 1700, rulers: 2 });
+    expect(b.house).toEqual({ name: 'Ilo', from: 1700, rulers: 1 });
+    expect(s.events.some((e) => /house of Aru.*has fallen/.test(e.text))).toBe(true);
+    expect(s.events.some((e) => /new ruling house/.test(e.text))).toBe(true);
+    // elders, not chiefs: no house
+    b.chief = false;
+    _test.reign(s, b, 'Ena', 2000);
+    expect(b.house).toBeUndefined();
+  });
   it('the bold flee to the woods as outlaws: everyone is against them, and they rob traders on the road', () => {
     const { world, eco, fauna, s, b, c } = setup(0);
     b.outlaws = 'rising';

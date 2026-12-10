@@ -9,7 +9,7 @@
 
 import { createNoise3D, type NoiseFunction3D } from 'simplex-noise';
 import { DAYS_PER_YEAR, TICKS_PER_DAY } from './clock';
-import { hashSeed, mulberry32 } from './rng';
+import { hash2, hashSeed, mulberry32 } from './rng';
 import { SEA_LEVEL, type WorldData } from './worldgen';
 
 export const WCELL = 16;
@@ -31,6 +31,10 @@ export interface Weather {
   wetness: Float32Array;
   /** -1..1 slow island-wide anomaly: < -0.4 drought, > 0.4 wet spell */
   anomaly: number;
+  /** ≤ 0: the cold of the age (`climateCold`), added to every temperature */
+  cold?: number;
+  /** the world's seed, for `climateCold` */
+  seed?: string;
   windX: number;
   windY: number;
   noise: NoiseFunction3D;
@@ -60,6 +64,8 @@ export function createWeather(world: WorldData): Weather {
     rain: new Float32Array(gw * gh),
     rainDay: new Float32Array(gw * gh),
     anomaly: 0,
+    cold: 0,
+    seed: world.seed,
     windX: Math.cos(world.windAngle),
     windY: Math.sin(world.windAngle),
     noise: createNoise3D(rng),
@@ -68,6 +74,32 @@ export function createWeather(world: WorldData): Weather {
   // the weather at tick 0, so every caller (worker, scripts, tests) starts from the same state
   updateWeather(wx, 0);
   return wx;
+}
+
+let hashFor = '', hashOf = 0;
+const YEAR_COLD = 0.08;
+/** A year without a summer: a far volcano's haze dims the sun (about one year in a hundred, never in the first ten). */
+export function dimYear(seed: string, year: number): boolean {
+  if (seed !== hashFor) { hashFor = seed; hashOf = hashSeed(seed); }
+  return year >= 10 && hash2(year, 0x5a5, hashOf) < 0.01;
+}
+/** The cold of the age, ≤ 0, added to every temperature (ecology, animals, people, crops). Pure:
+ *  the same for the seed and the day wherever it is asked, so nothing about it is saved.
+ *  - a cold spell of a few decades, about once in a century or two, up to 0.06 colder: longer
+ *    snow, later springs, a shorter growing season (never in the first 25 years);
+ *  - a year without a summer (`dimYear`): 0.08 colder that year, a little the next. */
+export function climateCold(seed: string, day: number): number {
+  const y = Math.floor(day / DAYS_PER_YEAR);
+  const dim = dimYear(seed, y) ? 1 : dimYear(seed, y - 1) ? 0.4 : 0;
+  return 0 - (coldSpell(seed, day) * 0.06 + dim * YEAR_COLD);
+}
+/** How deep in a cold spell the island is (0 none … 1 the coldest decades). */
+export function coldSpell(seed: string, day: number): number {
+  if (seed !== hashFor) { hashFor = seed; hashOf = hashSeed(seed); }
+  const years = day / DAYS_PER_YEAR;
+  const k = years / 20, k0 = Math.floor(k), f = k - k0, u = f * f * (3 - 2 * f);
+  const a = hash2(k0, 0xc01d, hashOf), b = hash2(k0 + 1, 0xc01d, hashOf);
+  return Math.max(0, (a + (b - a) * u - 0.8) / 0.2) * Math.min(1, Math.max(0, (years - 25) / 10));
 }
 
 /** Wetter in spring and autumn, driest in high summer. */
@@ -89,6 +121,7 @@ export function updateWeather(wx: Weather, tick: number) {
   const phase = (days / DAYS_PER_YEAR) % 1;
   // slow anomaly: changes over a few years
   wx.anomaly = wx.slow(days / (DAYS_PER_YEAR * 1.7), 0.5, 0.5) * 0.9;
+  wx.cold = wx.seed === undefined ? 0 : climateCold(wx.seed, days);
   // wind wobbles ±25° around the prevailing direction over days
   const base = Math.atan2(wx.windY, wx.windX);
   const ang = base + wx.slow(days / 6, 3.1, 7.7) * 0.45;

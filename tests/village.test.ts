@@ -245,7 +245,7 @@ describe('band fission', () => {
 });
 
 describe('outbreaks', () => {
-  it('a sickness runs its course, kills only some, passes to visitors, and leaves the band safe for years', async () => {
+  it('a sickness runs its course, passes to visitors, and those who lived through it are safe from it for life', async () => {
     const { DAYS_PER_YEAR } = await import('../src/sim/clock');
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);
@@ -258,14 +258,28 @@ describe('outbreaks', () => {
     const [a, b] = s.bands;
     _test.catchSickness(s, a, null, 50);
     expect(a.sick).toBeTruthy();
+    const k = a.sick!.ill!;
+    expect(s.ills[k].name).toBe(a.sick!.name); // a named sickness the island now knows
+    expect(s.ills[k].outbreaks).toBe(1);
     _test.catchSickness(s, b, a, 52);
     expect(b.sick?.name).toBe(a.sick!.name);
+    expect(b.sick?.ill).toBe(k);
     const until = a.sick!.until;
-    for (let d = 50; d <= until; d++) _test.epidemics(s, d);
+    for (let d = 50; d <= until; d++) _test.epidemics(s, world, d);
     expect(a.sick).toBeNull();
-    expect(a.immune!).toBeGreaterThan(until + 5 * DAYS_PER_YEAR);
-    _test.catchSickness(s, a, b, until + 1); // still immune
+    const inA = [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === a.id);
+    expect(inA.every((i) => (s.had[i] >>> k) & 1)).toBe(true);
+    expect(a.immune!).toBeGreaterThan(until);
+    // years later the same sickness comes back: nearly everyone has had it, so it does not take hold
+    a.immune = 0;
+    b.sick = { name: s.ills[k].name, ill: k, start: 0, until: 99999, dead: 0, severity: 1 };
+    _test.catchSickness(s, a, b, until + 3 * DAYS_PER_YEAR);
     expect(a.sick).toBeNull();
+    // ... until a new generation has grown up that never had it
+    for (const i of inA.slice(0, Math.ceil(inA.length * 0.5))) s.had[i] = 0;
+    a.immune = 0;
+    _test.catchSickness(s, a, b, until + 4 * DAYS_PER_YEAR);
+    expect(a.sick?.ill).toBe(k);
   });
 });
 
@@ -359,6 +373,71 @@ describe('the land remembers', () => {
       for (let d = 0; d < 40; d++) _test.fields(s, world, eco, c, 12, 101 + year * 40 + d, 0.4);
     }
     expect(worst).toBe(1); // a third of four, rounded down, but always at least one
+  });
+  it('the rain washes the soil off hillside fields, unless they are terraced', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true; c.food = 500;
+    eco.silt.fill(0);
+    // a slope and a flat tile near the camp
+    const W = world.width;
+    let slope = -1, flat = -1;
+    for (let r = 2; r < 40 && (slope < 0 || flat < 0); r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const t = (Math.floor(c.y) + dy) * W + Math.floor(c.x) + dx;
+      if (world.biome[t] === undefined || world.elevation[t] < 0.42) continue;
+      if (slope < 0 && world.terrain[t] === 1) slope = t;
+      if (flat < 0 && world.terrain[t] === 0) flat = t;
+    }
+    expect(slope).toBeGreaterThanOrEqual(0);
+    const at = (t: number) => ({ kind: 'field' as const, x: (t % W) + 0.5, y: Math.floor(t / W) + 0.5, progress: 1, angle: 0, grow: 1, fert: 1 });
+    const crop = (f: ReturnType<typeof at>) => { c.structures = [f]; f.progress = 1; f.grow = 1; _test.fields(s, world, eco, c, 12, 4 * 40 + 24, 0.6); return (f as { fert?: number }).fert!; };
+    const onSlope = crop(at(slope)), onFlat = crop(at(flat));
+    expect(onSlope).toBeLessThan(onFlat);
+    expect(s.events.some((e) => /hillside fields/.test(e.text))).toBe(true);
+    expect(Number.isFinite(onSlope)).toBe(true);
+  });
+  it('a drought fails the harvest, the chronicle says why, and the hungry eat the seed grain', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const b = s.bands[0], c = _test.campOf(s, b)!;
+    _test.useBand(s, b);
+    c.base = true;
+    eco.silt.fill(0);
+    const fs = [0, 1, 2, 3].map((k) => ({ kind: 'field' as const, x: c.x + 5 * Math.cos(k * 1.6), y: c.y + 5 * Math.sin(k * 1.6), progress: 1, angle: 0, grow: 0 }));
+    c.structures.push(...fs);
+    // a summer: grow from spring to harvest, in a year of the given wetness; what came in
+    const summer = (year: number, wet: number) => {
+      eco.wet = wet;
+      for (const f of fs) { f.progress = 1; f.grow = 0; (f as { fert?: number }).fert = 1; }
+      for (let d = 2; d <= 32; d++) _test.fields(s, world, eco, c, 12, year * 40 + d, d / 40);
+      _test.fields(s, world, eco, c, 12, year * 40 + 35, 0.87); // the harvest is in
+      return c.crop!;
+    };
+    c.food = 500;
+    const good = summer(4, 0);
+    expect(good.got / good.full).toBeGreaterThan(0.8);
+    expect(b.lean).toBeUndefined();
+    const dry = summer(5, -0.9);
+    expect(dry.got / dry.full).toBeLessThan(0.55);
+    expect(b.lean).toBe(5);
+    expect(s.events.some((e) => /grain|harvest|crop/.test(e.text))).toBe(true);
+    // the store runs out in winter: the seed is eaten, half the fields lie unsown
+    c.food = 0; c.dried = 0; c.meat = 0;
+    _test.fields(s, world, eco, c, 12, 5 * 40 + 37, 0.93);
+    expect(b.seedEaten).toBe(5);
+    expect(c.food).toBeGreaterThan(0);
+    expect(fs.filter((f) => (f as { fallow?: boolean }).fallow).length).toBe(2);
+    expect(s.events.some((e) => e.text.includes('seed grain'))).toBe(true);
+    // and not twice for the same lean year
+    c.food = 0;
+    _test.fields(s, world, eco, c, 12, 5 * 40 + 38, 0.95);
+    expect(c.food).toBe(0);
   });
   it('a village burns and builds with the woods nearest home, never below bare', () => {
     const world = generateWorld('adrian');

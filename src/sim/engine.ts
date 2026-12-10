@@ -4,12 +4,12 @@
 // per-run state at module level.
 
 import { DAYS_PER_YEAR, START_TICK, TICKS_PER_DAY, seasonTemp, timeFromTick, type GameTime } from './clock';
-import { WCELL, createWeather, updateWeather, type Weather } from './climate';
+import { WCELL, climateCold, createWeather, updateWeather, type Weather } from './climate';
 import { createEcology, stepEcology, type Ecology } from './ecology';
 import { createFauna, setHumans, stepFauna, type Fauna } from './fauna';
 import { SPECIES } from './species';
 import { ALL_KNOWLEDGE, K, K2 } from './knowledge';
-import { faithLine, EST, EST_NAMES, estateLine, bandTies, goodsLine, routeList, CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, TERR, eraNext, settleIn, setPeopleCap, DEFAULT_CAP, stepSociety, pathList, newRange, type Society } from './people';
+import { faithLine, EST, EST_NAMES, estateLine, bandTies, goodsLine, routeList, CRAFT_NAMES, HERD_NAMES, Task, bandMoodWords, moodFactors, personKnows, bandEra, landKnownShare, temperWord, createSociety, TERR, eraNext, settleIn, setPeopleCap, DEFAULT_CAP, stepSociety, pathList, newRange, type Society, type Band } from './people';
 import { isWater } from './biomes';
 import { LAYOUT_NAMES, PLAN_NAMES, WALL_NAMES, identity } from './culture';
 import { TASK_CANOE, type FaunaSnapshot, type FireSnapshot, type NatureSnapshot, type PersonDetail, type SocietyDetail, type SocietySnapshot, type WeatherSnapshot } from './protocol';
@@ -18,7 +18,7 @@ import { addFireFields, stepFire } from './wildfire';
 import { decodeState, encodeState } from './save';
 
 /** Bumped whenever saved state changes shape; `migrate` brings older saves up to it. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** Everything that is the world. Saved and loaded whole. */
 export interface SimState {
@@ -50,6 +50,11 @@ const MIGRATIONS: ((s: SimState) => void)[] = [
     while (s.society.deaths.length < 8) s.society.deaths.push(0);
     while (s.society.annalDeaths && s.society.annalDeaths.length < 8) s.society.annalDeaths.push(0);
   },
+  // 2 → 3: named sicknesses the island remembers (society.ills), and who has lived through which (society.had)
+  (s) => {
+    s.society.ills ??= [];
+    s.society.had ??= new Uint32Array(s.society.alive.length);
+  },
 ];
 export function migrate(s: SimState): SimState {
   if (s.v > SAVE_VERSION) throw new Error(`save is version ${s.v}, this code reads up to ${SAVE_VERSION}`);
@@ -64,6 +69,15 @@ const q = (f: Float32Array) => {
   return out;
 };
 const inside = (v: View | undefined, x: number, y: number, m: number) => !v || (x >= v.x0 - m && x <= v.x1 + m && y >= v.y0 - m && y <= v.y1 + m);
+
+/** A chiefdom's ruling house and the one before it, e.g. 'The house of Aru since year 54 (3 rulers); before them the house of Bo, years 12–54'. */
+function houseLine(s: Society, b: Band): string {
+  const yr = (d: number) => Math.floor(d / YEAR_DAYS) + 1;
+  const now = b.house ? `The house of ${b.house.name} since year ${yr(b.house.from)} (${b.house.rulers} ruler${b.house.rulers === 1 ? '' : 's'})` : '';
+  const before = (s.houses ?? []).filter((h) => h.band === b.id).pop();
+  const then = before ? `the house of ${before.name}, years ${yr(before.from)}–${yr(before.to)}` : '';
+  return now && then ? `${now}; before them ${then}` : now || (then ? `Once ruled by ${then}` : '');
+}
 
 export class Engine {
   state: SimState | null = null;
@@ -116,7 +130,7 @@ export class Engine {
   load(bytes: Uint8Array) {
     const s = migrate(decodeState<SimState>(bytes));
     const fresh = createWeather(s.world);
-    s.weather.noise = fresh.noise; s.weather.slow = fresh.slow;
+    s.weather.noise = fresh.noise; s.weather.slow = fresh.slow; s.weather.seed = s.world.seed;
     setPeopleCap(s.society.alive.length);
     newRange(s.world); // the size of band mental maps
     setHumans(s.society.presence);
@@ -131,13 +145,14 @@ export class Engine {
     return {
       day: Math.floor(this.tick / TICKS_PER_DAY),
       grass: q(e.grass), shrub: q(e.shrub), trees: q(e.trees), snow: q(e.snow),
-      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt), char: q(e.char),
+      vigor: q(e.vigor), soil: q(e.soil), berries: q(e.berries), flood: q(e.flood), silt: q(e.silt), char: q(e.char), cold: this.state!.weather.cold ?? 0,
     };
   }
 
   time(): { time: GameTime; seasonTemp: number } {
     const time = timeFromTick(this.tick);
-    return { time, seasonTemp: seasonTemp(time.yearPhase) };
+    const w = this.state?.world;
+    return { time, seasonTemp: seasonTemp(time.yearPhase) + (w ? climateCold(w.seed, this.tick / TICKS_PER_DAY) : 0) };
   }
 
   weather(): WeatherSnapshot | undefined {
@@ -259,7 +274,7 @@ export class Engine {
       task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
       energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
       partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
-      knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i],
+      knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i], had: s.ills.filter((_, k) => (s.had[i] >>> k) & 1).map((x) => x.name),
       mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
       x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
     };
@@ -283,7 +298,7 @@ export class Engine {
       const c = s.camps[b.camp];
       const herd0 = c && c.left < 0 && c.herd ? `${c.herd.n} ${HERD_NAMES[SPECIES[c.herd.species].key] ?? SPECIES[c.herd.species].name.toLowerCase()}` : undefined;
       const herd = c && c.left < 0 && c.oxen ? (herd0 ? `${herd0}, a yoke of oxen` : 'a yoke of oxen') : herd0;
-      return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: goodsLine(s, b), land: Math.round(landKnownShare(world, b) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', mood: bandMoodWords(s, b, day), crafts: (b.crafts ?? []).map((n, k) => (n ? `${n} ${CRAFT_NAMES[k]}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', '), rule: b.outlaw !== undefined ? 'Outlaws in the woods: they live by what they can take' : b.polity === 'absolute' ? `An absolute monarchy${b.leaderName ? `, ${b.leaderName}` : ''}: a standing army behind the throne` : b.polity === 'feudal' ? `A feudal lordship${b.leaderName ? `, Lord ${b.leaderName}` : ''}${b.tributaries ? ` with ${b.tributaries} vassal peoples` : ''}` : b.polity === 'crown' ? `A crown ruling through officials${b.leaderName ? `, ${b.leaderName}` : ''}` : b.polity === 'empire' ? `An empire${b.leaderName ? `, Emperor ${b.leaderName}` : ''}${b.tributaries ? ` over ${b.tributaries} peoples` : ''}` : b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'republic' ? 'A republic: the assembly makes the law' : b.polity === 'riders' ? `Horse lords${b.leaderName ? ` under ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', ties: bandTies(s, b), estates: estateLine(s, b), faith: faithLine(s, b), faithId: b.faith ?? -1, revealed: b.faith !== undefined && s.faiths[b.faith]?.kind === 'revealed', rulers: (b.reigns ?? []).slice(-4).map((r) => `${r.name}${r.heir ? ' (heir)' : ''} from year ${Math.floor(r.from / DAYS_PER_YEAR) + 1}`).join(', '), adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known], next: eraNext(s, b) };
+      return { id: b.id, name: b.name, color: b.color, size, era: bandEra(s, b), herd, leader: b.leader !== undefined && b.leader >= 0 && s.alive[b.leader] && s.band[b.leader] === b.id ? `${s.name[b.leader]} (${temperWord(s, b.leader)})` : '', goods: goodsLine(s, b), land: Math.round(landKnownShare(world, b) * 100), scouts: !!b.party, trek: !!b.move?.long, feud: (b.grudge ?? []).map((g, k) => (g >= 0.8 && s.bands[k] ? s.bands[k].name : '')).filter(Boolean).join(', '), raiding: !!b.war && !b.war.struck, captives: [...Array(s.n).keys()].filter((i) => s.alive[i] && s.band[i] === b.id && s.captive[i] >= 0).length, sick: b.sick?.name ?? '', identity: identity(b.culture, { copper: bandKnows2(b, K2.copper), shrine: bandKnows2(b, K2.shrine), canoe: bandKnows2(b, K2.canoe) }), builds: b.culture?.house ? `${PLAN_NAMES[b.culture.house.plan]} houses of ${WALL_NAMES[b.culture.house.wall]}, ${LAYOUT_NAMES[b.culture.layout ?? 0]}` : '', mood: bandMoodWords(s, b, day), crafts: (b.crafts ?? []).map((n, k) => (n ? `${n} ${CRAFT_NAMES[k]}${n > 1 ? 's' : ''}` : '')).filter(Boolean).join(', '), rule: b.outlaw !== undefined ? 'Outlaws in the woods: they live by what they can take' : b.polity === 'absolute' ? `An absolute monarchy${b.leaderName ? `, ${b.leaderName}` : ''}: a standing army behind the throne` : b.polity === 'feudal' ? `A feudal lordship${b.leaderName ? `, Lord ${b.leaderName}` : ''}${b.tributaries ? ` with ${b.tributaries} vassal peoples` : ''}` : b.polity === 'crown' ? `A crown ruling through officials${b.leaderName ? `, ${b.leaderName}` : ''}` : b.polity === 'empire' ? `An empire${b.leaderName ? `, Emperor ${b.leaderName}` : ''}${b.tributaries ? ` over ${b.tributaries} peoples` : ''}` : b.polity === 'king' ? `A kingdom${b.leaderName ? `, King ${b.leaderName}` : ''}` : b.polity === 'republic' ? 'A republic: the assembly makes the law' : b.polity === 'riders' ? `Horse lords${b.leaderName ? ` under ${b.leaderName}` : ''}` : b.polity === 'temple' ? 'The temple keepers hold the store' : b.league !== undefined ? (b.league === b.id ? 'Head of a market league' : `In the market league of ${s.bands[b.league]?.name ?? '?'}`) : '', ties: bandTies(s, b), estates: estateLine(s, b), faith: faithLine(s, b), faithId: b.faith ?? -1, revealed: b.faith !== undefined && s.faiths[b.faith]?.kind === 'revealed', house: houseLine(s, b), rulers: (b.reigns ?? []).slice(-4).map((r) => `${r.name}${r.heir ? ' (heir)' : ''} from year ${Math.floor(r.from / DAYS_PER_YEAR) + 1}`).join(', '), adults, children: size - adults, x: c?.x ?? 0, y: c?.y ?? 0, known: [...b.known], next: eraNext(s, b) };
     }).filter((b) => b.size > 0);
     return { day, bands, annals: s.annals, events: s.events.slice(-40).map((e) => ({ ...e })), bandEvents: s.bands.map((b) => (bands.some((x) => x.id === b.id) ? (s.bandEvents[b.id] ?? []).map((e) => ({ ...e })) : [])), marks: s.marks.map((m) => ({ ...m })), paths: withPaths ? pathList(s) : undefined, routes: routeList(s), territory: withTerritory ? { cols: Math.ceil(world.width / TERR), cell: TERR, owner: s.territory.slice() } : undefined };
   }

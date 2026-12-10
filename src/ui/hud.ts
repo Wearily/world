@@ -90,7 +90,7 @@ export class Hud {
     const b = this.band();
     if (this.open === 'knowledge') return `k${b?.id}:${b?.known.join(',')}:${b?.adults}:${b?.children}`;
     if (this.open === 'chronicle') { const ev = (b && d.bandEvents?.[b.id]) || d.events; return `c${b?.id}:${ev.length}:${ev[ev.length - 1]?.day}:${ev[ev.length - 1]?.text}:${d.annals?.length}`; }
-    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.ties}/${x.faith}/${x.estates}/${x.rulers}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
+    return `b${d.bands.map((x) => `${x.id}/${x.adults}/${x.children}/${x.known.filter((k) => k >= 0).length}/${x.era}/${x.herd ?? ''}/${x.leader}/${x.goods}/${x.feud}/${x.captives}/${x.raiding}/${x.scouts}/${x.trek}/${x.sick}/${x.identity}/${x.builds}/${x.rule}/${x.ties}/${x.faith}/${x.estates}/${x.house}/${x.rulers}/${x.mood}/${x.crafts}/${JSON.stringify(x.next)}`).join(',')}`;
   }
 
   // ── open / close ──────────────────────────────────────────────────────────
@@ -211,9 +211,10 @@ export class Hud {
     Object.assign(cv.style, { width: '100%', height: `${H * S2}px`, imageRendering: 'pixelated', display: 'block' });
     const g = cv.getContext('2d')!;
     const peak = Math.max(...a.map((x) => x.people), 1);
-    // hard years, marked along the top: war (many killed), plague (many sick dead), famine (many starved)
-    const hard = (y: (typeof a)[number]) => ((y.killed ?? 0) >= 3 ? 'war' : (y.ill ?? 0) >= 4 ? 'plague' : (y.starved ?? 0) >= 4 ? 'famine' : '');
-    const MARK: Record<string, string> = { war: '#9a3a2a', plague: '#6a4a8a', famine: '#8a6a2a' };
+    // hard years, marked along the top: war (many killed), plague (many sick dead), famine (many
+    // starved, or harvests failed in many homes), cold (a cold spell, a year without a summer)
+    const hard = (y: (typeof a)[number]) => ((y.killed ?? 0) >= 3 ? 'war' : (y.ill ?? 0) >= 4 ? 'plague' : (y.starved ?? 0) >= 4 || (y.lean ?? 0) >= 3 ? 'famine' : y.cold ? 'cold' : '');
+    const MARK: Record<string, string> = { war: '#9a3a2a', plague: '#6a4a8a', famine: '#8a6a2a', cold: '#5a7a9a' };
     const strip = 5, top = 5, base = H - strip - 1;
     for (let x = 0; x < W; x++) {
       const k = Math.round((x / (W - 1)) * (a.length - 1)), y = a[k];
@@ -229,7 +230,8 @@ export class Hud {
       const r = cv.getBoundingClientRect();
       const k = Math.max(0, Math.min(a.length - 1, Math.round(((e.clientX - r.left) / r.width) * (a.length - 1)))), y = a[k];
       const deaths = [(y.killed ?? 0) ? `${y.killed} killed` : '', (y.ill ?? 0) ? `${y.ill} died of sickness` : '', (y.starved ?? 0) ? `${y.starved} starved` : ''].filter(Boolean).join(', ');
-      this.showTip(cv, [`Year ${y.year}`, `${y.people} people in ${y.bands} band${y.bands === 1 ? '' : 's'}`, `The most settled: ${ERA_LABELS[y.era] ?? 'Band'}`, ...(deaths ? [deaths] : [])]);
+      const year = [y.cold === 2 ? 'a year without a summer' : y.cold ? 'a cold year' : '', y.lean ? `harvests failed in ${y.lean} home${y.lean === 1 ? '' : 's'}` : ''].filter(Boolean).join('; ');
+      this.showTip(cv, [`Year ${y.year}`, `${y.people} people in ${y.bands} band${y.bands === 1 ? '' : 's'}`, `The most settled: ${ERA_LABELS[y.era] ?? 'Band'}`, ...(deaths ? [deaths] : []), ...(year ? [year[0].toUpperCase() + year.slice(1)] : [])]);
     };
     cv.onmouseleave = () => this.hideTip();
     const last = a[a.length - 1];
@@ -262,6 +264,7 @@ export class Hud {
           b.ties ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.ties) : el('div', {}),
           b.faith ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.faith) : el('div', {}),
           b.estates ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.estates) : el('div', {}),
+          b.house ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, b.house) : el('div', {}),
           b.rulers.includes(',') ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `${b.era >= 4 ? 'Rulers' : 'Leaders'}: ${b.rulers}`) : el('div', {}),
           b.mood ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Mood: ${b.mood}`) : el('div', {}),
           b.crafts ? el('div', { font: `${T.small} ${font}`, color: UI.textSoft }, `Specialists: ${b.crafts}`) : el('div', {}),
