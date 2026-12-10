@@ -303,6 +303,8 @@ export interface Band {
   range: Uint8Array;
   /** pressure to leave (0..1, remembered over a season), scouts out, their last word, when last sent */
   stress?: number;
+  /** the day a beast last killed one of them (the children are kept close for a few years after) */
+  beastDay?: number;
   /** the last year its harvest failed (less than about half a crop), and the last lean year it ate its seed grain */
   lean?: number; seedEaten?: number;
   party?: { members: number[]; tx: number; ty: number; start: number; bx: number; by: number; best: number; back: boolean; dir: string } | null;
@@ -2940,7 +2942,9 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   // predators: a hungry big hunter may go for someone alone, away from the fire
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
     // picked out: someone on their own away from camp, by a hungry beast near (a man-eater hardly needs to be hungry)
-    if ((tickNow + i) % DECIDE_EVERY === 0 && (!c || Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 5) && s.task[i] !== Task.Hunt && s.task[i] !== Task.Raid) {
+    // after a beast has killed one of them, the children are kept close for a few years
+    const wary = s.age[i] < 12 * YEAR && (s.bands[s.cur]?.beastDay ?? -1e9) > day - 3 * DAYS_PER_YEAR;
+    if (!wary && (tickNow + i) % DECIDE_EVERY === 0 && (!c || Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 5) && s.task[i] !== Task.Hunt && s.task[i] !== Task.Raid) {
       let cand = -1;
       near(fauna, s.x[i], s.y[i], 10, (j, d2) => {
         const sp = SPECIES[fauna.species[j]], st = fauna.state[j];
@@ -2966,7 +2970,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
       let company = 0;
       for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && Math.abs(s.x[j] - s.x[i]) < 3 && Math.abs(s.y[j] - s.y[i]) < 3) company++;
       const fireNear = c && c.fire > 0 && Math.hypot(c.x - s.x[i], c.y - s.y[i]) < 6;
-      const chance = stalked ? 0.3 : (company >= 2 ? 0.0005 : 0.004) * (fireNear ? 0.2 : 1) * (night ? 2 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
+      const chance = stalked ? 0.3 : (company >= 2 ? 0.0005 : 0.004) * (fireNear ? 0.2 : 1) * (night ? 2 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1) * (wary ? 0.3 : 1);
       if (s.rng() < per(chance)) {
         const sp = SPECIES[fauna.species[threat]], beast = sp.name.toLowerCase();
         const harm = Math.min(0.85, 0.22 + sp.mass / 320) * (s.age[i] < 12 * YEAR ? 1.3 : 1);
@@ -3006,6 +3010,7 @@ function maneater(s: Society, fauna: Fauna, j: number, victim: number, day: numb
   fauna.energy[j] = 1;
   fauna.maneater[j] = Math.min(255, fauna.maneater[j] + 1);
   const b = s.bands[s.band[victim]];
+  if (b) b.beastDay = day;
   if (first(s, 'beastKill')) event(s, day, `A ${beast} killed ${s.name[victim]}${s.age[victim] < ADULT ? ', a child,' : ''} away from the fire. They will not walk alone so far again.`);
   if (fauna.maneater[j] >= 2 && b) {
     b.maneater = fauna.uid[j];
@@ -5106,7 +5111,7 @@ function epidemics(s: Society, w: WorldData, day: number) {
     if (r() < p) catchSickness(s, b, null, day);
     // the marsh fever rises in the summer heat round warm marshes, most years (the children who
     // have not had it yet keep it going)
-    else if (c && phaseNow > 0.35 && phaseNow < 0.7 && day % 5 === b.id % 5 && r() < 0.06 && marshy(w, c)) catchSickness(s, b, null, day, true);
+    else if (c && phaseNow > 0.35 && phaseNow < 0.7 && day % 5 === b.id % 5 && marshy(w, c) && r() < 0.06) catchSickness(s, b, null, day, true);
   }
   // healing herbs: found by those who nurse the sick, or by long-practised gatherers
   for (const b of s.bands) {
