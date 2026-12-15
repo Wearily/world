@@ -67,8 +67,9 @@ async function start() {
     return;
   }
 
-  // /global/: the island everyone shares, run by the server (src/global.ts); here only watched
-  const GLOBAL = /\/global\/?$/.test(location.pathname);
+  // the global island's page (global/index.html: <html data-mode="global">, served at /global/,
+  // and at / by the server): the island everyone shares, run by the server (src/global.ts); here only watched
+  const GLOBAL = document.documentElement.dataset.mode === 'global';
   let liveStatus: GlobalStatus = { state: 'connecting' };
 
   // Phase 2 is nature only: the throwaway tribe/settlement demos show with ?humans=1

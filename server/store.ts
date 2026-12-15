@@ -1,5 +1,7 @@
-// Where the global world is kept between restarts: a gzipped save on disk (a Railway volume in
-// production), rotated, with a copy kept from before every new build or migration touches it.
+// Where the global world is kept between restarts. Two stores with one shape: Postgres
+// (server/db.ts, used whenever DATABASE_URL is set) and, without a database, gzipped files on disk
+// (a Railway volume, or ./data locally), rotated, with a copy kept from before every new build or
+// migration touches the world.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { gzip, gunzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -9,7 +11,31 @@ const gz = promisify(gzip);
 
 export interface Meta { build: string; saveVersion: number; tick: number; savedAt: string; seed: string }
 
-export class Store {
+export interface WorldStore {
+  /** where saves go, for the log and /health */
+  readonly kind: 'postgres' | 'files';
+  /** the latest save's meta, or null when there is none */
+  meta(): Promise<Meta | null>;
+  /** the latest save that unzips (an older one if the latest is damaged), or null for a new world. Throws if the store can't be read. */
+  load(): Promise<Uint8Array | null>;
+  /** keep the latest save as it is: new code changes the world from here on, so this is the way back */
+  backup(why: string): Promise<void>;
+  /** write a save; returns its zipped size */
+  save(bytes: Uint8Array, meta: Meta, fast?: boolean): Promise<number>;
+  close(): Promise<void>;
+}
+
+/** The latest save on disk, still zipped, with its meta (to move a volume's world into the database). */
+export function readSaveFile(dir: string): { gz: Buffer; meta: Meta | null } | null {
+  const f = join(dir, 'world.bin.gz');
+  if (!existsSync(f)) return null;
+  let meta: Meta | null = null;
+  try { meta = JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8')) as Meta; } catch { /* no meta */ }
+  return { gz: readFileSync(f), meta };
+}
+
+export class FileStore implements WorldStore {
+  readonly kind = 'files' as const;
   readonly dir: string;
   readonly keep: number;
   readonly keepBackups: number;
@@ -20,12 +46,12 @@ export class Store {
   private file(k: number) { return join(this.dir, k ? `world.${k}.bin.gz` : 'world.bin.gz'); }
   private get metaFile() { return join(this.dir, 'world.json'); }
 
-  meta(): Meta | null {
+  async meta(): Promise<Meta | null> {
     try { return JSON.parse(readFileSync(this.metaFile, 'utf8')) as Meta; } catch { return null; }
   }
 
   /** The latest save that unzips (an older one if the latest is damaged), or null for a new world. */
-  load(): Uint8Array | null {
+  async load(): Promise<Uint8Array | null> {
     for (let k = 0; k < this.keep; k++) {
       if (!existsSync(this.file(k))) continue;
       try { return new Uint8Array(gunzipSync(readFileSync(this.file(k)))); } catch (e) { console.error(`store: ${this.file(k)} unreadable`, e); }
@@ -37,8 +63,8 @@ export class Store {
    * Keep the save as it was before a new build (or a migration) runs on it: backups/<time>-<old build>-v<version>.bin.gz.
    * New code changes the world from here on, so this is the way back.
    */
-  backup(why: string) {
-    const m = this.meta();
+  async backup(why: string) {
+    const m = await this.meta();
     if (!m || !existsSync(this.file(0))) return;
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${m.build.slice(0, 7)}-v${m.saveVersion}-${why}.bin.gz`;
     copyFileSync(this.file(0), join(this.dir, 'backups', name));
@@ -58,4 +84,6 @@ export class Store {
     writeFileSync(this.metaFile, JSON.stringify(meta, null, 1));
     return z.length;
   }
+
+  async close() { /* nothing open */ }
 }

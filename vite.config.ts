@@ -6,6 +6,6 @@ import { resolve } from 'node:path';
 export default defineConfig({
   base: '/',
   worker: { format: 'es' },
-  define: { __BUILD__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev') },
+  define: { __BUILD__: JSON.stringify(process.env.GITHUB_SHA ?? process.env.RAILWAY_GIT_COMMIT_SHA ?? 'dev') },
   build: { rollupOptions: { input: { main: resolve(import.meta.dirname, 'index.html'), global: resolve(import.meta.dirname, 'global/index.html') } } },
 });
