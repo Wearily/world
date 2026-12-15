@@ -7,9 +7,13 @@ import type { WorldData } from './sim/worldgen';
 
 declare const __BUILD__: string;
 
-/** ws(s)://host of the global server: ?server=, else the build's VITE_GLOBAL_SERVER, else a local one. */
+/**
+ * ws(s)://host of the global server: ?server=, else the build's VITE_GLOBAL_SERVER (the static
+ * site on GitHub Pages), else a local server under `npm run dev`, else the server this page came from.
+ */
 export function serverUrl(params: URLSearchParams): string {
-  const s = params.get('server') || (import.meta.env.VITE_GLOBAL_SERVER as string | undefined) || 'ws://localhost:8787';
+  const s = params.get('server') || (import.meta.env.VITE_GLOBAL_SERVER as string | undefined)
+    || (import.meta.env.DEV ? 'ws://localhost:8787' : location.origin.replace(/^http/, 'ws'));
   return s.replace(/\/+$/, '');
 }
 

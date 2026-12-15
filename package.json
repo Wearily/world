@@ -17,12 +17,14 @@
     "server": "node --import ./scripts/ts-hook.mjs server/index.ts"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "pixi.js": "^8.23.0",
     "simplex-noise": "^4.0.3",
     "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.1",
     "playwright": "^1.65.1",
     "typescript": "^7.0.2",
