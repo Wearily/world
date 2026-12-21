@@ -19,7 +19,7 @@
 // Every person keeps a short log of what they did and why, for the inspector.
 
 import { Biome, isWater } from './biomes';
-import { type Culture, type Land, Layout, PLAN_NAMES, ROOF_NAMES, STOREY, WALL_NAMES, townForm, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
+import { type Culture, type Land, Layout, Wall, PLAN_NAMES, ROOF_NAMES, STOREY, WALL_NAMES, townForm, chooseHouse, chooseLayout, driftWays, encodeForm, forkCulture, landAround, markWay, newCulture, wayBias, W as WAY } from './culture';
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, DAY_SCALE, TICKS_PER_DAY, TICKS_PER_SECOND, seasonTemp } from './clock';
 import { climateCold, coldSpell, dimYear } from './climate';
 import { graze as grazeEco, isFrozen, type Ecology } from './ecology';
@@ -139,6 +139,12 @@ export interface Camp {
   herd?: { species: number; n: number; fed?: number };
   /** a yoke of oxen kept to pull the ard and the cart beside a herd of another kind (raised from a calf or traded) */
   oxen?: boolean;
+  /** a home left standing in stone or brick (set once it has stood empty a year): whose it was, a town or a village, and what its ruins still show (RUIN_LORE keys) */
+  ruin?: { of: string; town: boolean; lore: string[] };
+  /** a home made in another people's ruins: whose they were, and what can still be learned from them */
+  oldLore?: { of: string; keys: string[] };
+  /** burned to the ground by a conqueror (their name): its people fled */
+  razed?: string;
 }
 
 export interface LogEntry { day: number; text: string }
@@ -779,7 +785,16 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
     home.structures = home.structures.filter((t) => !lasting(t.kind));
     home.base = false;
     const houses = c.structures.some((t) => t.kind === 'house') ? 'houses' : 'pit houses';
-    if (home.band !== s.cur) {
+    if (home.band !== s.cur && home.ruin && away >= 10 * DAYS_PER_YEAR) {
+      // long empty: the roofs are gone, but the walls stand; what they show can be learned again
+      const r = home.ruin;
+      event(s, day, home.razed
+        ? `They settled among the ruins of ${r.of}'s ${r.town ? 'town' : 'village'}, burned by ${home.razed} ${Math.round(away / DAYS_PER_YEAR)} years before, and set about roofing the old walls.`
+        : `They settled among the ruins of the ${r.town ? 'town' : 'village'} ${r.of} had left ${Math.round(away / DAYS_PER_YEAR)} years before, and set about roofing the old walls.`);
+      const keys = r.lore.filter((k) => !bt(s.bands[s.cur], k));
+      if (keys.length) c.oldLore = { of: r.of, keys };
+      for (const t of c.structures) if (t.kind !== 'field') t.progress = Math.min(t.progress, 0.85);
+    } else if (home.band !== s.cur) {
       event(s, day, `They moved into the empty ${houses} that ${s.bands[home.band]?.name ?? 'another band'} had left, and set about mending them.`);
       for (const t of c.structures) if (t.kind !== 'field') t.progress = Math.min(t.progress, 0.85);
     } else event(s, day, `They came home to their ${houses}.`);
@@ -2631,6 +2646,7 @@ function adoptNearby(s: Society, c: Camp, day: number) {
   }
   c.structures.push(...taken);
   if (roofs.length || taken.some((t) => t.kind === 'field')) c.base = true;
+  if (from?.ruin && from.band !== s.cur && !c.oldLore) { const keys = from.ruin.lore.filter((k) => !bt(s.bands[s.cur], k)); if (keys.length) c.oldLore = { of: from.ruin.of, keys }; }
   if (!roofs.length && from?.band === s.cur) return; // their own old racks and plots: nothing to tell
   const what = roofs.length ? `${roofs.length > 1 ? `${roofs.length} empty houses` : 'an empty house'}` : 'the empty fields and stores';
   event(s, day, `They took over ${what} beside their camp${from && from.band !== s.cur ? `, left by ${s.bands[from.band]?.name ?? 'another band'}` : ''}.`);
@@ -4238,6 +4254,16 @@ function techDaily(s: Society, w: WorldData, fauna: Fauna, day: number) {
       const p = rule.rate(x);
       if (p > 0 && r() < p * s.pace * (bt(b, 'school') ? 1.3 : 1) * (bt(b, 'printing') ? 1.25 : 1) * (bt(b, 'science') ? 1.4 : 1) * (1 + 0.12 * (b.crafts?.[CRAFT.scholar] ?? 0))) learnT(s, who, rule.key, day, rule.how(x));
     }
+    // living in another people's ruins: in a decade or so, what their walls show is learned again
+    if (c.oldLore) {
+      for (const [key, how] of RUIN_LORE) {
+        if (!c.oldLore.keys.includes(key) || bt(b, key)) continue;
+        if ((key === 'writing' && !knowsKey('tally')) || (key === 'aqueduct' && !bt(b, 'streets'))) continue;
+        if (r() < s.pace / (12 * DAYS_PER_YEAR)) learnT(s, who, key, day, how(c.oldLore.of));
+      }
+      c.oldLore.keys = c.oldLore.keys.filter((k) => !bt(b, k));
+      if (!c.oldLore.keys.length) c.oldLore = undefined;
+    }
     // what the knowledge raises
     const place = (k: StructureKind, r0: number, r1: number, gap: number, ok?: (t: number) => boolean) => {
       if (c.structures.some((t) => t.kind === k)) return;
@@ -4733,6 +4759,9 @@ function submit(s: Society, a: Band, b: Band, day: number) {
   for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war');
   addGrudge(s, b, a.id, 0.5);
   shiftAffinity(s, a.id, b.id, -0.15);
+  // blood to avenge, or a holy war: a hard ruler may burn the place instead of taking tribute
+  const grudge = Math.min(3, a.grudge?.[b.id] ?? 0);
+  if (s.rng() < (0.02 + 0.08 * grudge + (holyWar(s, a, b) ? 0.25 : 0)) * Math.max(0, 0.8 * (1 + leadTemper(s, a))) && raze(s, a, b, bc, day)) return;
   const nb = bandSize(s, b.id), na = bandSize(s, a.id);
   if (nb <= 30 && nb <= na * 0.35 && bandEra(s, b) < 4) {
     event(s, day, `${a.name} took the land of ${b.name}; its ${nb} people were brought to live under ${a.leaderName ?? 'their rulers'}.`);
@@ -4745,6 +4774,68 @@ function submit(s: Society, a: Band, b: Band, day: number) {
   for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
   event(s, day, `${b.name} submitted to ${a.name} and will send tribute every harvest.`);
   crisis(s, b, 'conquest', day);
+}
+
+/**
+ * Razed: the beaten town is burned from end to end and plundered; the young women and children the
+ * army can drive off are taken as captives, and everyone else flees to the friendliest people within
+ * reach, who take up their grudge. The home is left to fall into ruin (the stone stands roofless).
+ * Returns false (no razing) when there is nowhere for the survivors to go.
+ */
+function raze(s: Society, a: Band, b: Band, bc: Camp, day: number): boolean {
+  const W = a.war;
+  if (!W) return false;
+  const r = s.rng;
+  // where the survivors can go: a people not under the conqueror, that does not hate them
+  let to: Band | null = null, best = -Infinity;
+  for (const o of s.bands) {
+    if (o.id === a.id || o.id === b.id || o.outlaw || o.overlord === a.id || !bandSize(s, o.id)) continue;
+    const oc = campOf(s, o);
+    if (!oc) continue;
+    const d = Math.hypot(oc.x - bc.x, oc.y - bc.y), aff = b.affinity[o.id] ?? 0;
+    if (d > 90 || aff < -0.1 || (a.allies ?? []).includes(o.id)) continue;
+    const sc = aff - d / 200;
+    if (sc > best) { best = sc; to = o; }
+  }
+  if (!to) return false;
+  // fire from end to end
+  const lit = bc.structures.filter((t) => catches(t) > 0 && t.progress >= 0.3);
+  let burnt = 0;
+  const dead: string[] = [];
+  for (let k = 0; k < 4 && lit.length; k++) {
+    const at = lit[Math.floor(r() * lit.length)];
+    const f = burn(s, b, bc, at.x, at.y, 0.9, day, 0.06);
+    burnt += f.burnt; dead.push(...f.dead);
+  }
+  for (const t of bc.structures) if (durable(t) > 0 && t.progress < 0.45) t.progress = 0.45; // the roofs went; the stone stands
+  if (b.records?.length) b.records.splice(0, Math.ceil(b.records.length * 0.7));
+  // the store and the goods carried off
+  W.loot.food += (bc.food + bc.dried) * 0.6; bc.food *= 0.4; bc.dried *= 0.4;
+  const gb = goodsOf(bc);
+  for (const k of GOOD_KEYS) { const m = gb[k] * 0.6; gb[k] -= m; W.loot.goods[k] += m; }
+  // captives: young women and children not at the breast
+  const pool = members(s, b.id).filter((i) => s.alive[i] && s.health[i] > 0.3 && s.captive[i] < 0 && s.age[i] >= 4 * YEAR && (s.age[i] < 13 * YEAR || (s.sex[i] === 0 && s.age[i] < 30 * YEAR)));
+  const nTake = Math.min(pool.length, Math.round(bandSize(s, b.id) * 0.15));
+  for (let k = 0; k < nTake; k++) {
+    const c = pool.splice(Math.floor(r() * pool.length), 1)[0];
+    const p = s.partner[c];
+    if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+    s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
+    s.standing[c] = Math.min(s.standing[c], -0.2);
+    set(s, c, Task.Return, `Taken captive by ${a.name}`);
+    log(s, c, day, `Taken captive when ${a.name} burned our town.`);
+    feel(s, c, EMOTE.Grief, 1);
+  }
+  const fled = bandSize(s, b.id);
+  bc.razed = a.name;
+  for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
+  event(s, day, `${a.name} razed ${b.name}: ${burnt} ${burnt === 1 ? 'building' : 'buildings'} burned${dead.length ? `, and ${dead.join(' and ')} with them` : ''}${nTake ? `, ${nTake} ${nTake === 1 ? 'was' : 'were'} carried off` : ''}, and the ${fled} left alive fled to ${to.name}.`);
+  joinBand(s, b, to, day, `Our town was burned by ${a.name}; we fled to ${to.name}.`);
+  // those who took them in remember who did it
+  addGrudge(s, to, a.id, 1.2);
+  shiftAffinity(s, a.id, to.id, -0.3);
+  crisis(s, to, 'conquest', day);
+  return true;
 }
 
 /** A siege day: the walls hold, the store runs down, the army eats what it carried. */
@@ -5953,15 +6044,56 @@ function claimable(s: Society, o: Camp): boolean {
 }
 
 /**
+ * How long the shell of a building outlasts its roof, in years from half fallen to gone (0: it all
+ * goes in a few years, like daub, timber, reed and turf). Stone stands for centuries, mud brick
+ * melts in a lifetime or two.
+ */
+function durable(t: Structure): number {
+  if (t.kind === 'house' || t.kind === 'longhouse') { const m = t.style === undefined ? -1 : (t.style >> 2) & 7; return m === Wall.Stone ? 250 : m === Wall.Mud ? 80 : 0; }
+  return t.kind === 'temple' || t.kind === 'wall' || t.kind === 'castle' || t.kind === 'monastery' || t.kind === 'harbour' || t.kind === 'well' || t.kind === 'shrine' ? 250
+    : t.kind === 'market' || t.kind === 'smithy' || t.kind === 'kiln' || t.kind === 'mill' ? 60 : 0;
+}
+
+/** What a people can still learn from another's ruins: what stands in stone (tech key, how it is learned there). */
+const RUIN_LORE: [string, (of: string) => string][] = [
+  ['walls', (of) => `learned to raise walls of fitted stone from the old walls ${of} left standing`],
+  ['streets', (of) => `laid out streets along the paved ways ${of} left among the ruins`],
+  ['temple', (of) => `raised a temple on the footings of the one ${of} built`],
+  ['terraces', (of) => `built up the old terraces ${of} had cut into the hillside`],
+  ['irrigation', (of) => `cleared the channels ${of} had dug and brought water to the fields again`],
+  ['writing', (of) => `puzzled out the marks ${of} had cut into the old stones`],
+  ['aqueduct', (of) => `mended the water channel that ran into the ruins of ${of}`],
+];
+
+/** The ruins of a home left a year: whose it was, and what it shows (what they knew when they left). */
+function markRuin(s: Society, o: Camp) {
+  const b = s.bands[o.band];
+  const lore = RUIN_LORE.map(([key]) => key).filter((key) => { const d = b?.known?.[T[key]] ?? -1; return d >= 0 && d <= o.left; });
+  const town = o.structures.some((t) => (t.kind === 'temple' || t.kind === 'market' || t.kind === 'wall' || t.kind === 'castle') && durable(t) > 0);
+  o.ruin = { of: b?.name ?? 'an older people', town, lore };
+}
+
+/**
  * Once a day: homes nobody lives in fall to ruin. After a year empty, fields go back to grass within
- * about a year more; roofs and walls slump, and in about five years more they are gone.
+ * about a year more; roofs slump, and daub, timber, reed and turf are gone in about five years
+ * more. Stone and brick lose their roofs too, but the walls stand roofless for a lifetime (brick)
+ * or centuries (stone): ruins a later people may settle in (`oldLore`).
+ * A band with nobody left leaves its home as it stands.
  */
 function ruins(s: Society, day: number) {
+  for (const b of s.bands) {
+    const c = s.camps[b.camp];
+    if (c && c.band === b.id && c.left < 0 && bandSize(s, b.id) === 0) { c.left = day; c.fire = 0; }
+  }
   for (const o of s.camps) {
     if (o.left < 0 || !o.structures.length) continue;
     const away = day - o.left;
     if (away < DAYS_PER_YEAR) continue;
-    for (const t of o.structures) if (lasting(t.kind)) t.progress -= t.kind === 'field' ? 1 / DAYS_PER_YEAR : 1 / (6 * DAYS_PER_YEAR);
+    if (!o.ruin && o.structures.some((t) => durable(t) > 0)) markRuin(s, o);
+    for (const t of o.structures) if (lasting(t.kind)) {
+      const yrs = durable(t);
+      t.progress -= t.kind === 'field' ? 1 / DAYS_PER_YEAR : yrs && t.progress <= 0.5 ? 0.3 / (yrs * DAYS_PER_YEAR) : 1 / (6 * DAYS_PER_YEAR);
+    }
     const before = o.structures.length;
     o.structures = o.structures.filter((t) => !lasting(t.kind) || t.progress > 0.2);
     if (before && !o.structures.some((t) => lasting(t.kind))) o.base = false;
@@ -6728,7 +6860,8 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const settled = bandKnows(s, K.pitHouse) || cold > 0.1;
   if (settled && !c.base) for (const o of s.camps) {
     if (o.left < 0 || !o.base || o.band === s.cur || !claimable(s, o)) continue;
-    const houses = o.structures.filter((t) => (t.kind === 'house' || t.kind === 'pithouse') && t.progress > 0.4).length;
+    // roofless stone and brick count too: the walls are the hard part
+    const houses = o.structures.filter((t) => (t.kind === 'house' || t.kind === 'pithouse') && (t.progress > 0.4 || durable(t) > 0)).length;
     if (!houses) continue;
     const d = Math.hypot(o.x - c.x, o.y - c.y);
     if (d < 4 || d > 60 || landAt(s.bands[s.cur], o.x, o.y) < 1 || !reachable(w, c.x, c.y, o.x, o.y, START_KNOWLEDGE)) continue;
@@ -6860,7 +6993,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { reign, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

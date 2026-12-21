@@ -10,7 +10,7 @@ import { TILE } from './constants';
 import { COL, Painter, hex } from './sprites/painter';
 import { animalFrames } from './sprites/animals';
 import { buildingTexture } from './sprites/buildings';
-import { houseArt } from './sprites/houses';
+import { houseArt, ruinArt, ruinBlock } from './sprites/houses';
 
 // ── art ─────────────────────────────────────────────────────────────────────
 const tex = new Map<string, Texture>();
@@ -611,6 +611,25 @@ export class CampLayer {
           const fallow = !!st.fallow;
           const stubble = !fallow && st.progress === 0 && g === 0 && c.age > 20;
           add(art(`field:${sown}:${g}:${stubble}:${fallow}`, () => field(st.progress === 0 && (stubble || fallow) ? 1 : sown, g, stubble, fallow)), px, py + 16, -1e6 + py - 1);
+        } else if ((st.kind === 'house' || st.kind === 'longhouse') && !c.active && st.progress <= 0.55) {
+          // fallen in: the roof gone, the walls standing as high as is left of them
+          const long = st.kind === 'longhouse', vr = Math.floor(hash2(Math.round(st.x * 4), Math.round(st.y * 4), 77) * 4);
+          const h = Math.round(Math.max(0, Math.min(1, (st.progress - 0.2) / 0.3)) * 4) / 4;
+          add(art(`ruin:${st.style ?? 0}:${long}:${vr}:${h}`, () => ruinArt(st.style ?? 0, long, vr, h)), px, py + 8, py + 8);
+        } else if (st.kind === 'wall' && !c.active && st.progress <= 0.55) {
+          // a fallen wall: the ring still there, broken through in many places
+          const R = (st.radius ?? 6) * TILE, n = Math.max(14, Math.round((Math.PI * 2 * R) / 9));
+          for (let k = 0; k < n; k++) {
+            if (hash2(c.id, k, 141) < 0.35 + (0.5 - st.progress)) continue;
+            const a = (k / n) * Math.PI * 2;
+            add(art('wallseg', wallSeg), px + Math.cos(a) * R, py + Math.sin(a) * R * 0.8, py + Math.sin(a) * R * 0.8, 0.85);
+          }
+        } else if (!c.active && st.progress <= 0.55 && (st.kind === 'temple' || st.kind === 'castle' || st.kind === 'monastery' || st.kind === 'market' || st.kind === 'harbour' || st.kind === 'smithy' || st.kind === 'mill' || st.kind === 'shrine' || st.kind === 'well')) {
+          // the stone buildings of a fallen town: a broken footprint, columns and stubs of wall
+          const big = st.kind === 'temple' || st.kind === 'castle' || st.kind === 'monastery';
+          const wpx = big ? 42 : st.kind === 'shrine' || st.kind === 'well' ? 16 : 28;
+          const cols = st.kind === 'temple' || st.kind === 'market' || st.kind === 'monastery';
+          add(art(`ruinb:${wpx}:${cols}:${c.id % 4}`, () => ruinBlock(wpx, cols, c.id % 4)), px, py + 8, py + 8);
         } else if (st.kind === 'house' || st.kind === 'longhouse') {
           // the band's own form (from its land); old houses without one keep the first daubed roundhouse
           const long = st.kind === 'longhouse', vr = Math.floor(hash2(Math.round(st.x * 4), Math.round(st.y * 4), 77) * 4);

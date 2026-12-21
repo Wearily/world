@@ -439,6 +439,100 @@ describe('the land remembers', () => {
     _test.fields(s, world, eco, c, 12, 5 * 40 + 38, 0.95);
     expect(c.food).toBe(0);
   });
+  it('a dead people\'s stone town stands roofless for centuries; a later band settles in it and finds what it shows', async () => {
+    const { T } = await import('../src/sim/knowledge');
+    const { encodeForm } = await import('../src/sim/culture');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
+    const cb = _test.campOf(s, b)!;
+    cb.band = b.id; cb.base = true;
+    const stone = encodeForm({ plan: 0, wall: 2, roof: 0 }), daub = encodeForm({ plan: 0, wall: 0, roof: 0 });
+    cb.structures = [
+      { kind: 'house', x: cb.x + 3, y: cb.y, progress: 1, angle: 0, style: stone },
+      { kind: 'house', x: cb.x - 3, y: cb.y, progress: 1, angle: 0, style: stone },
+      { kind: 'house', x: cb.x, y: cb.y + 3, progress: 1, angle: 0, style: daub },
+      { kind: 'wall', x: cb.x, y: cb.y, progress: 1, angle: 0, radius: 7 },
+    ];
+    b.known[T.walls] = 50; b.known[T.streets] = 60;
+    // everyone of b dies: the town is left as it stands
+    for (let i = 0; i < s.n; i++) if (s.band[i] === b.id) s.alive[i] = 0;
+    s.rosterDirty = true;
+    expect(_test.bandSize(s, b.id)).toBe(0);
+    _test.ruins(s, 100);
+    expect(cb.left).toBe(100);
+    for (let d = 101; d < 100 + 40 * 40; d++) _test.ruins(s, d);
+    // forty years on: the daub house is gone, the stone walls stand roofless
+    expect(cb.structures.some((t) => t.style === daub)).toBe(false);
+    const left = cb.structures.filter((t) => t.style === stone);
+    expect(left.length).toBe(2);
+    for (const t of left) { expect(t.progress).toBeGreaterThan(0.2); expect(t.progress).toBeLessThanOrEqual(0.5); }
+    expect(cb.ruin).toEqual({ of: b.name, town: true, lore: ['walls', 'streets'] });
+    // a band that moves there takes up the old walls and can learn from them
+    _test.useBand(s, a);
+    _test.foundCamp(s, world, cb.x, cb.y, 0, 100 + 40 * 40, false);
+    const nc = s.camps[s.camp];
+    expect(nc.structures.filter((t) => t.kind === 'house').length).toBe(2);
+    expect(nc.oldLore).toEqual({ of: b.name, keys: ['walls', 'streets'] });
+    expect(s.events.some((e) => e.text.includes('settled among the ruins of the town'))).toBe(true);
+  });
+  it('a conqueror can raze a town: it burns, captives are taken, the rest flee to friends, who take up the grudge', () => {
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
+    for (let k = 0; k < 10; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.8, k % 2, 6 + k);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    expect(s.bands.length).toBe(2);
+    const [a, b] = s.bands;
+    // a third people, friends of b: a few of a's families moved into a band of their own
+    const c = { ...structuredClone(b), id: 2, name: 'Refuge folk', move: null, war: undefined, grudge: [] } as typeof b;
+    s.bands.push(c);
+    c.affinity = [0, 0.6, 0.7];
+    for (const o of s.bands) o.affinity[c.id] = o === c ? 0.7 : 0;
+    b.affinity[c.id] = 0.6;
+    let moved = 0;
+    for (let i = 0; i < s.n && moved < 6; i++) if (s.alive[i] && s.band[i] === a.id && s.age[i] > 20 * 40) { s.band[i] = c.id; moved++; }
+    s.rosterDirty = true;
+    // each in its own camp
+    for (const [k, band] of [[1, b], [2, c]] as const) {
+      s.camps.push({ ...structuredClone(c0), id: s.camps.length, band: band.id, x: c0.x + 15 * k, structures: [], left: -1 }); band.camp = s.camps.length - 1;
+    }
+    const bc = _test.campOf(s, b)!;
+    const { encodeForm } = { encodeForm: (st: number) => st };
+    bc.structures = [0, 1, 2, 3].map((k) => ({ kind: 'house' as const, x: bc.x + 2 * Math.cos(k * 1.6), y: bc.y + 2 * Math.sin(k * 1.6), progress: 1, angle: 0, style: encodeForm(2 << 2) }));
+    bc.structures.push({ kind: 'house', x: bc.x, y: bc.y + 3, progress: 1, angle: 0, style: 0 });
+    bc.food = 100;
+    b.affinity[c.id] = 0.6;
+    a.war = { members: [], target: b.id, kind: 'conquest', start: 10, struck: true, loot: { food: 0, goods: noGoods(), beasts: 0, species: -1 }, supply: 10 } as never;
+    const nb = _test.bandSize(s, b.id), na = _test.bandSize(s, a.id), nc = _test.bandSize(s, c.id);
+    s.cur = a.id;
+    expect(_test.raze(s, a, b, bc, 50)).toBe(true);
+    expect(_test.bandSize(s, b.id)).toBe(0);
+    const taken = _test.bandSize(s, a.id) - na;
+    expect(taken).toBeGreaterThanOrEqual(0);
+    expect(_test.bandSize(s, c.id) + taken).toBeLessThanOrEqual(nc + nb);
+    expect(_test.bandSize(s, c.id)).toBeGreaterThan(nc);
+    expect(bc.left).toBe(50);
+    expect(bc.razed).toBe(a.name);
+    expect(bc.food).toBeLessThan(100);
+    // stone shells stand roofless; the rest burned
+    for (const t of bc.structures) if (t.style === 8) expect(t.progress).toBeGreaterThanOrEqual(0.45);
+    expect(c.grudge?.[a.id]).toBeGreaterThan(0);
+    expect(s.events.some((e) => e.text.includes(`razed ${b.name}`) && e.text.includes(`fled to ${c.name}`))).toBe(true);
+    for (let i = 0; i < s.n; i++) if (s.alive[i]) expect(Number.isFinite(s.health[i])).toBe(true);
+  });
   it('a village burns and builds with the woods nearest home, never below bare', () => {
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);
@@ -518,8 +612,7 @@ describe('alliances', () => {
     const c0 = _test.campOf(s, s.bands[0])!;
     for (let k = 0; k < 40; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, (16 + (k % 18)) * 40);
     computeFamilies(s);
-    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
-    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 41, true);
+    for (let d = 40; d < 400 && s.bands.length < 3; d += 40) { const big = [...s.bands].sort((x, y) => _test.bandSize(s, y.id) - _test.bandSize(s, x.id))[0]; _test.useBand(s, big); _test.maybeSplit(s, world, eco, fauna, big, d, true); }
     expect(s.bands.length).toBe(3);
     const [a, b, c] = s.bands;
     // give each its own settled home a little apart (houses: the hamlet era)

@@ -201,3 +201,103 @@ function rectHouse(wall: number, roof: number, long: boolean, lived: boolean, hi
   p.outline(COL.outline);
   return p;
 }
+
+const MOSS = hex('#6f8a3e'), MOSS2 = hex('#58702f'), FLOOR = hex('#5a5236'), FLOOR2 = hex('#4a4430');
+
+/**
+ * A house whose roof has fallen in: the walls stand roofless and broken, highest at the corners,
+ * grass on the floor inside. `h` is how much stands (1 just fallen … 0 almost gone): stone and brick
+ * ruins (src/sim/people.ts `durable`) stand for centuries, daub and turf slump in a few years.
+ */
+export function ruinArt(style: number, long: boolean, variant: number, h: number): Painter {
+  const plan = style & 3, wall = (style >> 2) & 7;
+  const rect = plan === 1 || long;
+  const W = long ? 48 : rect ? 30 : plan === 2 ? 36 : 30, H = 30;
+  const p = new Painter(W, H);
+  const seed = variant * 7 + 3;
+  const full = Math.max(2, Math.round((rect ? 9 : 10) * Math.max(0.15, Math.min(1, h))));
+  // how high the wall stands at column x (jagged; low at breaches and the old door)
+  const height = (x: number, k: number) => {
+    const r = hash2(x >> 1, k, seed);
+    if (r < 0.12) return 0; // a breach
+    return Math.max(1, Math.round(full * (0.45 + 0.55 * hash2(x >> 2, k + 5, seed))));
+  };
+  const shade = (t: number) => (t < 0.3 ? 0.1 : t < 0.7 ? 0.5 : 0.9);
+  if (rect) {
+    const x0 = 3 + (variant & 1), x1 = W - 4, back = 17, front = 26;
+    // the floor, grassed over
+    for (let y = back; y <= front; y++) for (let x = x0; x <= x1; x++) p.set(x, y, hash2(x, y, seed + 1) < 0.3 ? MOSS2 : hash2(x, y, seed + 2) < 0.5 ? FLOOR : FLOOR2);
+    // the back wall (its inner face, in shade) and the two end walls
+    for (let x = x0; x <= x1; x++) { const hh = height(x, 1); for (let y = back - hh; y <= back; y++) p.set(x, y, wallAt(wall, x, y, 0.95)); }
+    for (const [ex, t] of [[x0, 0.05], [x1, 0.95]] as const) for (let y = back; y <= front; y++) { const hh = Math.max(height(ex, 2 + y), Math.round(full * 0.8)); for (let k = 0; k < hh; k++) p.set(ex, y - k, wallAt(wall, ex, y - k, t)); }
+    // the front wall, lower than it stood, the doorway a gap
+    const door = Math.round(W / 2) - 1;
+    for (let x = x0; x <= x1; x++) {
+      if (x >= door && x <= door + 2) continue;
+      const hh = Math.max(1, Math.round(height(x, 3) * 0.6));
+      for (let y = front - hh; y <= front + 1; y++) p.set(x, y, wallAt(wall, x, y, (x - x0) / (x1 - x0)));
+    }
+  } else {
+    const cx = Math.floor(W / 2), rx = plan === 2 ? 15 : 12, cy = 21, ry = 5;
+    // the floor inside the ring
+    p.ellipse(cx, cy, rx - 1, ry, FLOOR);
+    for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) if (p.alpha(x, y) && hash2(x, y, seed + 1) < 0.35) p.set(x, y, MOSS2);
+    // the ring of wall: the far half shows its inner face, the near half its outer
+    for (let x = cx - rx; x <= cx + rx; x++) {
+      const dx = (x - cx) / rx, off = Math.round(Math.sqrt(Math.max(0, 1 - dx * dx)) * ry);
+      const t = (x - (cx - rx)) / (2 * rx);
+      const hb = height(x, 1);
+      for (let y = cy - off - hb; y <= cy - off; y++) p.set(x, y, wallAt(wall, x, y, 0.95));
+      if (Math.abs(x - cx) <= 2) continue; // the doorway
+      const hf = Math.max(1, Math.round(height(x, 3) * 0.6));
+      for (let y = cy + off - hf; y <= cy + off + 1; y++) p.set(x, y, wallAt(wall, x, y, shade(t) * 0.8));
+    }
+  }
+  // fallen stones and grass along the foot of the walls
+  for (let k = 0; k < 7; k++) {
+    const x = 2 + Math.floor(hash2(k, 11, seed) * (W - 4)), y = 25 + Math.floor(hash2(k, 12, seed) * 4);
+    if (y < H) p.set(x, y, hash2(k, 13, seed) < 0.5 ? wallAt(wall, x, y, 0.5) : MOSS);
+  }
+  p.outline(COL.outline);
+  return p;
+}
+
+/**
+ * The stone buildings of a fallen town (temple, castle, market, smithy, well…): a broken stone
+ * footprint, a few columns or wall stubs still standing, rubble and grass. `w` is its width in px.
+ */
+export function ruinBlock(w: number, columns: boolean, variant: number): Painter {
+  const H = 30, p = new Painter(w, H);
+  const [L, M, D] = WALLS[2];
+  const x0 = 2, x1 = w - 3, back = 17, front = 26;
+  // the paved floor, cracked and grassing over
+  for (let y = back; y <= front; y++) for (let x = x0; x <= x1; x++) {
+    const joint = (y - back) % 3 === 0 || (x + ((y - back) / 3 | 0) * 2) % 5 === 0;
+    p.set(x, y, hash2(x >> 1, y >> 1, variant + 1) < 0.28 ? (hash2(x, y, variant) < 0.5 ? MOSS2 : MOSS) : joint ? D : M);
+  }
+  // the near edge: one low course, broken
+  for (let x = x0; x <= x1; x++) if (hash2(x >> 1, 1, variant + 2) > 0.2) { p.set(x, front, L); p.set(x, front + 1, D); }
+  if (columns) {
+    // a row of columns along the back, some fallen to stumps; whole ones keep their capital
+    const n = Math.max(2, Math.floor((x1 - x0) / 7));
+    for (let k = 0; k < n; k++) {
+      const x = x0 + 1 + Math.round((k * (x1 - x0 - 4)) / Math.max(1, n - 1));
+      const r = hash2(k, 7, variant);
+      const top = r < 0.25 ? back - 2 : r < 0.6 ? back - 6 - Math.round(hash2(k, 8, variant) * 4) : 2;
+      for (let y = top; y <= back; y++) { p.set(x, y, L); p.set(x + 1, y, M); p.set(x + 2, y, D); }
+      if (top <= 2) { p.hline(x - 1, x + 3, top, L); p.hline(x - 1, x + 3, top + 1, D); }
+      else p.set(x + 1, top, D); // a broken top
+    }
+  } else {
+    // stubs of the old walls: the back wall standing to different heights, the ends higher
+    for (let x = x0; x <= x1; x++) {
+      const end = x - x0 < 3 || x1 - x < 3;
+      const hh = hash2(x >> 2, 3, variant) < 0.2 ? 1 : Math.round((end ? 10 : 3) + hash2(x >> 1, 4, variant) * (end ? 4 : 7));
+      for (let y = back - hh; y <= back; y++) p.set(x, y, (y + (x >> 2)) % 3 === 0 ? D : x - x0 < 3 ? L : M);
+    }
+  }
+  // fallen blocks in the grass in front
+  for (let k = 0; k < 5; k++) { const x = x0 + Math.floor(hash2(k, 9, variant) * (x1 - x0)); p.set(x, front + 3, hash2(k, 10, variant) < 0.6 ? M : MOSS); p.set(x + 1, front + 3, D); }
+  p.outline(COL.outline);
+  return p;
+}

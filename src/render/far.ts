@@ -8,6 +8,9 @@ import type { CampSnapshot, SocietySnapshot } from '../sim/protocol';
 import { TILE } from './constants';
 import { BAND_COLORS } from './sprites/tribesman';
 
+/** what stands as a ruin when a home is left (stone and brick shells; see `durable` in people.ts) */
+const RUINS = new Set(['house', 'longhouse', 'temple', 'castle', 'monastery', 'market', 'smithy', 'shrine', 'well', 'mill', 'harbour', 'kiln']);
+
 const SHOW_BELOW = 0.5;
 /** roof colours by roof material (culture.ts Roof), and the walls under them */
 const ROOF = [0xb8954c, 0x6f7e3e, 0xbcae6a, 0xb08454, 0x6e6050];
@@ -51,12 +54,23 @@ export class FarLayer {
           g.rect(x - 20, y - 10, 40, 20).stroke({ width: 3 * k, color: 0x6a4a2c });
         } else if ((t.kind === 'palisade' || t.kind === 'wall') && t.progress > 0.5) {
           g.circle(x, y, (t.radius ?? 6) * TILE).stroke({ width: (t.kind === 'wall' ? 5 : 3) * k, color: t.kind === 'wall' ? 0x8a857c : 0x5e4027 });
+        } else if (t.kind === 'wall' && !c.active && t.progress >= 0.2) {
+          g.circle(x, y, (t.radius ?? 6) * TILE).stroke({ width: 3 * k, color: 0x8a857c, alpha: 0.6 }); // a fallen town wall
+
         }
       }
-      if (!c.active && !c.structures.some((t) => t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse')) continue;
+      if (!c.active && !c.structures.some((t) => t.kind === 'house' || t.kind === 'longhouse' || t.kind === 'pithouse' || RUINS.has(t.kind))) continue;
       for (const t of c.structures) {
-        if (t.progress < 0.5) continue;
         const x = t.x * TILE, y = (t.y + 0.5) * TILE;
+        if (t.progress < 0.5) {
+          // ruins: roofless walls, an outline of grey stone
+          if (!c.active && t.progress >= 0.2 && RUINS.has(t.kind)) {
+            const big = t.kind === 'temple' || t.kind === 'castle' || t.kind === 'monastery' ? 2 : 1;
+            const w = (t.kind === 'longhouse' ? 36 : t.kind === 'house' ? 22 : 12 * big) * k, h = (t.kind === 'house' || t.kind === 'longhouse' ? 10 : 12 * big) * k;
+            g.rect(x - w / 2, y - h, w, h).stroke({ width: 3 * k, color: 0x8a857c });
+          }
+          continue;
+        }
         if (t.kind === 'house' || t.kind === 'longhouse') {
           const st = t.style ?? 0, wall = (st >> 2) & 7, roof = (st >> 5) & 7;
           const w = (t.kind === 'longhouse' ? 36 : 22) * k, h = 16 * k;

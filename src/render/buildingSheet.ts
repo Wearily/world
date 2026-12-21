@@ -7,7 +7,7 @@ import { ERA_NAMES, type Era } from '../sim/roles';
 import { TILE } from './constants';
 import { FARM_STAGES, buildingTexture } from './sprites/buildings';
 import { bakeTribesman } from './sprites/tribesman';
-import { houseArt } from './sprites/houses';
+import { houseArt, ruinArt, ruinBlock } from './sprites/houses';
 
 const S = 3; // display scale
 const PAGE_W = 1400;
@@ -110,7 +110,7 @@ export function showBuildingSheet(app: Application) {
 /** Debug page (?houses): every house form a people can build (plan × wall × roof), house and hall, at 3×. */
 export function showHouseSheet(app: Application) {
   const root = new Container();
-  const bg = new Graphics().rect(0, 0, 1600, 1400).fill('#5b8f3c');
+  const bg = new Graphics().rect(0, 0, 1800, 1700).fill('#5b8f3c');
   root.addChild(bg);
   app.stage.addChild(root);
   const pairs: [number, number, string][] = [[0, 0, 'daub / thatch'], [1, 0, 'timber / thatch'], [1, 4, 'timber / shingles'], [2, 1, 'stone / turf'], [2, 0, 'stone / thatch'], [3, 2, 'reed / reed'], [4, 3, 'mud brick / flat'], [5, 1, 'turf / turf']];
@@ -128,6 +128,25 @@ export function showHouseSheet(app: Application) {
       }
     }
     y += 39 * S + 14;
+  }
+  // ruins: stone and mud brick houses as their walls fall (1 … 0), then a fallen town's stone buildings
+  const label = (text: string, ty: number) => { const t = new Text({ text, style: { fill: '#fff', fontFamily: 'monospace', fontSize: 14 } }); t.position.set(10, ty + 40); root.addChild(t); };
+  for (const [wall, name] of [[2, 'stone ruins'], [4, 'brick ruins']] as const) {
+    label(name, y);
+    let x = 170;
+    for (const [plan, long] of [[0, false], [2, false], [1, false], [1, true]] as const) for (const h of [1, 0.5, 0]) {
+      const tex = ruinArt(plan | (wall << 2), long, 1, h).toTexture();
+      const sp = new Sprite(tex); sp.scale.set(S); sp.position.set(x, y + (39 - tex.height) * S); root.addChild(sp);
+      x += tex.width * S + 8;
+    }
+    y += 39 * S + 14;
+  }
+  label('town ruins', y);
+  let x = 170;
+  for (const [w, cols] of [[42, true], [42, false], [28, true], [28, false], [16, false]] as const) {
+    const tex = ruinBlock(w, cols, 1).toTexture();
+    const sp = new Sprite(tex); sp.scale.set(S); sp.position.set(x, y + (39 - tex.height) * S); root.addChild(sp);
+    x += tex.width * S + 12;
   }
   document.body.dataset.ready = '1';
 }
