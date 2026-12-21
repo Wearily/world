@@ -97,6 +97,8 @@ export interface CampSnapshot {
   structures: { kind: 'hearth' | 'windbreak' | 'bed' | 'leanto' | 'tent' | 'knap' | 'rack' | 'pithouse' | 'field' | 'house' | 'granary' | 'pen' | 'palisade' | 'longhouse' | 'kiln' | 'well' | 'shrine' | 'smithy' | 'temple' | 'market' | 'wall' | 'mill' | 'windmill' | 'castle' | 'monastery' | 'harbour'; grow?: number; fallow?: boolean; radius?: number; owner?: number; style?: number; x: number; y: number; progress: number; angle: number }[];
   /** tame beasts kept here: species key (as in species.ts) and how many */
   herd?: { key: string; n: number };
+  /** the name shown on the map: the band living here, or 'Ruins of …'; its era (bandEra), -1 for ruins */
+  name?: string; era?: number;
 }
 
 export type ToSim =

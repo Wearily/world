@@ -21,6 +21,7 @@ import { Hud } from './ui/hud';
 import { TabIcon } from './render/favicon';
 import { PersonCard } from './ui/personCard';
 import { FarLayer } from './render/far';
+import { LabelLayer } from './render/labels';
 import { RoutesLayer, TerritoryLayer } from './render/territory';
 import type { Era } from './sim/roles';
 import { connectGlobal, serverUrl, type GlobalStatus } from './global';
@@ -96,6 +97,7 @@ async function start() {
   let town: SettlementDemo | null = null;
   let people: PeopleLayer | null = null;
   let far: FarLayer | null = null;
+  let labels: LabelLayer | null = null;
   const territory = new TerritoryLayer();
   const routes = new RoutesLayer();
   const tabIcon = new TabIcon(); // the browser tab shows a tiny map of the island
@@ -164,6 +166,7 @@ async function start() {
       camps?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
       wildfire?.frame(performance.now(), t.deltaMS, z, atmosphere && !atmosphere.daylight ? 0 : night);
       far?.frame(z);
+      labels?.frame(z);
       // screenshot script waits on this: set while everything in view is painted
       if (terrain.done) document.body.dataset.ready = '1';
       else delete document.body.dataset.ready;
@@ -210,10 +213,11 @@ async function start() {
       camps = new CampLayer();
       people = new PeopleLayer();
       far = new FarLayer();
+      labels = new LabelLayer();
       entities.addChild(camps.view, people.view);
       wildfire = new WildfireLayer(world.width);
       skyLayer.addChildAt(wildfire.view, 0);
-      overlayLayer.addChild(territory.view, routes.view, far.view);
+      overlayLayer.addChild(territory.view, routes.view, far.view, labels.view);
       if (showHumans) {
         const camp = findCampSite(world);
         town = new SettlementDemo(world, terrain, entities, camp);
@@ -248,7 +252,7 @@ async function start() {
       wildfire?.setFires(msg.fires);
       if (msg.society && world) {
         people?.setSnapshot(msg.society, performance.now());
-        far?.setCamps(msg.society.camps); far?.setPeople(msg.society);
+        far?.setCamps(msg.society.camps); labels?.setCamps(msg.society.camps); far?.setPeople(msg.society);
         (window as unknown as { __camps: unknown }).__camps = msg.society.camps.map((c) => [c.id, +c.x.toFixed(2), +c.y.toFixed(2)]);
         const ground = camps?.setCamps(msg.society.camps, world.width, world.height);
         if (ground && !showHumans) terrain?.setCleared(ground);
@@ -326,6 +330,7 @@ async function start() {
     if (e.key === 'v' || e.key === 'V') heatmap?.cycle(); // debug: ecology heatmaps
     if ((e.key === 'n' || e.key === 'N') && atmosphere) atmosphere.daylight = !atmosphere.daylight; // visual only
     if ((e.key === 'h' || e.key === 'H') && people) people.bubbles = !people.bubbles; // bubbles over heads
+    if (e.key === 'l' || e.key === 'L') labels?.toggle(); // place names
     if (e.key === 't' || e.key === 'T') { territory.visible = !territory.visible || territory.faith; territory.faith = false; } // who claims the land
     if (e.key === 'f' || e.key === 'F') { territory.visible = !territory.visible || !territory.faith; territory.faith = territory.visible; } // what they believe
     if (e.key === 'r' || e.key === 'R') routes.visible = !routes.visible; // where the traders walk

@@ -239,10 +239,10 @@ export class Engine {
     /** The band has broken camp and is on the march: its stores are on their backs. */
     const packed = (c: { band: number }) => !!s.bands[c.band]?.move?.started;
     // every band's camp in use, plus the last few abandoned ones (their traces)
-    const shown = new Set([...s.camps.filter((c) => c.left < 0 || c.structures.some((t) => t.kind === 'pithouse' || t.kind === 'house')), ...s.camps.slice(-6)]);
+    const shown = new Set([...s.camps.filter((c) => c.left < 0 || c.ruin || c.structures.some((t) => t.kind === 'pithouse' || t.kind === 'house')), ...s.camps.slice(-6)]);
     for (const c of shown) {
       out.camps.push({ id: c.id, x: c.x, y: c.y, active: c.left < 0, age: (c.left < 0 ? tick / TICKS_PER_DAY : c.left) - c.founded, fire: c.fire, food: c.left < 0 && !packed(c) ? c.food : 0, wood: c.left < 0 && !packed(c) ? c.wood : 0, hides: c.left < 0 && !packed(c) ? c.hides : 0, meat: c.left < 0 ? c.meat : 0, dried: c.left < 0 ? c.dried : 0,
-        cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })), herd: c.left < 0 && c.herd ? { key: SPECIES[c.herd.species].key, n: c.herd.n } : undefined });
+        cooking: c.left < 0 && Array.from({ length: s.n }, (_, i) => i).some((i) => s.alive[i] && s.task[i] === Task.Cook && Math.hypot(s.x[i] - c.x, s.y[i] - c.y) < 1.6), structures: c.structures.map((t) => ({ ...t })), herd: c.left < 0 && c.herd ? { key: SPECIES[c.herd.species].key, n: c.herd.n } : undefined, ...campName(s, c) });
     }
     return out;
   }
@@ -302,4 +302,12 @@ export class Engine {
     }).filter((b) => b.size > 0);
     return { day, bands, annals: s.annals, events: s.events.slice(-40).map((e) => ({ ...e })), bandEvents: s.bands.map((b) => (bands.some((x) => x.id === b.id) ? (s.bandEvents[b.id] ?? []).map((e) => ({ ...e })) : [])), marks: s.marks.map((m) => ({ ...m })), paths: withPaths ? pathList(s) : undefined, routes: routeList(s), territory: withTerritory ? { cols: Math.ceil(world.width / TERR), cell: TERR, owner: s.territory.slice() } : undefined };
   }
+}
+
+/** What the map calls a camp: the band at home there with its era, or the ruins of whoever left it. */
+function campName(s: Society, c: Society['camps'][number]): { name?: string; era?: number } {
+  const b = c.left < 0 ? s.bands[c.band] : undefined;
+  if (b && b.camp === c.id) return { name: b.name, era: bandEra(s, b) };
+  if (c.ruin && c.structures.some((t) => t.kind !== 'field')) return { name: `Ruins of ${c.ruin.of}`, era: -1 };
+  return {};
 }
