@@ -1,0 +1,44 @@
+# The global island locally, as it runs on Railway: Postgres + the server that runs the world and
+# serves the site.
+#
+#   docker compose up --build        # http://localhost:8787 (the live island; /play/ the game)
+#   docker compose down              # stop (the world stays in the db volume)
+#   docker compose down -v           # stop and delete the world
+#
+# Faster history for testing: YEAR_SECONDS=60 docker compose up --build (a year a minute).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: island
+      POSTGRES_PASSWORD: island
+      POSTGRES_DB: island
+    volumes:
+      - db:/var/lib/postgresql/data
+    ports:
+      - "5432:5432" # psql postgres://island:island@localhost:5432/island
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U island -d island"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  world:
+    build: .
+    environment:
+      DATABASE_URL: postgres://island:island@db:5432/island
+      SEED: ${SEED:-adrian}
+      YEAR_SECONDS: ${YEAR_SECONDS:-3600}
+      SAVE_MINUTES: ${SAVE_MINUTES:-5}
+      BUILD: local
+    ports:
+      - "8787:8787"
+    depends_on:
+      db:
+        condition: service_healthy
+    stop_grace_period: 60s # time for the last save on shutdown
+    restart: unless-stopped
+
+volumes:
+  db:
