@@ -143,6 +143,8 @@ export interface Camp {
   ruin?: { of: string; town: boolean; lore: string[] };
   /** a home made in another people's ruins: whose they were, and what can still be learned from them */
   oldLore?: { of: string; keys: string[] };
+  /** burned to the ground by a conqueror (their name): its people fled */
+  razed?: string;
 }
 
 export interface LogEntry { day: number; text: string }
@@ -786,7 +788,9 @@ function foundCamp(s: Society, w: WorldData, x: number, y: number, shelter: numb
     if (home.band !== s.cur && home.ruin && away >= 10 * DAYS_PER_YEAR) {
       // long empty: the roofs are gone, but the walls stand; what they show can be learned again
       const r = home.ruin;
-      event(s, day, `They settled among the ruins of the ${r.town ? 'town' : 'village'} ${r.of} had left ${Math.round(away / DAYS_PER_YEAR)} years before, and set about roofing the old walls.`);
+      event(s, day, home.razed
+        ? `They settled among the ruins of ${r.of}'s ${r.town ? 'town' : 'village'}, burned by ${home.razed} ${Math.round(away / DAYS_PER_YEAR)} years before, and set about roofing the old walls.`
+        : `They settled among the ruins of the ${r.town ? 'town' : 'village'} ${r.of} had left ${Math.round(away / DAYS_PER_YEAR)} years before, and set about roofing the old walls.`);
       const keys = r.lore.filter((k) => !bt(s.bands[s.cur], k));
       if (keys.length) c.oldLore = { of: r.of, keys };
       for (const t of c.structures) if (t.kind !== 'field') t.progress = Math.min(t.progress, 0.85);
@@ -4755,6 +4759,9 @@ function submit(s: Society, a: Band, b: Band, day: number) {
   for (const i of W.members) if (s.alive[i] && s.band[i] === a.id) set(s, i, Task.Return, 'Home from the war');
   addGrudge(s, b, a.id, 0.5);
   shiftAffinity(s, a.id, b.id, -0.15);
+  // blood to avenge, or a holy war: a hard ruler may burn the place instead of taking tribute
+  const grudge = Math.min(3, a.grudge?.[b.id] ?? 0);
+  if (s.rng() < (0.02 + 0.08 * grudge + (holyWar(s, a, b) ? 0.25 : 0)) * Math.max(0, 0.8 * (1 + leadTemper(s, a))) && raze(s, a, b, bc, day)) return;
   const nb = bandSize(s, b.id), na = bandSize(s, a.id);
   if (nb <= 30 && nb <= na * 0.35 && bandEra(s, b) < 4) {
     event(s, day, `${a.name} took the land of ${b.name}; its ${nb} people were brought to live under ${a.leaderName ?? 'their rulers'}.`);
@@ -4767,6 +4774,68 @@ function submit(s: Society, a: Band, b: Band, day: number) {
   for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
   event(s, day, `${b.name} submitted to ${a.name} and will send tribute every harvest.`);
   crisis(s, b, 'conquest', day);
+}
+
+/**
+ * Razed: the beaten town is burned from end to end and plundered; the young women and children the
+ * army can drive off are taken as captives, and everyone else flees to the friendliest people within
+ * reach, who take up their grudge. The home is left to fall into ruin (the stone stands roofless).
+ * Returns false (no razing) when there is nowhere for the survivors to go.
+ */
+function raze(s: Society, a: Band, b: Band, bc: Camp, day: number): boolean {
+  const W = a.war;
+  if (!W) return false;
+  const r = s.rng;
+  // where the survivors can go: a people not under the conqueror, that does not hate them
+  let to: Band | null = null, best = -Infinity;
+  for (const o of s.bands) {
+    if (o.id === a.id || o.id === b.id || o.outlaw || o.overlord === a.id || !bandSize(s, o.id)) continue;
+    const oc = campOf(s, o);
+    if (!oc) continue;
+    const d = Math.hypot(oc.x - bc.x, oc.y - bc.y), aff = b.affinity[o.id] ?? 0;
+    if (d > 90 || aff < -0.1 || (a.allies ?? []).includes(o.id)) continue;
+    const sc = aff - d / 200;
+    if (sc > best) { best = sc; to = o; }
+  }
+  if (!to) return false;
+  // fire from end to end
+  const lit = bc.structures.filter((t) => catches(t) > 0 && t.progress >= 0.3);
+  let burnt = 0;
+  const dead: string[] = [];
+  for (let k = 0; k < 4 && lit.length; k++) {
+    const at = lit[Math.floor(r() * lit.length)];
+    const f = burn(s, b, bc, at.x, at.y, 0.9, day, 0.06);
+    burnt += f.burnt; dead.push(...f.dead);
+  }
+  for (const t of bc.structures) if (durable(t) > 0 && t.progress < 0.45) t.progress = 0.45; // the roofs went; the stone stands
+  if (b.records?.length) b.records.splice(0, Math.ceil(b.records.length * 0.7));
+  // the store and the goods carried off
+  W.loot.food += (bc.food + bc.dried) * 0.6; bc.food *= 0.4; bc.dried *= 0.4;
+  const gb = goodsOf(bc);
+  for (const k of GOOD_KEYS) { const m = gb[k] * 0.6; gb[k] -= m; W.loot.goods[k] += m; }
+  // captives: young women and children not at the breast
+  const pool = members(s, b.id).filter((i) => s.alive[i] && s.health[i] > 0.3 && s.captive[i] < 0 && s.age[i] >= 4 * YEAR && (s.age[i] < 13 * YEAR || (s.sex[i] === 0 && s.age[i] < 30 * YEAR)));
+  const nTake = Math.min(pool.length, Math.round(bandSize(s, b.id) * 0.15));
+  for (let k = 0; k < nTake; k++) {
+    const c = pool.splice(Math.floor(r() * pool.length), 1)[0];
+    const p = s.partner[c];
+    if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+    s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
+    s.standing[c] = Math.min(s.standing[c], -0.2);
+    set(s, c, Task.Return, `Taken captive by ${a.name}`);
+    log(s, c, day, `Taken captive when ${a.name} burned our town.`);
+    feel(s, c, EMOTE.Grief, 1);
+  }
+  const fled = bandSize(s, b.id);
+  bc.razed = a.name;
+  for (const o of s.bands) if (o.overlord === b.id) o.overlord = a.id;
+  event(s, day, `${a.name} razed ${b.name}: ${burnt} ${burnt === 1 ? 'building' : 'buildings'} burned${dead.length ? `, and ${dead.join(' and ')} with them` : ''}${nTake ? `, ${nTake} ${nTake === 1 ? 'was' : 'were'} carried off` : ''}, and the ${fled} left alive fled to ${to.name}.`);
+  joinBand(s, b, to, day, `Our town was burned by ${a.name}; we fled to ${to.name}.`);
+  // those who took them in remember who did it
+  addGrudge(s, to, a.id, 1.2);
+  shiftAffinity(s, a.id, to.id, -0.3);
+  crisis(s, to, 'conquest', day);
+  return true;
 }
 
 /** A siege day: the walls hold, the store runs down, the army eats what it carried. */
@@ -6924,7 +6993,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { reign, ruins, durable, foundCamp, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
