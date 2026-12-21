@@ -439,6 +439,51 @@ describe('the land remembers', () => {
     _test.fields(s, world, eco, c, 12, 5 * 40 + 38, 0.95);
     expect(c.food).toBe(0);
   });
+  it('a dead people\'s stone town stands roofless for centuries; a later band settles in it and finds what it shows', async () => {
+    const { T } = await import('../src/sim/knowledge');
+    const { encodeForm } = await import('../src/sim/culture');
+    const world = generateWorld('adrian');
+    const eco = createEcology(world), fauna = createFauna(world);
+    const s = createSociety(world, eco, fauna);
+    settleIn(s, world);
+    const c0 = _test.campOf(s, s.bands[0])!;
+    for (let k = 0; k < 20; k++) addPerson(s, c0.x + (k % 5) * 0.3, c0.y + 0.5, k % 2, 20 + k);
+    computeFamilies(s);
+    _test.maybeSplit(s, world, eco, fauna, s.bands[0], 40, true);
+    const [a, b] = s.bands;
+    const ca = _test.campOf(s, a)!;
+    if (b.camp === a.camp) { s.camps.push({ ...structuredClone(ca), id: s.camps.length, x: ca.x + 20, structures: [] }); b.camp = s.camps.length - 1; }
+    const cb = _test.campOf(s, b)!;
+    cb.band = b.id; cb.base = true;
+    const stone = encodeForm({ plan: 0, wall: 2, roof: 0 }), daub = encodeForm({ plan: 0, wall: 0, roof: 0 });
+    cb.structures = [
+      { kind: 'house', x: cb.x + 3, y: cb.y, progress: 1, angle: 0, style: stone },
+      { kind: 'house', x: cb.x - 3, y: cb.y, progress: 1, angle: 0, style: stone },
+      { kind: 'house', x: cb.x, y: cb.y + 3, progress: 1, angle: 0, style: daub },
+      { kind: 'wall', x: cb.x, y: cb.y, progress: 1, angle: 0, radius: 7 },
+    ];
+    b.known[T.walls] = 50; b.known[T.streets] = 60;
+    // everyone of b dies: the town is left as it stands
+    for (let i = 0; i < s.n; i++) if (s.band[i] === b.id) s.alive[i] = 0;
+    s.rosterDirty = true;
+    expect(_test.bandSize(s, b.id)).toBe(0);
+    _test.ruins(s, 100);
+    expect(cb.left).toBe(100);
+    for (let d = 101; d < 100 + 40 * 40; d++) _test.ruins(s, d);
+    // forty years on: the daub house is gone, the stone walls stand roofless
+    expect(cb.structures.some((t) => t.style === daub)).toBe(false);
+    const left = cb.structures.filter((t) => t.style === stone);
+    expect(left.length).toBe(2);
+    for (const t of left) { expect(t.progress).toBeGreaterThan(0.2); expect(t.progress).toBeLessThanOrEqual(0.5); }
+    expect(cb.ruin).toEqual({ of: b.name, town: true, lore: ['walls', 'streets'] });
+    // a band that moves there takes up the old walls and can learn from them
+    _test.useBand(s, a);
+    _test.foundCamp(s, world, cb.x, cb.y, 0, 100 + 40 * 40, false);
+    const nc = s.camps[s.camp];
+    expect(nc.structures.filter((t) => t.kind === 'house').length).toBe(2);
+    expect(nc.oldLore).toEqual({ of: b.name, keys: ['walls', 'streets'] });
+    expect(s.events.some((e) => e.text.includes('settled among the ruins of the town'))).toBe(true);
+  });
   it('a village burns and builds with the woods nearest home, never below bare', () => {
     const world = generateWorld('adrian');
     const eco = createEcology(world), fauna = createFauna(world);

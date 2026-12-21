@@ -238,7 +238,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - bridges become structures (sim side: a big river is crossable there without swimming), as do fords;
   - harbours with ships at the quay.
 - **Houses climb with wealth and era:** daub → timber frame → stone or brick, two storeys in cities, still in the band's own form (§3) (built: `townForm`; towns rebuild daub, reed and turf in stone, brick or timber by their land, cities add an upper storey to long-sided houses, boroughs square round ones; one house at a time; `?houses` shows them).
-- **Ruins:** a sacked or abandoned town leaves ruins that a later people may reoccupy, building on top of them.
+- **Ruins** (built, first pass): a home left empty loses its roofs within a few years; daub, timber, reed and turf are gone soon after, but stone walls stand roofless for centuries and mud brick for a lifetime or two (`durable`), and a town's temple, market and wall leave broken colonnades and a gapped ring. A band that dies out leaves its home as it stands (before, a dead village stayed "lived in" forever). Ruins remember whose they were and what they show (`Camp.ruin`: walls, streets, temple, terraces, irrigation, writing, aqueduct, from what that people knew when they left). A later band settles in them like any empty home (the walls are the hard part; they roof them again, in the old stone) and, living there, relearns what the ruins show over a decade or so (`oldLore`): the chronicle says whose ruins and how long they stood empty. *Later:* sacked towns left as ruins by the victors, ruins named on the map.
 
 ### Track 3: Who has what (life inside a settlement). Cap: A
 
