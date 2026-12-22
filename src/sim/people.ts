@@ -743,6 +743,14 @@ function event(s: Society, day: number, text: string) {
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
   for (const o of named) if (o.id !== s.cur) bandEvent(s, o.id, day, text);
 }
+/** Has band b's chronicle had a line containing both `a` and `b2` within the last `span` days? (Read from the
+ *  saved chronicle, so a resumed save tells the same.) */
+function recentEvent(s: Society, b: number, day: number, span: number, a: string, b2: string): boolean {
+  const l = s.bandEvents[b];
+  if (!l) return false;
+  for (let k = l.length - 1; k >= 0 && l[k].day > day - span; k--) if (l[k].text.includes(a) && l[k].text.includes(b2)) return true;
+  return false;
+}
 /** News for the whole island (no band's name in front): the island chronicle and every living band's. */
 function islandEvent(s: Society, day: number, text: string) {
   s.events.push({ day, text });
@@ -1836,14 +1844,19 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   else if (hb.sick && s.rng() < 0.3) catchSickness(s, vb, hb, day);
   // now and then a visit goes wrong: an insult, a theft, a rivalry over a woman, and it comes to blows
   if (s.rng() < (aff < 0 ? 0.05 : 0.012) * Math.max(0.3, 1 + s.temper[i])) brawl(s, i, host, day);
+  // the chronicle tells of one visit between two bands a season (a party arrives one by one, and
+  // neighbours on good terms come and go all the time); the visitor's diary keeps every one
+  const told = recentEvent(s, host, day, 10, ` of ${s.bands[mine].name} `, s.bands[host].name);
   if (aff > -0.1) {
     shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
-    event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
+    if (!told) event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
+    log(s, i, day, `Visited ${s.bands[host].name} and was made welcome.`);
   } else {
     shiftAffinity(s, mine, host, -0.03);
     feel(s, i, EMOTE.Hurt);
-    event(s, day, `${s.name[i]} of ${s.bands[mine].name} visited ${s.bands[host].name} and was coldly received.`);
+    if (!told) event(s, day, `${s.name[i]} of ${s.bands[mine].name} visited ${s.bands[host].name} and was coldly received.`);
+    log(s, i, day, `Visited ${s.bands[host].name} and was coldly received.`);
     s.visitT[i] = 0.9; // a short stay
   }
   s.visitT[i] += 0.01;
@@ -3289,12 +3302,13 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
       let j = -1;
       for (let k = 0; k < fauna.n; k++) if (fauna.alive[k] && fauna.uid[k] === bm.maneater) { j = k; break; }
       if (j < 0) bm.maneater = undefined; // it died, or left the island's living
-      else if (Math.hypot(fauna.x[j] - c.x, fauna.y[j] - c.y) < 30 && knows(s.knows[i], K.spear)) {
+      // they can only go for it on ground they can stand on (not a crocodile out in the river)
+      else if (Math.hypot(fauna.x[j] - c.x, fauna.y[j] - c.y) < 30 && knows(s.knows[i], K.spear) && personWalkable(w, fauna.x[j], fauna.y[j], s.knows[i])) {
         const party = [i, ...free.filter((k) => knows(s.knows[k], K.spear)).slice(0, 4)];
         if (party.length >= 3) {
           const name = SPECIES[fauna.species[j]].name.toLowerCase();
           for (const k of party) { set(s, k, Task.Hunt, `Hunting the man-eating ${name}`); s.target[k] = j; log(s, k, day, `Went after the man-eating ${name}.`); }
-          event(s, day, `${party.map((k) => s.name[k]).join(', ')} took spears and went after the man-eating ${name}.`);
+          if (!recentEvent(s, s.cur, day, 20, 'went after the man-eating', name)) event(s, day, `${party.map((k) => s.name[k]).join(', ')} took spears and went after the man-eating ${name}.`);
           return;
         }
       }
@@ -6665,7 +6679,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (c.fire > 0) { set(s, i, Task.Idle, 'The fire is lit'); break; }
       if (step(s, w, i, c.x + 0.6, c.y + 0.6, WALK) > 0.3) break;
       if (knows(s.knows[i], K.fireMaking)) {
-        if (s.rng() < DT / 20) { c.fire = 0.5; log(s, i, day, 'Struck a fire.'); event(s, day, `${s.name[i]} lit the fire.`); set(s, i, Task.Idle, 'Lit the fire'); }
+        if (s.rng() < DT / 20) { c.fire = 0.5; log(s, i, day, 'Struck a fire.'); if (first(s, 'litFire')) event(s, day, `${s.name[i]} lit the fire.`); set(s, i, Task.Idle, 'Lit the fire'); }
       } else if (s.rng() < DL / (12 * 60)) {
         learn(s, i, K.fireMaking, day, 'discovered how to make fire');
         c.fire = 0.5;
