@@ -36,13 +36,22 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   const brink = new Map<number, string>();
   for (let i = 0; i < soc.n; i++) {
     if (!soc.alive[i]) continue;
-    const thirst = soc.thirst[i] > 0.97, starve = soc.energy[i] < 0.03;
-    if (!thirst && !starve) continue;
+    const thirst = soc.thirst[i] > 0.97, starve = soc.energy[i] < 0.03, freezing = soc.health[i] < 0.15 && soc.cold[i] > 0.05;
+    if (!thirst && !starve && !freezing) continue;
     const ti = Math.floor(soc.y[i]) * world.width + Math.floor(soc.x[i]);
     const wd = ti >= 0 && ti < fauna.waterDist.length ? fauna.waterDist[ti] : -1;
     const age = soc.age[i] < 3 * 40 ? 'baby' : soc.age[i] < 15 * 40 ? 'child' : soc.age[i] > 55 * 40 ? 'elder' : 'adult';
     const camp = soc.camps[soc.bands[soc.band[i]]?.camp ?? -1];
     const store = camp ? (camp.food + camp.dried).toFixed(0) : '-';
+    if (freezing && !thirst && !starve) {
+      const dc = camp ? Math.hypot(camp.x - soc.x[i], camp.y - soc.y[i]) : -1;
+      const roofs = camp ? [...new Set(camp.structures.filter((t) => ['leanto', 'tent', 'pithouse', 'house', 'longhouse'].includes(t.kind) && t.progress >= 1).map((t) => t.kind))].join('+') || 'no roof' : 'no camp';
+      let fuel = 0, nf = 0;
+      if (camp) for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) { const t = (Math.floor(camp.y) + dy) * world.width + Math.floor(camp.x) + dx; if (t >= 0 && t < eco.trees.length) { fuel += eco.trees[t] + eco.shrub[t] * 0.5; nf++; } }
+      const fuelWord = !nf ? '' : fuel / nf < 0.05 ? ' no fuel near' : fuel / nf < 0.2 ? ' little fuel near' : ' fuel near';
+      brink.set(i, `cold: ${TASK_NAMES[soc.task[i]]} ${age} ${dc < 0 ? '' : dc < 4 ? 'at camp' : 'away'} fire ${camp && camp.fire > 0 ? 'lit' : 'out'} ${roofs}${camp?.base ? ' base' : ''}${fuelWord}`);
+      continue;
+    }
     brink.set(i, thirst ? `thirst: ${TASK_NAMES[soc.task[i]]} "${soc.why[i]}" ${age} water ${wd < 0 ? '?' : wd <= 1 ? 'at hand' : wd < 6 ? 'near' : 'far'}${soc.visiting[i] >= 0 ? ' visiting' : ''}` : `starved: ${age}${soc.captive[i] >= 0 ? ' captive' : ''} ${TASK_NAMES[soc.task[i]]} store ${Number(store) > 5 ? 'full' : 'empty'}`);
   }
   stepSociety(soc, world, eco, fauna, tick);
