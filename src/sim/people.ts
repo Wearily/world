@@ -743,6 +743,36 @@ function event(s: Society, day: number, text: string) {
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
   for (const o of named) if (o.id !== s.cur) bandEvent(s, o.id, day, text);
 }
+/** Where a camp is, in a few words for the chronicle: the water it lies beside and the lie of the land
+ *  ('by the river in the woods', 'beside the lake among the scrub', 'up in the hills'). */
+function placeWords(w: WorldData, x: number, y: number): string {
+  let sea = 99, lake = 99, river = 99, bigRiver = false;
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const t = tileOf(w, x + dx, y + dy);
+    if (t < 0) continue;
+    const d = Math.hypot(dx, dy), b = w.biome[t];
+    if (w.elevation[t] < SEA_LEVEL && b !== Biome.Lake) sea = Math.min(sea, d);
+    else if (b === Biome.Lake) lake = Math.min(lake, d);
+    else if (w.river[t] > 0 && d < river) { river = d; bigRiver = w.river[t] >= 2; }
+  }
+  const near = Math.min(sea, lake, river);
+  const water = near > 4 ? '' : near === sea ? 'by the sea' : near === lake ? 'beside the lake' : bigRiver ? 'by the river' : 'by a stream';
+  const t = tileOf(w, x, y), b = t >= 0 ? w.biome[t] : -1;
+  let land = '';
+  if (t >= 0 && w.terrain[t] >= 2) land = 'up in the hills';
+  else switch (b) {
+    case Biome.Forest: case Biome.Woodland: case Biome.Taiga: case Biome.Rainforest: case Biome.TemperateRainforest: land = 'in the woods'; break;
+    case Biome.Marsh: case Biome.Bog: case Biome.Mangrove: land = 'at the edge of the marsh'; break;
+    case Biome.Savanna: case Biome.Grassland: case Biome.Steppe: land = 'on the open grass'; break;
+    case Biome.Heath: case Biome.Shrubland: land = 'among the scrub'; break;
+    case Biome.Desert: case Biome.Dunes: case Biome.Badlands: land = 'in the dry country'; break;
+    case Biome.Tundra: case Biome.AlpineMeadow: case Biome.Mountain: case Biome.Snow: land = 'on the bare high ground'; break;
+    case Biome.Beach: land = water === 'by the sea' ? '' : 'on the sand'; break;
+    default: land = t >= 0 && w.terrain[t] === 1 ? 'on a rise' : '';
+  }
+  return [water, land].filter(Boolean).join(' ') || 'on open ground';
+}
+
 /** Has band b's chronicle had a line containing both `a` and `b2` within the last `span` days? (Read from the
  *  saved chronicle, so a resumed save tells the same.) */
 function recentEvent(s: Society, b: number, day: number, span: number, a: string, b2: string): boolean {
@@ -7141,7 +7171,7 @@ function arrive(s: Society, w: WorldData, fauna: Fauna, day: number) {
   computeFamilies(s);
   planShelters(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
-  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country.` : `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
+  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country, ${placeWords(w, m.x, m.y)}.` : `They made camp ${m.shelter === 2 ? 'in a cave, ' : m.shelter === 1 ? 'under a rock overhang, ' : ''}${placeWords(w, m.x, m.y)}.`);
   s.move = null;
   for (const i of members(s, s.cur)) if (member(s, i)) set(s, i, Task.Return, 'Arrived; settling in');
 }
