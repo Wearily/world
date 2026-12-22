@@ -106,3 +106,18 @@ describe('a life remembered', () => {
     expect(l.length).toBe(38);
   });
 });
+
+describe('band names', () => {
+  it('a new band never takes a name another band has had', async () => {
+    const { _test } = await import('../src/sim/people');
+    const world = generateWorld('life');
+    const soc = createSociety(world, createEcology(world), createFauna(world));
+    settleIn(soc, world);
+    const b = soc.bands[0];
+    b.name = "Zetaen's people";
+    expect(_test.uniqueName(soc, 'Zetaen', 'people')).toBe("Zetaen's kin");
+    soc.bands.push({ ...b, id: 1, name: "Zetaen's kin" });
+    expect(_test.uniqueName(soc, 'Zetaen', 'people')).toBe("Zetaen's folk");
+    expect(_test.uniqueName(soc, 'Ana', 'people')).toBe("Ana's people");
+  });
+});

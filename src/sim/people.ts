@@ -2054,7 +2054,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   if (preset?.lead !== undefined && adults.includes(preset.lead)) lead = preset.lead;
   const id = s.bands.length;
   const nb: Band = {
-    id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp, faith: b.faith, // daughters keep their mother band's faith
+    id, name: uniqueName(s, s.name[lead], 'people'), parent: b.id, founded: day, camp: s.camp, faith: b.faith, // daughters keep their mother band's faith
     affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known], eraSeen: b.eraSeen,
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
@@ -2065,7 +2065,8 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     // ways and the house plan go with them; walls, roof and layout they take from their own land
     culture: (() => { const k = forkCulture(b.culture ?? newCulture()); k.planPref = b.culture?.house?.plan; k.house = null; if (r() < 0.5) k.layout = undefined; return k; })(),
   };
-  if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
+  if (b.name === 'The band') b.name = uniqueName(s, s.name[mostRespected(s, b.id, leaving)], 'people');
+  if (b.name === nb.name) nb.name = uniqueName(s, s.name[lead], 'people');
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
   s.bands.push(nb);
   nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]); nb.move!.at = undefined;
@@ -2081,7 +2082,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   }
   if (preset?.kind === 'heresy') nb.faith = preset.faith;
   if (preset?.kind === 'outlaws') {
-    nb.outlaw = day; nb.name = `${s.name[lead]}'s outlaws`;
+    nb.outlaw = day; nb.name = uniqueName(s, s.name[lead], 'outlaws');
     for (const o of s.bands) if (o.id !== id) { const v = o.outlaw !== undefined ? 0.3 : -0.4; nb.affinity[o.id] = v; o.affinity[id] = v; }
     nb.affinity[b.id] = -0.6; b.affinity[id] = -0.6; addGrudge(s, nb, b.id, 0.6); addGrudge(s, b, id, 0.6);
   }
@@ -5563,6 +5564,16 @@ function regency(s: Society, b: Band, cur: number, gone: boolean, best: number, 
   return true;
 }
 
+/**
+ * A band's name from its founder: "Ana's people", or, when a band (living or gone) already has
+ * that name (founders' names repeat), "Ana's kin", "Ana's folk", then "Ana's clan" (and so on).
+ */
+function uniqueName(s: Society, who: string, word: string): string {
+  const taken = new Set(s.bands.map((b) => b.name));
+  for (const w of [word, 'kin', 'folk', 'clan', 'kindred']) if (!taken.has(`${who}'s ${w}`)) return `${who}'s ${w}`;
+  for (let k = 2; ; k++) if (!taken.has(`${who}'s ${word} ${k}`)) return `${who}'s ${word} ${k}`;
+}
+
 /** Every few days: who the band listens to, and whether someone has taken that place. */
 function leaders(s: Society, day: number) {
   const r = s.rng;
@@ -7095,7 +7106,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { log, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { log, uniqueName, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
