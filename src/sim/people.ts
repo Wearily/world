@@ -601,7 +601,23 @@ function siteScore(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, x: numb
   const wetSeason = phaseNow > 0.7 || phaseNow < 0.3 ? 1 : 0.45;
   const wary = s.floodWary.has(s.cur) ? 1 : 0.3;
   const flood = (w.river[i] >= 2 ? 0.15 : 0) + prone * (0.2 + 0.9 * wary) * wetSeason + eco.flood[i] * 3;
-  return food * 2 + water * 0.6 + warm * 0.5 + (shelter === 2 ? 0.9 : shelter === 1 ? 0.5 : 0) * (0.3 + cold) - flood;
+  // in the cold, fuel: a winter camp on bare moor or tundra cannot keep a fire or put up boughs
+  const fuel = cold > 0.05 ? cold * (1 - clamp01(fuelNear(w, eco, x, y) / 0.2)) * 1.2 : 0;
+  return food * 2 + water * 0.6 + warm * 0.5 + (shelter === 2 ? 0.9 : shelter === 1 ? 0.5 : 0) * (0.3 + cold) - flood - fuel;
+}
+
+/** Wood and brush within a fetch of (x, y): trees count fully, shrub by half (0 = bare ground). */
+function fuelNear(w: WorldData, eco: Ecology, x: number, y: number): number {
+  let sum = 0, n = 0;
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  for (let dy = -8; dy <= 8; dy += 2) for (let dx = -8; dx <= 8; dx += 2) {
+    if (dx * dx + dy * dy > 64) continue;
+    const t = tileOf(w, x0 + dx + 0.5, y0 + dy + 0.5);
+    if (t < 0) continue;
+    n++;
+    if (!isWater(w.biome[t])) sum += eco.trees[t] + eco.shrub[t] * 0.5;
+  }
+  return n ? sum / n : 0;
 }
 
 export function createSociety(world: WorldData, eco: Ecology, fauna: Fauna): Society {
@@ -6938,8 +6954,10 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   // the spring or stream by the camp has dried up (and there is no well): nothing holds them here,
   // not the winter home, not the fields (people die of thirst walking to far water)
   const dry = fauna.waterDist[here] > 5 && !c.structures.some((t) => t.kind === 'well' && t.progress >= 1);
-  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded || dry;
-  const stay = !flooded && !dry;
+  // cold, the fire out and nothing to burn (no wood in camp, none to be fetched): they go
+  const freezing = coldHere > 0.2 && c.fire === 0 && c.wood < 1 && fuelNear(w, eco, c.x, c.y) < 0.05;
+  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded || dry || freezing;
+  const stay = !flooded && !dry && !freezing;
   // a winter home is not left in winter (unless they are starving there)
   if (c.base && stay && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
   // spring at a home where they know how to sow: they stay to sow first
@@ -7006,7 +7024,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const crowded = neighbours(s, c.x, c.y) < -0.5; // another band on our ground
   // a tended home with pots and stores is worth staying at: some bands stop moving at all
   const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1) * (c.structures.some((t) => t.kind === 'house') ? 2 : 1) * (c.herd ? 1.3 : 1);
-  const margin = hungry || crowded || flooded || dry ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
+  const margin = hungry || crowded || flooded || dry || freezing ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
   if (!flooded && considerTrek(s, w, eco, fauna, c, day, phase, Math.max(best, current))) return;
   // a year-round home (houses and fields) is not left for a better camp nearby: farmers stay, and
   // send foragers and hunters out instead. Only flood, hunger or enemies on their ground move them.
@@ -7022,6 +7040,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : flooded ? 'the river has flooded the camp'
+    : freezing ? 'the fire is out, the cold is coming, and there is nothing here to burn'
     : dry ? (c.structures.some((t) => t.kind === 'house' || t.kind === 'pithouse') ? 'the water near the houses has dried up' : 'the water here has dried up')
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && members(s, s.cur).some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
