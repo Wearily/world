@@ -52,7 +52,10 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
       brink.set(i, `cold: ${TASK_NAMES[soc.task[i]]} ${age} ${dc < 0 ? '' : dc < 4 ? 'at camp' : 'away'} fire ${camp && camp.fire > 0 ? 'lit' : 'out'} ${roofs}${camp?.base ? ' base' : ''}${fuelWord}`);
       continue;
     }
-    brink.set(i, thirst ? `thirst: ${TASK_NAMES[soc.task[i]]} "${soc.why[i]}" ${age} water ${wd < 0 ? '?' : wd <= 1 ? 'at hand' : wd < 6 ? 'near' : 'far'}${soc.visiting[i] >= 0 ? ' visiting' : ''}` : `starved: ${age}${soc.captive[i] >= 0 ? ' captive' : ''} ${TASK_NAMES[soc.task[i]]} store ${Number(store) > 5 ? 'full' : 'empty'}`);
+    const ct = camp ? Math.floor(camp.y) * world.width + Math.floor(camp.x) : -1;
+    const cwd = ct >= 0 ? fauna.waterDist[ct] : -1, dc = camp ? Math.hypot(camp.x - soc.x[i], camp.y - soc.y[i]) : -1;
+    const where = !camp ? 'no camp' : `${dc < 4 ? 'at camp' : dc < 12 ? 'near camp' : 'far from camp'}${cwd > 3 ? ` (camp water ${cwd})` : ''}`;
+    brink.set(i, thirst ? `thirst: ${TASK_NAMES[soc.task[i]]} "${soc.why[i]}" ${age} water ${wd < 0 ? '?' : wd <= 1 ? 'at hand' : wd < 6 ? 'near' : wd < 15 ? 'far' : 'very far'}${soc.stuck[i] > 0 ? ' stuck' : ''}, ${where}${soc.visiting[i] >= 0 ? ' visiting' : ''}` : `starved: ${age}${soc.captive[i] >= 0 ? ' captive' : ''} ${TASK_NAMES[soc.task[i]]} store ${Number(store) > 5 ? 'full' : 'empty'}`);
   }
   stepSociety(soc, world, eco, fauna, tick);
   for (const [i, why] of brink) if (!soc.alive[i]) deathWhy.set(why, (deathWhy.get(why) ?? 0) + 1);
@@ -85,4 +88,4 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
   }
 }
 console.log(`births ${soc.births}, deaths ${soc.deaths.join('/')} (starved/thirst/cold/age/predator/illness/fight), camps ${soc.camps.length}, ${((performance.now() - t0) / ticks).toFixed(3)} ms/tick`);
-for (const [why, n] of [...deathWhy].sort((x, y) => y[1] - x[1]).slice(0, 12)) console.log(`  ${String(n).padStart(4)} ${why}`);
+for (const [why, n] of [...deathWhy].sort((x, y) => y[1] - x[1]).slice(0, 20)) console.log(`  ${String(n).padStart(4)} ${why}`);

@@ -2706,12 +2706,13 @@ function planBeds(s: Society, w: WorldData, c: Camp) {
   }
 }
 
-/** A predator is a danger if it's hunting, or simply too close (a crocodile only right at the edge). */
+/** A predator is a danger if it's after people, or simply too close (a crocodile only right at the edge);
+ *  one stalking game is a danger only near at hand (it has its eye on the herd, not on them). */
 const isDanger = (f: Fauna, j: number, d2 = 0) => {
   const sp = SPECIES[f.species[j]];
   if (sp.prey.length === 0 || sp.mass < 30 || f.state[j] === AnimalState.Sleep) return false;
   if (sp.waterside) return d2 < 4;
-  return f.state[j] === AnimalState.Hunt || d2 < 9;
+  return f.state[j] === AnimalState.Hunt ? f.quarry[j] > 0 || d2 < 25 : d2 < 9;
 };
 
 // ── the tick ────────────────────────────────────────────────────────────────
@@ -6826,9 +6827,17 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       break;
     }
     case Task.Flee: {
-      // run away from the danger, then make for camp
-      const ax = s.x[i] - s.tx[i], ay = s.y[i] - s.ty[i], dd = Math.hypot(ax, ay) || 1;
-      step(s, w, i, s.x[i] + (ax / dd) * 3, s.y[i] + (ay / dd) * 3, RUN);
+      // run away from the danger, bending toward camp where that isn't running at it (up to 75°
+      // off straight away), then make for camp: they circle round a beast, not get driven off by it
+      const dd = Math.hypot(s.x[i] - s.tx[i], s.y[i] - s.ty[i]) || 1;
+      let ax = (s.x[i] - s.tx[i]) / dd, ay = (s.y[i] - s.ty[i]) / dd;
+      const hx = c ? c.x - s.x[i] : 0, hy = c ? c.y - s.y[i] : 0;
+      if (hx * hx + hy * hy > 9) {
+        const turn = Math.max(-1.3, Math.min(1.3, Math.atan2(ax * hy - ay * hx, ax * hx + ay * hy)));
+        const cs = Math.cos(turn), sn = Math.sin(turn);
+        [ax, ay] = [ax * cs - ay * sn, ax * sn + ay * cs];
+      }
+      step(s, w, i, s.x[i] + ax * 3, s.y[i] + ay * 3, RUN);
       if (s.taskT[i] > 4) s.task[i] = Task.Return;
       break;
     }
