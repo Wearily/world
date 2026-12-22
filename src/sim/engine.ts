@@ -71,6 +71,15 @@ const q = (f: Float32Array) => {
 const inside = (v: View | undefined, x: number, y: number, m: number) => !v || (x >= v.x0 - m && x <= v.x1 + m && y >= v.y0 - m && y <= v.y1 + m);
 
 /** A chiefdom's ruling house and the one before it, e.g. 'The house of Aru since year 54 (3 rulers); before them the house of Bo, years 12–54'. */
+/** A person's partner for the card; a man with a second wife shows both ("Ana & Tiri"), a second wife her husband. */
+function partnerNames(s: Society, i: number, nameOf: (k: number) => string | null): string | null {
+  const p = s.partner[i];
+  if (p < 0) return null;
+  const names = [nameOf(p)];
+  for (let j = 0; j < s.n; j++) if (j !== p && s.alive[j] && s.partner[j] === i) names.push(nameOf(j));
+  if (s.partner[p] !== i && s.sex[i] === 0) names[0] += ' (as his second wife)';
+  return names.filter(Boolean).join(' & ');
+}
 function houseLine(s: Society, b: Band): string {
   const yr = (d: number) => Math.floor(d / YEAR_DAYS) + 1;
   const now = b.house ? `The house of ${b.house.name} since year ${yr(b.house.from)} (${b.house.rulers} ruler${b.house.rulers === 1 ? '' : 's'})` : '';
@@ -273,7 +282,7 @@ export class Engine {
       flags: (years < 15 ? 2 : 0) | (years >= 45 ? 4 : 0) | (s.hunterPref[i] > 0.5 ? 8 : 0),
       task: s.task[i], why: s.captive[i] >= 0 ? `${s.why[i]} • a captive of ${b?.name}` : s.why[i],
       energy: s.energy[i], thirst: s.thirst[i], fatigue: s.fatigue[i], cold: s.cold[i], health: s.health[i],
-      partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
+      partner: partnerNames(s, i, nameOf), mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
       knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i], had: s.ills.filter((_, k) => (s.had[i] >>> k) & 1).map((x) => x.name),
       mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
       x: s.x[i], y: s.y[i], log: s.logs[i].filter((e) => !e.m).slice(-6).map((e) => ({ day: e.day, text: e.text })), life: s.logs[i].filter((e) => e.m).map((e) => ({ day: e.day, text: e.text })),
