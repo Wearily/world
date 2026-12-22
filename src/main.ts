@@ -197,6 +197,7 @@ async function start() {
       camps?.destroy();
       focused = false;
       world = msg.world;
+      territory.setWorld(msg.world);
       terrain = new TerrainRenderer(world);
       groundLayer.addChild(terrain.view);
       const w = world;

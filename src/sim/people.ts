@@ -289,7 +289,9 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[];
+  /** a routine move (the seasonal round, better ground): the chronicle tells it on arrival only, with this ('their autumn camp') */
+  routine?: string; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -743,6 +745,48 @@ function event(s: Society, day: number, text: string) {
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
   for (const o of named) if (o.id !== s.cur) bandEvent(s, o.id, day, text);
 }
+/** Where a camp is, in a few words for the chronicle: the water it lies beside and the lie of the land
+ *  ('by the river in the woods', 'beside the lake among the scrub', 'up in the hills'). */
+function placeWords(w: WorldData, x: number, y: number): string {
+  let sea = 99, lake = 99, river = 99, bigRiver = false;
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const t = tileOf(w, x + dx, y + dy);
+    if (t < 0) continue;
+    const d = Math.hypot(dx, dy), b = w.biome[t];
+    if (w.elevation[t] < SEA_LEVEL && b !== Biome.Lake) sea = Math.min(sea, d);
+    else if (b === Biome.Lake) lake = Math.min(lake, d);
+    else if (w.river[t] > 0 && d < river) { river = d; bigRiver = w.river[t] >= 2; }
+  }
+  const near = Math.min(sea, lake, river);
+  const water = near > 4 ? '' : near === sea ? 'by the sea' : near === lake ? 'beside the lake' : bigRiver ? 'by the river' : 'by a stream';
+  const t = tileOf(w, x, y), b = t >= 0 ? w.biome[t] : -1;
+  let land = '';
+  if (t >= 0 && w.terrain[t] >= 2) land = 'up in the hills';
+  else switch (b) {
+    case Biome.Forest: case Biome.Woodland: case Biome.Taiga: case Biome.Rainforest: case Biome.TemperateRainforest: land = 'in the woods'; break;
+    case Biome.Marsh: case Biome.Bog: case Biome.Mangrove: land = 'at the edge of the marsh'; break;
+    case Biome.Savanna: case Biome.Grassland: case Biome.Steppe: land = 'on the open grass'; break;
+    case Biome.Heath: case Biome.Shrubland: land = 'among the scrub'; break;
+    case Biome.Desert: case Biome.Dunes: case Biome.Badlands: land = 'in the dry country'; break;
+    case Biome.Tundra: case Biome.AlpineMeadow: case Biome.Mountain: case Biome.Snow: land = 'on the bare high ground'; break;
+    case Biome.Beach: land = water === 'by the sea' ? '' : 'on the sand'; break;
+    default: land = t >= 0 && w.terrain[t] === 1 ? 'on a rise' : '';
+  }
+  return [water, land].filter(Boolean).join(' ') || 'on open ground';
+}
+
+/** A line for the chronicle when it is worth it, else for person i's diary. */
+function say(s: Society, i: number, day: number, text: string, worth: boolean) {
+  if (worth) event(s, day, text); else log(s, i, day, text);
+}
+/** Has band b's chronicle had a line containing both `a` and `b2` within the last `span` days? (Read from the
+ *  saved chronicle, so a resumed save tells the same.) */
+function recentEvent(s: Society, b: number, day: number, span: number, a: string, b2: string): boolean {
+  const l = s.bandEvents[b];
+  if (!l) return false;
+  for (let k = l.length - 1; k >= 0 && l[k].day > day - span; k--) if (l[k].text.includes(a) && l[k].text.includes(b2)) return true;
+  return false;
+}
 /** News for the whole island (no band's name in front): the island chronicle and every living band's. */
 function islandEvent(s: Society, day: number, text: string) {
   s.events.push({ day, text });
@@ -883,6 +927,51 @@ const TENT_HIDES = 3;
  * unattached of the other sex: not a parent, child or sibling, and not too far apart in age.
  * In a small band the choice is small, which is why later bands exchange spouses (EARLY-LIFE §2).
  */
+/** Close kin who do not marry: parent and child, brother and sister (by either parent). */
+function closeKin(s: Society, a: number, b: number): boolean {
+  return s.mother[a] === b || s.mother[b] === a || s.father[a] === b || s.father[b] === a ||
+    (s.mother[a] >= 0 && s.mother[a] === s.mother[b]) || (s.father[a] >= 0 && s.father[a] === s.father[b]);
+}
+/** End person i's marriage(s): their partner, or a husband's wives, are left alone. A husband whose first
+ *  wife goes keeps his second as his partner. Returns those left (for their diaries). */
+function unpair(s: Society, i: number): number[] {
+  const p = s.partner[i], left: number[] = [];
+  s.partner[i] = -1;
+  for (let j = 0; j < s.n; j++) if (s.partner[j] === i) { s.partner[j] = -1; left.push(j); }
+  if (p >= 0 && !left.includes(p)) left.push(p); // a second wife's husband
+  if (p >= 0 && s.partner[p] < 0 && s.alive[p]) for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && s.partner[j] === p) { s.partner[p] = j; break; }
+  return left;
+}
+/**
+ * A woman with no man free to marry (none in the band near her age, none to be had from a friendly
+ * band) may become a married man's second wife, as in most forager and farming peoples: a band
+ * whose men have died off still has children. The man of most standing who can keep another hearth.
+ */
+function secondWife(s: Society, i: number, day: number) {
+  if (s.age[i] > 38 * YEAR || s.rng() > 0.25) return;
+  const band = s.bands[s.band[i]];
+  if (!band || band.faith !== undefined && s.faiths[band.faith]?.kind === 'revealed') return; // the revealed faiths ask one wife
+  let best = -1, bs = -Infinity;
+  for (const h of members(s, s.band[i])) {
+    if (!member(s, h) || s.sex[h] !== 1 || s.partner[h] < 0 || s.age[h] < ADULT || s.age[h] > 55 * YEAR || closeKin(s, i, h)) continue;
+    if (Math.abs(s.age[h] - s.age[i]) > 20 * YEAR) continue;
+    let wives = 0;
+    for (let j = 0; j < s.n; j++) if (s.alive[j] && s.partner[j] === h && s.sex[j] === 0) wives++;
+    if (wives >= 2 || closeKin(s, i, s.partner[h])) continue;
+    const sc = s.standing[h] + s.hunterPref[h] * 0.3 + s.rng() * 0.3;
+    if (sc > bs) { bs = sc; best = h; }
+  }
+  if (best < 0) return;
+  const w1 = s.partner[best];
+  s.partner[i] = best; // his partner stays his first wife
+  s.opinion[i * MAX_PEOPLE + best] = Math.max(0.5, s.opinion[i * MAX_PEOPLE + best]);
+  if (w1 >= 0) bump(s, w1, i, -0.15); // the first wife is not always glad of it
+  log(s, i, day, `Became ${s.name[best]}'s second wife.`);
+  log(s, best, day, `Took ${s.name[i]} as a second wife.`);
+  if (w1 >= 0) log(s, w1, day, `${s.name[best]} took ${s.name[i]} as a second wife.`);
+  glad(s, i, GLAD.paired, 6);
+  event(s, day, `${s.name[best]} took ${s.name[i]} as a second wife.`);
+}
 function pairUp(s: Society, day: number) {
   const r = s.rng;
   const kin = (a: number, b: number) => s.mother[a] === b || s.mother[b] === a || (s.mother[a] >= 0 && s.mother[a] === s.mother[b]);
@@ -897,7 +986,7 @@ function pairUp(s: Society, day: number) {
       if (d < bd) { bd = d; best = j; }
     }
     if (best < 0) best = marryOut(s, i, day);
-    if (best < 0) continue;
+    if (best < 0) { if (s.sex[i] === 0) secondWife(s, i, day); continue; }
     // others who hoped for one of them resent the match
     for (let k = 0; k < s.n; k++) {
       if (!s.alive[k] || k === i || k === best || s.partner[k] >= 0 || s.age[k] < ADULT) continue;
@@ -937,7 +1026,7 @@ function shareMeat(s: Society, i: number, day: number) {
     let fed = 0;
     for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] === s.family[i] && s.energy[j] < 0.95) { s.energy[j] = Math.min(1, s.energy[j] + (meat * keep) / 3); fed++; }
     for (const j of members(s, s.cur)) if (member(s, j) && s.family[j] !== s.family[i]) bump(s, j, i, -0.04);
-    if (meat > 0.8) event(s, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`);
+    if (meat > 0.8) say(s, i, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`, !recentEvent(s, s.cur, day, 20, 'kept the best of the meat', ''));
   }
   c.meat += meat * (1 - keep);
   if (keep === 0) {
@@ -984,8 +1073,9 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
   let mediator = -1, best = 0.05;
   for (let k = 0; k < s.n; k++) if (k !== a && k !== b && s.alive[k] && s.band[k] === s.band[a] && s.age[k] > ADULT && s.standing[k] > best) { best = s.standing[k]; mediator = k; }
   // a quarrel is the band's news while it is small, or when the leader is in it; in a big village it is gossip (the diaries keep it)
-  const ba = s.bands[s.band[a]], news = bandSize(s, s.band[a]) <= 25 || a === ba?.leader || b === ba?.leader || s.band[a] !== s.band[b];
-  const tell = (text: string) => { if (news) event(s, day, text); else { log(s, a, day, text); log(s, b, day, text); } };
+  // one patched up the same evening is news only when the leader is in it or it is between bands
+  const ba = s.bands[s.band[a]], big = a === ba?.leader || b === ba?.leader || s.band[a] !== s.band[b], news = bandSize(s, s.band[a]) <= 25 || big;
+  const say = (text: string, worth: boolean) => { if (worth) event(s, day, text); else { log(s, a, day, text); log(s, b, day, text); } };
   // where the law is written, a judge settles it
   const law = bt(s.bands[s.band[a]], 'law');
   const talk = (s.tradition.talkItOut ? 0.5 : 0.2) + (mediator >= 0 ? 0.25 : 0) + (law ? 0.2 : 0);
@@ -994,17 +1084,19 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
     bump(s, a, b, 0.3); bump(s, b, a, 0.3);
     if (mediator >= 0) { s.standing[mediator] += 0.05; feel(s, mediator, EMOTE.Talk); }
     feel(s, a, EMOTE.Talk); feel(s, b, EMOTE.Talk);
-    tell(`${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`);
+    say(`${s.name[a]} and ${s.name[b]} quarrelled over ${why}; ${mediator >= 0 ? `${s.name[mediator]} talked them round` : 'they talked it out'} at the fire.`, big);
   } else if (roll < talk + 0.35) {
     bump(s, a, b, -0.05); bump(s, b, a, -0.05);
     feel(s, a, EMOTE.Hurt); feel(s, b, EMOTE.Hurt);
-    tell(`${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
+    say(`${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`, big);
   } else {
     s.health[a] -= 0.15 + r() * 0.25; s.health[b] -= 0.15 + r() * 0.25;
     bump(s, a, b, -0.2); bump(s, b, a, -0.2);
     feel(s, a, EMOTE.Anger, 0.5); feel(s, b, EMOTE.Anger, 0.5);
     for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b && (s.band[k] === s.band[a] || s.band[k] === s.band[b])) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
-    event(s, day, `${s.name[a]} and ${s.name[b]} came to blows over ${why}.`);
+    // blows are the band's news while it is small (once in a while: the chronicle is not a list of scuffles), or when it is serious
+    const hurt = Math.min(s.health[a], s.health[b]) < 0.35;
+    say(`${s.name[a]} and ${s.name[b]} came to blows over ${why}${hurt ? '; one of them was badly hurt' : ''}.`, big || hurt || (news && !recentEvent(s, s.band[a], day, 20, 'came to blows', '')));
   }
 }
 
@@ -1834,14 +1926,19 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   else if (hb.sick && s.rng() < 0.3) catchSickness(s, vb, hb, day);
   // now and then a visit goes wrong: an insult, a theft, a rivalry over a woman, and it comes to blows
   if (s.rng() < (aff < 0 ? 0.05 : 0.012) * Math.max(0.3, 1 + s.temper[i])) brawl(s, i, host, day);
+  // the chronicle tells of one visit between two bands a season (a party arrives one by one, and
+  // neighbours on good terms come and go all the time); the visitor's diary keeps every one
+  const told = recentEvent(s, host, day, 20, ` of ${s.bands[mine].name} `, s.bands[host].name);
   if (aff > -0.1) {
     shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
-    event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
+    if (!told) event(s, day, `${s.name[i]} of ${s.bands[mine].name} came to visit ${s.bands[host].name} and was made welcome.`);
+    log(s, i, day, `Visited ${s.bands[host].name} and was made welcome.`);
   } else {
     shiftAffinity(s, mine, host, -0.03);
     feel(s, i, EMOTE.Hurt);
-    event(s, day, `${s.name[i]} of ${s.bands[mine].name} visited ${s.bands[host].name} and was coldly received.`);
+    if (!told) event(s, day, `${s.name[i]} of ${s.bands[mine].name} visited ${s.bands[host].name} and was coldly received.`);
+    log(s, i, day, `Visited ${s.bands[host].name} and was coldly received.`);
     s.visitT[i] = 0.9; // a short stay
   }
   s.visitT[i] += 0.01;
@@ -1906,7 +2003,8 @@ function startMove(s: Society, w: WorldData, day: number) {
   m.order = order; m.at = undefined;
   buildHomeField(s, w);
   const lead = order[0];
-  event(s, day, `At first light they broke camp and set off, ${lead !== undefined ? `${s.name[lead]} leading` : 'together'}.${m.ember ? ' They carry embers.' : ''}`);
+  // the council already said they would go: the setting off is news only for a long trek (or the first time)
+  if (m.long || first(s, 'setOff')) event(s, day, `At first light they broke camp and set off, ${lead !== undefined ? `${s.name[lead]} leading` : 'together'}.${m.ember ? ' They carry embers.' : ''}`);
   for (const i of order) { s.visiting[i] = -1; s.visitT[i] = 0; set(s, i, Task.Travel, 'The band is moving camp'); log(s, i, day, 'Broke camp and set off with the band.'); }
 }
 
@@ -2376,7 +2474,9 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
     // two small friendly bands camped close come together as one
     if (d < 30 && aff > 0.45 && !a.move && !b.move && r() < 0.04) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
-      if (Math.min(na, nb) <= 12 && na + nb <= 26) {
+      // not a band that only just left (it went because they were too many), and not back up to the size they split at
+      const young = Math.max(a.founded, b.founded) > day - 5 * DAYS_PER_YEAR && (a.parent === b.id || b.parent === a.id);
+      if (Math.min(na, nb) <= 12 && na + nb <= Math.min(26, 0.6 * COMFORT[Math.min(8, Math.max(bandEra(s, a), bandEra(s, b)))]) && !young) {
         // the band with a home (or the bigger one) takes the other in
         const keep = ca.base && !cb.base ? a : cb.base && !ca.base ? b : na >= nb ? a : b;
         const go = keep === a ? b : a;
@@ -2443,7 +2543,7 @@ function defections(s: Society, day: number) {
     if (partnerComes) going.add(p);
     for (const k of members(s, own.id)) if (s.alive[k] && s.band[k] === own.id && s.age[k] < ADULT && (going.has(s.mother[k]))) going.add(k);
     if (p >= 0 && !partnerComes && s.alive[p]) {
-      s.partner[p] = -1; s.partner[i] = -1;
+      unpair(s, i);
       log(s, p, day, `${s.name[i]} left me and went to ${best.name}.`);
     }
     for (const k of going) {
@@ -2522,7 +2622,9 @@ export function computeFamilies(s: Society) {
   const alive = (k: number) => k >= 0 && s.alive[k] === 1;
   for (let i = 0; i < s.n; i++) {
     if (!alive(i) || s.age[i] < ADULT) continue;
-    if (alive(s.partner[i])) f[i] = Math.min(i, s.partner[i]);
+    const p = s.partner[i];
+    // a second wife keeps her own hearth with her children (her husband's partner is his first wife)
+    if (alive(p)) f[i] = s.partner[p] === i ? Math.min(i, p) : i;
   }
   // the young follow their mother (children, and young adults still unpaired)
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i < s.n; i++) {
@@ -2690,6 +2792,8 @@ function adoptNearby(s: Society, c: Camp, day: number) {
   if (from?.ruin && from.band !== s.cur && !c.oldLore) { const keys = from.ruin.lore.filter((k) => !bt(s.bands[s.cur], k)); if (keys.length) c.oldLore = { of: from.ruin.of, keys }; }
   if (!roofs.length && from?.band === s.cur) return; // their own old racks and plots: nothing to tell
   const what = roofs.length ? `${roofs.length > 1 ? `${roofs.length} empty houses` : 'an empty house'}` : 'the empty fields and stores';
+  // neighbours on the same seasonal round use each other's old drying racks and plots: told once a year
+  if (!roofs.length && recentEvent(s, s.cur, day, DAYS_PER_YEAR, 'took over the empty fields', from ? s.bands[from.band]?.name ?? '' : '')) return;
   event(s, day, `They took over ${what} beside their camp${from && from.band !== s.cur ? `, left by ${s.bands[from.band]?.name ?? 'another band'}` : ''}.`);
 }
 
@@ -2927,8 +3031,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     s.alive[i] = 0; rosterChanged(s);
     s.free.push(i);
     s.deaths[cause]++;
-    const p = s.partner[i];
-    if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
+    for (const p of unpair(s, i)) log(s, p, day, `${s.name[i]} died; grieving.`);
     // the close kin remember it: parents, and grown children
     for (const k of [s.mother[i], s.father[i]]) if (k >= 0 && s.alive[k]) log(s, k, day, `Our ${s.sex[i] ? 'son' : 'daughter'} ${s.name[i]} died.`);
     for (let k = 0; k < s.n; k++) if (s.alive[k] && (s.mother[k] === i || s.father[k] === i) && s.age[k] >= 10 * YEAR) log(s, k, day, `My ${s.sex[i] ? 'father' : 'mother'} ${s.name[i]} died.`);
@@ -3022,7 +3125,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         const chance = 0.1 * (night ? 2 : 1) * (eater ? 5 : 1) * (s.age[i] < 12 * YEAR ? 1.5 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
         if (company < (eater ? 3 : 2) && s.rng() < chance) {
           stalkPerson(fauna, cand, i, s.x[i], s.y[i]);
-          log(s, i, day, `A ${SPECIES[fauna.species[cand]].name.toLowerCase()} was following.`);
+          log(s, i, day, `${An(SPECIES[fauna.species[cand]].name.toLowerCase())} was following.`);
         }
       }
     }
@@ -3044,17 +3147,17 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
             const eater = fauna.maneater[threat] > 0;
             kill(fauna, threat, Cause.Eaten);
             log(s, i, day, `Killed the ${beast} that sprang at them.`);
-            event(s, day, eater ? `${s.name[i]} killed the man-eating ${beast} with a spear as it sprang.` : `${s.name[i]} killed a ${beast} that sprang at them.`);
+            event(s, day, eater ? `${s.name[i]} killed the man-eating ${beast} with a spear as it sprang.` : `${s.name[i]} killed ${an(beast)} that sprang at them.`);
             if (eater) beastSlain(s, fauna.uid[threat], day);
             s.standing[i] = Math.min(1, s.standing[i] + 0.08);
           } else {
             scare(fauna, threat, s.x[i], s.y[i]);
-            log(s, i, day, `Fought off a ${beast}.`);
+            log(s, i, day, `Fought off ${an(beast)}.`);
           }
         } else {
           s.health[i] -= harm;
           fauna.energy[threat] = Math.min(1, fauna.energy[threat] + 0.35);
-          log(s, i, day, `Mauled by a ${beast}.`);
+          log(s, i, day, `Mauled by ${an(beast)}.`);
           if (s.health[i] <= 0) {
             s.cold[i] = 0;
             maneater(s, fauna, threat, i, day);
@@ -3074,7 +3177,7 @@ function maneater(s: Society, fauna: Fauna, j: number, victim: number, day: numb
   fauna.maneater[j] = Math.min(255, fauna.maneater[j] + 1);
   const b = s.bands[s.band[victim]];
   if (b) b.beastDay = day;
-  if (first(s, 'beastKill')) event(s, day, `A ${beast} killed ${s.name[victim]}${s.age[victim] < ADULT ? ', a child,' : ''} away from the fire. They will not walk alone so far again.`);
+  if (first(s, 'beastKill')) event(s, day, `${An(beast)} killed ${s.name[victim]}${s.age[victim] < ADULT ? ', a child,' : ''} away from the fire. They will not walk alone so far again.`);
   if (fauna.maneater[j] >= 2 && b) {
     b.maneater = fauna.uid[j];
     event(s, day, fauna.maneater[j] === 2 ? `The ${beast} that has taken people of ${b.name} took ${s.name[victim]} too: a man-eater. The hunters will go after it.` : `The man-eating ${beast} has killed again: ${s.name[victim]} of ${b.name}.`);
@@ -3157,8 +3260,8 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   if (danger >= 0) for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
   if (danger >= 0 && company < 2 && t !== Task.Flee && t !== Task.Hunt) {
     s.tx[i] = fauna.x[danger]; s.ty[i] = fauna.y[danger];
-    set(s, i, Task.Flee, `A ${SPECIES[fauna.species[danger]].name.toLowerCase()} is close`);
-    log(s, i, day, `Saw a ${SPECIES[fauna.species[danger]].name.toLowerCase()} and ran.`);
+    set(s, i, Task.Flee, `${An(SPECIES[fauna.species[danger]].name.toLowerCase())} is close`);
+    log(s, i, day, `Saw ${an(SPECIES[fauna.species[danger]].name.toLowerCase())} and ran.`);
     return;
   }
   if (t === Task.Flee && s.taskT[i] < 4) return;
@@ -3286,12 +3389,13 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
       let j = -1;
       for (let k = 0; k < fauna.n; k++) if (fauna.alive[k] && fauna.uid[k] === bm.maneater) { j = k; break; }
       if (j < 0) bm.maneater = undefined; // it died, or left the island's living
-      else if (Math.hypot(fauna.x[j] - c.x, fauna.y[j] - c.y) < 30 && knows(s.knows[i], K.spear)) {
+      // they can only go for it on ground they can stand on (not a crocodile out in the river)
+      else if (Math.hypot(fauna.x[j] - c.x, fauna.y[j] - c.y) < 30 && knows(s.knows[i], K.spear) && personWalkable(w, fauna.x[j], fauna.y[j], s.knows[i])) {
         const party = [i, ...free.filter((k) => knows(s.knows[k], K.spear)).slice(0, 4)];
         if (party.length >= 3) {
           const name = SPECIES[fauna.species[j]].name.toLowerCase();
           for (const k of party) { set(s, k, Task.Hunt, `Hunting the man-eating ${name}`); s.target[k] = j; log(s, k, day, `Went after the man-eating ${name}.`); }
-          event(s, day, `${party.map((k) => s.name[k]).join(', ')} took spears and went after the man-eating ${name}.`);
+          if (!recentEvent(s, s.cur, day, 20, 'went after the man-eating', name)) event(s, day, `${party.map((k) => s.name[k]).join(', ')} took spears and went after the man-eating ${name}.`);
           return;
         }
       }
@@ -3303,8 +3407,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
       const name = SPECIES[fauna.species[prey]].name.toLowerCase();
       for (const k of party) { set(s, k, Task.Hunt, `Hunting ${name} with others`); s.target[k] = prey; }
       const names = party.map((k) => s.name[k]);
-      event(s, day, `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} set off after a ${name}.`);
-      for (const k of party) log(s, k, day, `Went after a ${name} with ${names.filter((n) => n !== s.name[k]).join(', ')}.`);
+      // the kill is the news; the setting off only for big game (a day the band waits on)
+      if (SPECIES[fauna.species[prey]].mass >= 300 && first(s, `hunt${s.cur}:${fauna.species[prey]}`)) event(s, day, `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} set off after ${an(name)}.`);
+      for (const k of party) log(s, k, day, `Went after ${an(name)} with ${names.filter((n) => n !== s.name[k]).join(', ')}.`);
     } else {
       prey = findPrey(s, w, fauna, i);
       if (prey < 0) { set(s, i, Task.Gather, 'No game about; gathering instead'); pickSpot(s, w, eco, i, Task.Gather); }
@@ -4216,8 +4321,7 @@ function resolveRaid(s: Society, a: Band, b: Band, day: number) {
       }
       if (pool.length) {
         const c = pool[Math.floor(r() * pool.length)];
-        const p = s.partner[c];
-        if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+        for (const q of unpair(s, c)) { log(s, q, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, q, EMOTE.Grief, 1); }
         s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
         s.standing[c] = Math.min(s.standing[c], -0.2);
         for (const j of here) bump(s, c, j, -0.6);
@@ -4866,8 +4970,7 @@ function raze(s: Society, a: Band, b: Band, bc: Camp, day: number): boolean {
   const nTake = Math.min(pool.length, Math.round(bandSize(s, b.id) * 0.15));
   for (let k = 0; k < nTake; k++) {
     const c = pool.splice(Math.floor(r() * pool.length), 1)[0];
-    const p = s.partner[c];
-    if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+    for (const q of unpair(s, c)) { log(s, q, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, q, EMOTE.Grief, 1); }
     s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
     s.standing[c] = Math.min(s.standing[c], -0.2);
     set(s, c, Task.Return, `Taken captive by ${a.name}`);
@@ -5458,8 +5561,7 @@ function toTheWoods(s: Society, i: number, own: Band, day: number): boolean {
     if (d < bd) { bd = d; best = o; }
   }
   if (!best) return false;
-  const p = s.partner[i];
-  if (p >= 0 && s.alive[p]) { s.partner[p] = -1; s.partner[i] = -1; log(s, p, day, `${s.name[i]} left me and went to the outlaws.`); }
+  for (const q of unpair(s, i)) if (s.alive[q]) log(s, q, day, `${s.name[i]} left me and went to the outlaws.`);
   s.band[i] = best.id; rosterChanged(s); s.visiting[i] = -1; s.visitT[i] = 0; s.defected[i] = day;
   set(s, i, Task.Return, `Going to the outlaws, ${best.name}`);
   log(s, i, day, `No one in ${own.name} would have me; I went to the woods, to ${best.name}.`);
@@ -6148,6 +6250,10 @@ function stockRaid(s: Society, thief: Band, victim: Band, day: number) {
 }
 
 /** True the first time a milestone happens (then never again). */
+/** 'an elk', 'a lion' (and capitalised: 'An elk') */
+const an = (word: string) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+const An = (word: string) => `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word}`;
+
 function first(s: Society, key: string): boolean {
   if (s.firsts.has(key)) return false;
   s.firsts.add(key);
@@ -6657,7 +6763,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
       if (c.fire > 0) { set(s, i, Task.Idle, 'The fire is lit'); break; }
       if (step(s, w, i, c.x + 0.6, c.y + 0.6, WALK) > 0.3) break;
       if (knows(s.knows[i], K.fireMaking)) {
-        if (s.rng() < DT / 20) { c.fire = 0.5; log(s, i, day, 'Struck a fire.'); event(s, day, `${s.name[i]} lit the fire.`); set(s, i, Task.Idle, 'Lit the fire'); }
+        if (s.rng() < DT / 20) { c.fire = 0.5; log(s, i, day, 'Struck a fire.'); if (first(s, 'litFire')) event(s, day, `${s.name[i]} lit the fire.`); set(s, i, Task.Idle, 'Lit the fire'); }
       } else if (s.rng() < DL / (12 * 60)) {
         learn(s, i, K.fireMaking, day, 'discovered how to make fire');
         c.fire = 0.5;
@@ -6697,7 +6803,7 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
         if (st.kind === 'castle') event(s, day, 'The castle is finished: a keep and towers of stone above the town.');
         if (st.kind === 'monastery') event(s, day, 'The monastery is finished: a church, a cloister and cells for the brothers.');
         if (st.kind === 'harbour') event(s, day, 'The quay is finished: ships can tie up at the harbour in any weather.');
-        if (st.kind === 'hearth' && c.fire > 0) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
+        if (st.kind === 'hearth' && c.fire > 0 && first(s, 'emberHearth')) event(s, day, 'The hearth is laid and the carried embers are kept alive in it.');
         set(s, i, Task.Idle, '');
       }
       break;
@@ -6745,14 +6851,16 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
             const meat = cIdx >= 0 ? Math.min(fauna.meat[cIdx], 25) : 0;
             if (cIdx >= 0) fauna.meat[cIdx] -= meat;
             s.carryMeat[k] += meat * MEAT;
-            if (k !== i) { s.task[k] = Task.Return; s.stalking[k] = 0; log(s, k, day, `Helped bring down a ${sp.name.toLowerCase()}; carrying meat home.`); }
+            if (k !== i) { s.task[k] = Task.Return; s.stalking[k] = 0; log(s, k, day, `Helped bring down ${an(sp.name.toLowerCase())}; carrying meat home.`); }
           }
           // the skin comes home too: a big animal gives a hide (or two), small ones a pelt
           const kg = sp.mass * (young ? 0.3 : 1);
           if (c) c.hides += kg >= 150 ? 2 : kg >= 15 ? 1 : kg >= 2 ? 0.35 : 0;
-          log(s, i, day, `Killed a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
-          if (party.length > 1) event(s, day, `The hunters brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}; ${s.name[i]}'s spear struck first.`);
-          else event(s, day, `${s.name[i]} brought down a ${young ? 'young ' : ''}${sp.name.toLowerCase()}.`);
+          log(s, i, day, `Killed ${an((young ? 'young ' : '') + sp.name.toLowerCase())}.`);
+          // the chronicle tells of a band's first of each kind, and of big game (a feast for all); a hare is the hunter's own news
+          const tellKill = first(s, `kill${s.cur}:${SPECIES.indexOf(sp)}`) || (kg >= 150 && !recentEvent(s, s.cur, day, 10, 'brought down', ''));
+          if (tellKill && party.length > 1) event(s, day, `The hunters brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}; ${s.name[i]}'s spear struck first.`);
+          else if (tellKill) event(s, day, `${s.name[i]} brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}.`);
           if (!young) tameYoung(s, i, SPECIES.indexOf(sp), day);
           s.stalking[i] = 0;
           s.task[i] = Task.Return;
@@ -6871,12 +6979,16 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
 
 function learn(s: Society, i: number, bit: number, day: number, how: string) {
   if (knows(s.knows[i], bit)) return;
+  // news for the chronicle only if no one in the band knew it (someone working out for themselves
+  // what the others already do is their own milestone, not the band's)
+  let known = false;
+  for (const j of members(s, s.band[i])) if (j !== i && s.alive[j] && knows(s.knows[j], bit)) { known = true; break; }
   s.knows[i] |= bit;
   s.discoveries++;
   const k = KNOWLEDGE.findIndex((_, n) => 1 << n === bit);
-  log(s, i, day, `Discovered ${KNOWLEDGE[k].name.toLowerCase()}!`);
+  log(s, i, day, `${known ? 'Worked out' : 'Discovered'} ${KNOWLEDGE[k].name.toLowerCase()}!`);
   feel(s, i, EMOTE.Idea, 0.6);
-  event(s, day, `${s.name[i]} ${how}.`);
+  if (!known) event(s, day, `${s.name[i]} ${how}.`);
 }
 
 /** Does band b know this TECH key (any member, as of this morning)? */
@@ -6892,9 +7004,11 @@ function learnT(s: Society, i: number, key: string, day: number, how: string) {
   giveK(s, i, k);
   s.discoveries++;
   const b = s.bands[s.band[i]];
+  const known = !!b?.tech && (b.tech[kWord(k) - 2] & kBit(k)) !== 0;
   if (b?.tech) b.tech[kWord(k) - 2] |= kBit(k);
-  log(s, i, day, `Discovered ${ALL_KNOWLEDGE[k].name.toLowerCase()}!`);
+  log(s, i, day, `${known ? 'Worked out' : 'Discovered'} ${ALL_KNOWLEDGE[k].name.toLowerCase()}!`);
   feel(s, i, EMOTE.Idea, 0.6);
+  if (known) return;
   const prev = s.cur; s.cur = s.band[i];
   event(s, day, `${s.name[i]} ${how}.`);
   s.cur = prev;
@@ -6902,12 +7016,14 @@ function learnT(s: Society, i: number, key: string, day: number, how: string) {
 
 function learn2(s: Society, i: number, bit: number, day: number, how: string) {
   if (s.knows2[i] & bit) return;
+  let known = false;
+  for (const j of members(s, s.band[i])) if (j !== i && s.alive[j] && s.knows2[j] & bit) { known = true; break; }
   s.knows2[i] |= bit;
   s.discoveries++;
   const k = KNOWLEDGE2.findIndex((_, n) => 1 << n === bit);
-  log(s, i, day, `Discovered ${KNOWLEDGE2[k].name.toLowerCase()}!`);
+  log(s, i, day, `${known ? 'Worked out' : 'Discovered'} ${KNOWLEDGE2[k].name.toLowerCase()}!`);
   feel(s, i, EMOTE.Idea, 0.6);
-  event(s, day, `${s.name[i]} ${how}.`);
+  if (!known) event(s, day, `${s.name[i]} ${how}.`);
 }
 
 /** At the evening fire: stories pass knowledge on; people pair up; couples conceive. */
@@ -6931,7 +7047,7 @@ function socialize(s: Society, i: number, day: number) {
       }
     }
     // pairing
-    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < per(0.004)) {
+    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < per(0.004) && !closeKin(s, i, j)) {
       s.partner[i] = j; s.partner[j] = i;
       log(s, i, day, `Paired with ${s.name[j]}.`); log(s, j, day, `Paired with ${s.name[i]}.`);
       glad(s, i, GLAD.paired, 8); glad(s, j, GLAD.paired, 8);
@@ -7055,8 +7171,11 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && members(s, s.cur).some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow
+  // the seasonal round and a move to better ground are routine: the chronicle has them when they arrive
+  const routine = !empty && !flooded && !freezing && !dry && !crowded && !(remembered && oldBase(s, bx, by, 4, true)) && (remembered || reason === 'there is better land' || hungry);
   s.move = { x: bx, y: by, shelter: bsh, ember, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [] };
-  event(s, day, `The band agreed to move camp tomorrow: ${reason}.`);
+  if (routine) s.move.routine = remembered ? `their ${SEASONS[remembered.season]} camp` : hungry ? 'where there is more to eat' : '';
+  else event(s, day, `The band agreed to move camp tomorrow: ${reason}.`);
   for (const i of members(s, s.cur)) if (member(s, i)) log(s, i, day, `We move camp tomorrow (${reason}).`);
   for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT && s.rng() < 0.4) feel(s, i, EMOTE.Talk);
 }
@@ -7111,7 +7230,11 @@ function arrive(s: Society, w: WorldData, fauna: Fauna, day: number) {
   computeFamilies(s);
   planShelters(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
-  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country.` : `They made camp ${m.shelter === 2 ? 'in a cave' : m.shelter === 1 ? 'under a rock overhang' : 'in the open'}.`);
+  const place = placeWords(w, m.x, m.y), rock = m.shelter === 2 ? 'in a cave, ' : m.shelter === 1 ? 'under a rock overhang, ' : '';
+  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country, ${place}.`
+    : m.routine?.startsWith('their') ? `They moved to ${m.routine}, ${rock}${place}.`
+    : m.routine ? `They moved on ${m.routine} and made camp ${rock}${place}.`
+    : `They made camp ${rock}${place}.`);
   s.move = null;
   for (const i of members(s, s.cur)) if (member(s, i)) set(s, i, Task.Return, 'Arrived; settling in');
 }

@@ -78,6 +78,23 @@ for (let tick = START_TICK + 1; tick <= START_TICK + ticks; tick++) {
       for (const a of live) for (const b of live) if (a.id < b.id) aff.push(((a.affinity[b.id] ?? 0) + (b.affinity[a.id] ?? 0)) / 2);
       if (aff.length) console.log(`    relations: ${aff.length} pairs, affinity min ${Math.min(...aff).toFixed(2)} mean ${(aff.reduce((x, y) => x + y, 0) / aff.length).toFixed(2)} max ${Math.max(...aff).toFixed(2)}, hostile (<-0.3) ${aff.filter((x) => x < -0.3).length}, grudges ${live.reduce((n, b) => n + (b.grudge ?? []).filter((g) => g >= 0.5).length, 0)}`);
     }
+    if (process.argv.includes('--why') && t.season === 'Spring' && t.day === 1) {
+      // who could have children: women 16–40, how many are paired, nursing a child under 2½, pregnant;
+      // and the single men, and single women with no unrelated single man near their age in the band
+      let w = 0, paired = 0, nurse = 0, preg = 0, men = 0, kids = 0, elders = 0;
+      for (let i = 0; i < soc.n; i++) {
+        if (!soc.alive[i]) continue;
+        const a = soc.age[i] / 40;
+        if (a < 15) kids++; else if (a > 50) elders++;
+        if (soc.sex[i] !== 0 && a >= 16 && soc.partner[i] < 0) men++;
+        if (soc.sex[i] !== 0 || a < 16 || a >= 40) continue;
+        w++;
+        if (soc.partner[i] >= 0) paired++;
+        if (soc.pregnant[i] > 0) preg++;
+        for (let j = 0; j < soc.n; j++) if (soc.alive[j] && soc.mother[j] === i && soc.age[j] < 2.5 * 40) { nurse++; break; }
+      }
+      console.log(`    people: ${kids} children, ${elders} over 50; women 16–40: ${w}, paired ${paired}, nursing ${nurse}, pregnant ${preg}; single men ${men}`);
+    }
     if (process.argv.includes('--why')) {
       const tot = Object.values(share).reduce((a, b) => a + b, 0) || 1;
       console.log(`    adult time: ${Object.entries(share).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(100 * v / tot).toFixed(0)}%`).join(', ')}`);

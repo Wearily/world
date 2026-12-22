@@ -3,6 +3,8 @@
 // claims change (every few days at most). T toggles it.
 
 import { Container, Graphics } from 'pixi.js';
+import { isWater } from '../sim/biomes';
+import { SEA_LEVEL } from '../sim/worldgen';
 import { TILE } from './constants';
 import { BAND_COLORS } from './sprites/tribesman';
 
@@ -67,6 +69,9 @@ export class TerritoryLayer {
   private colorOf = new Map<number, number>();
   private faithOf = new Map<number, { id: number; revealed: boolean }>();
   private byFaith = false;
+  /** the world, to tell water from land: a claim that meets a lake or the sea has no border there */
+  private world: { width: number; height: number; elevation: Float32Array; biome: Uint8Array } | null = null;
+  private water: Uint8Array = new Uint8Array(0);
 
   constructor() { this.view.addChild(this.g); }
 
@@ -88,9 +93,23 @@ export class TerritoryLayer {
     if (changed && this.owner.length) this.draw();
   }
 
+  setWorld(w: { width: number; height: number; elevation: Float32Array; biome: Uint8Array }) { this.world = w; this.water = new Uint8Array(0); }
+
   setTerritory(t: { cols: number; cell: number; owner: Int16Array }) {
     this.cols = t.cols; this.cell = t.cell; this.owner = t.owner;
     this.draw();
+  }
+
+  /** cells whose middle tile is water (as the sim judges them, so never claimed) */
+  private waterCells(rows: number): Uint8Array {
+    const w = this.world, n = this.cols * rows;
+    if (!w || this.water.length === n) return this.water;
+    const m = new Uint8Array(n), T = this.cell;
+    for (let Y = 0; Y < rows; Y++) for (let X = 0; X < this.cols; X++) {
+      const t = Math.min(w.height - 1, Y * T + T / 2) * w.width + Math.min(w.width - 1, X * T + T / 2);
+      m[Y * this.cols + X] = w.elevation[t] < SEA_LEVEL || isWater(w.biome[t]) ? 1 : 0;
+    }
+    return (this.water = m);
   }
 
   private rgb(id: number): number {
@@ -105,7 +124,9 @@ export class TerritoryLayer {
   private draw() {
     const g = this.g, o = this.owner, cols = this.cols, rows = o.length / cols, S = this.cell * TILE;
     g.clear();
-    const at = (X: number, Y: number) => (X < 0 || Y < 0 || X >= cols || Y >= rows ? -1 : this.key(o[Y * cols + X]));
+    const wet = this.waterCells(rows);
+    // a side facing water counts as their own: no border along every shore and round every lake
+    const at = (X: number, Y: number, k: number) => (X < 0 || Y < 0 || X >= cols || Y >= rows ? -1 : wet[Y * cols + X] ? k : this.key(o[Y * cols + X]));
     // the wash, a rect per run of cells along a row
     for (let Y = 0; Y < rows; Y++) {
       let X = 0;
@@ -123,10 +144,10 @@ export class TerritoryLayer {
       const id = o[Y * cols + X], k = this.key(id);
       if (id < 0) continue;
       const c = this.rgb(id), x = X * S, y = Y * S;
-      if (at(X - 1, Y) !== k) g.rect(x, y, W, S).fill({ color: c, alpha: 0.6 });
-      if (at(X + 1, Y) !== k) g.rect(x + S - W, y, W, S).fill({ color: c, alpha: 0.6 });
-      if (at(X, Y - 1) !== k) g.rect(x, y, S, W).fill({ color: c, alpha: 0.6 });
-      if (at(X, Y + 1) !== k) g.rect(x, y + S - W, S, W).fill({ color: c, alpha: 0.6 });
+      if (at(X - 1, Y, k) !== k) g.rect(x, y, W, S).fill({ color: c, alpha: 0.6 });
+      if (at(X + 1, Y, k) !== k) g.rect(x + S - W, y, W, S).fill({ color: c, alpha: 0.6 });
+      if (at(X, Y - 1, k) !== k) g.rect(x, y, S, W).fill({ color: c, alpha: 0.6 });
+      if (at(X, Y + 1, k) !== k) g.rect(x, y + S - W, S, W).fill({ color: c, alpha: 0.6 });
     }
   }
 }
