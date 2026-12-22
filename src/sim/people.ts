@@ -147,7 +147,8 @@ export interface Camp {
   razed?: string;
 }
 
-export interface LogEntry { day: number; text: string }
+/** A diary line; m = 1 marks a milestone of a life (kept, not scrolled away: `MILESTONE`) */
+export interface LogEntry { day: number; text: string; m?: 1 }
 
 /** A sickness the island has known: where it first broke out, how hard it is, whom it kills. */
 export interface Ill {
@@ -363,6 +364,8 @@ export interface Band {
   overlord?: number; vassalSince?: number;
   /** the day its present ruler took over (a new ruler is when vassals rebel) */
   reignFrom?: number;
+  /** a child heir on the seat: the ward (slot and uid, to know them again) while `leader` is the regent who rules for them */
+  regency?: { ward: number; uid: number; name: string; from: number };
   /** who has led it, and from when (the last few; for the Bands view) */
   reigns?: { name: string; from: number; heir?: boolean }[];
   /** a chiefdom's ruling house (named for its founder): since when, how many have ruled from it */
@@ -692,20 +695,37 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   return i;
 }
 
+/**
+ * What a life is remembered by (Track 10's memory digest): pairing, children, kin lost, offices,
+ * discoveries, wounds, captivity, wars, far journeys. Everyday lines scroll away (14 kept); these stay
+ * (24 kept), so a notable's card and, later, a conversation can draw on the whole life.
+ */
+const MILESTONE = /^(Born |Paired with|Married|Gave birth|Our (son|daughter)|Came of age|Became |Began to preach|Discovered|Left with|Taken captive|Escaped|No longer a captive|Killed the |Mauled|Wounded by|Gored|Went after the man-eating|Marched with|Sent home|We leave this country|Came home from scouting with word|Caught by the fire|Burned getting|Brought home a bison calf|The river flooded|Settled among)|( died| was carried off| left me| set me aside)/;
 function log(s: Society, i: number, day: number, text: string) {
   const l = s.logs[i];
   if (l.length && l[l.length - 1].text === text) return;
-  l.push({ day, text });
-  if (l.length > 14) l.shift();
+  const m = MILESTONE.test(text);
+  l.push(m ? { day, text, m: 1 } : { day, text });
+  if (l.length <= 14) return;
+  let kept = 0;
+  for (const e of l) if (e.m) kept++;
+  if (l.length - kept > 14) l.splice(l.findIndex((e) => !e.m), 1);
+  else if (kept > 24) l.splice(l.findIndex((e) => e.m), 1);
 }
 function event(s: Society, day: number, text: string) {
-  if (s.bands.length > 1 && s.bands[s.cur]) text = `${s.bands[s.cur].name}: ${text}`;
+  const cur = s.bands[s.cur];
+  // news between two other bands (a fight between neighbours, noticed while stepping a third) is
+  // theirs: no prefix, and it goes in their chronicles, not the third's. A line naming one other
+  // band is this band's dealings with it (a trade, a raid) and stays this band's.
+  const named = s.bands.length > 1 ? s.bands.filter((o) => text.includes(o.name)) : [];
+  const mine = !!cur && (named.length < 2 || named.includes(cur));
+  if (s.bands.length > 1 && mine) text = `${cur.name}: ${text}`;
   s.events.push({ day, text });
   s.eventsTotal++;
   if (s.events.length > 60) s.events.shift();
-  bandEvent(s, s.cur, day, text);
+  if (mine) bandEvent(s, s.cur, day, text);
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
-  if (s.bands.length > 1) for (const o of s.bands) if (o.id !== s.cur && text.includes(o.name)) bandEvent(s, o.id, day, text);
+  for (const o of named) if (o.id !== s.cur) bandEvent(s, o.id, day, text);
 }
 /** News for the whole island (no band's name in front): the island chronicle and every living band's. */
 function islandEvent(s: Society, day: number, text: string) {
@@ -2034,7 +2054,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   if (preset?.lead !== undefined && adults.includes(preset.lead)) lead = preset.lead;
   const id = s.bands.length;
   const nb: Band = {
-    id, name: `${s.name[lead]}'s people`, parent: b.id, founded: day, camp: s.camp, faith: b.faith, // daughters keep their mother band's faith
+    id, name: uniqueName(s, s.name[lead], 'people'), parent: b.id, founded: day, camp: s.camp, faith: b.faith, // daughters keep their mother band's faith
     affinity: s.bands.map((o) => (o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3)).concat([1]), color: (b.color + 1 + Math.floor(r() * 7)) % 8, known: [...b.known], eraSeen: b.eraSeen,
     move: { x: bx, y: by, shelter: bsh, ember: c.fire > 0, since: day, depart: tickNow, started: true, order: [] },
     home: { field: new Int16Array(HOME_W * HOME_W).fill(-1), x0: 0, y0: 0 }, forage: b.forage, embers: 0,
@@ -2045,7 +2065,8 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
     // ways and the house plan go with them; walls, roof and layout they take from their own land
     culture: (() => { const k = forkCulture(b.culture ?? newCulture()); k.planPref = b.culture?.house?.plan; k.house = null; if (r() < 0.5) k.layout = undefined; return k; })(),
   };
-  if (b.name === 'The band') b.name = `${s.name[mostRespected(s, b.id, leaving)]}'s people`;
+  if (b.name === 'The band') b.name = uniqueName(s, s.name[mostRespected(s, b.id, leaving)], 'people');
+  if (b.name === nb.name) nb.name = uniqueName(s, s.name[lead], 'people');
   for (const o of s.bands) o.affinity[id] = o.id === b.id ? 0.7 : o.affinity[b.id] ?? 0.3;
   s.bands.push(nb);
   nb.move!.order = [...leaving].sort((a, b2) => s.standing[b2] - s.standing[a]); nb.move!.at = undefined;
@@ -2061,7 +2082,7 @@ function maybeSplit(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, b: Ban
   }
   if (preset?.kind === 'heresy') nb.faith = preset.faith;
   if (preset?.kind === 'outlaws') {
-    nb.outlaw = day; nb.name = `${s.name[lead]}'s outlaws`;
+    nb.outlaw = day; nb.name = uniqueName(s, s.name[lead], 'outlaws');
     for (const o of s.bands) if (o.id !== id) { const v = o.outlaw !== undefined ? 0.3 : -0.4; nb.affinity[o.id] = v; o.affinity[id] = v; }
     nb.affinity[b.id] = -0.6; b.affinity[id] = -0.6; addGrudge(s, nb, b.id, 0.6); addGrudge(s, b, id, 0.6);
   }
@@ -2872,6 +2893,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         if (dad >= 0) { s.opinion[dad * MAX_PEOPLE + b] = 0.7; s.opinion[b * MAX_PEOPLE + dad] = 0.7; }
         s.births++;
         log(s, i, day, `Gave birth to ${s.name[b]}.`);
+        if (dad >= 0) log(s, dad, day, `Our ${s.sex[b] ? 'son' : 'daughter'} ${s.name[b]} was born.`);
+        log(s, b, day, `Born to ${s.name[i]}${dad >= 0 ? ` and ${s.name[dad]}` : ''} in ${s.bands[s.band[i]]?.name ?? 'the band'}.`);
         feel(s, i, EMOTE.Baby, 0.6);
         event(s, day, `${s.name[b]} was born to ${s.name[i]}.`);
         glad(s, i, GLAD.child, 10); if (s.partner[i] >= 0) glad(s, s.partner[i], GLAD.child, 8);
@@ -2885,6 +2908,9 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     s.deaths[cause]++;
     const p = s.partner[i];
     if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
+    // the close kin remember it: parents, and grown children
+    for (const k of [s.mother[i], s.father[i]]) if (k >= 0 && s.alive[k]) log(s, k, day, `Our ${s.sex[i] ? 'son' : 'daughter'} ${s.name[i]} died.`);
+    for (let k = 0; k < s.n; k++) if (s.alive[k] && (s.mother[k] === i || s.father[k] === i) && s.age[k] >= 10 * YEAR) log(s, k, day, `My ${s.sex[i] ? 'father' : 'mother'} ${s.name[i]} died.`);
     event(s, day, `${s.name[i]} died of ${DEATH_NAMES[cause]}${s.age[i] < ADULT ? ' (a child)' : ''}.`);
     const sb = s.bands[s.band[i]];
     if (cause === DeathCause.Illness && sb?.sick) sb.sick.dead++;
@@ -4918,7 +4944,7 @@ function rebellion(s: Society, b: Band, day: number) {
   if (!cb) return;
   const sb = strength(s, b) + backing(s, b, cb).help, so = strength(s, o) * (o.war ? 0.6 : 1);
   const angry = grudgeOf(b, o.id) + Math.max(0, -(b.affinity[o.id] ?? 0));
-  const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR;
+  const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR || !!o.regency;
   const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, b));
   const p = 0.15 * (angry > 0.3 ? 1 : 0.25) * Math.min(2, sb / Math.max(0.5, so)) * (newRuler ? 2.5 : 1) * fierce * (holyWar(s, b, o) ? 1.8 : 1);
   if (sb < so * 0.5 || s.rng() > p) {
@@ -5465,6 +5491,89 @@ function voice(s: Society, i: number): number {
   return s.standing[i] + Math.min(25, yrs - 20) * 0.01 + (n ? liked / n : 0) * 0.5 - (yrs > 62 ? 0.3 : 0) - (s.health[i] < 0.4 ? 0.3 : 0);
 }
 
+const rulerWord = (b: Band) => (b.polity === 'empire' ? 'emperor' : royal(b) ? 'king' : 'chief');
+/**
+ * A ruling house whose chief dies with no grown heir keeps the seat for a child (the eldest, 4 or
+ * older): the child's mother rules for them if she can, else the band's most respected adult.
+ * Returns false if there is no such child.
+ */
+function childHeir(s: Society, b: Band, dead: number, best: number, day: number): boolean {
+  let ward = -1;
+  for (const i of members(s, b.id)) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 4 * YEAR && s.captive[i] < 0 && (s.mother[i] === dead || s.father[i] === dead) && (ward < 0 || s.age[i] > s.age[ward])) ward = i;
+  if (ward < 0) return false;
+  const mum = s.mother[ward];
+  const regent = mum >= 0 && mum !== dead && s.alive[mum] && s.band[mum] === b.id && s.age[mum] >= 22 * YEAR && s.health[mum] > 0.4 ? mum : best;
+  if (regent === ward) return false;
+  const old = b.leaderName ?? 'the old chief';
+  b.regency = { ward, uid: s.uid[ward], name: s.name[ward], from: day };
+  b.leader = regent; b.leaderName = s.name[regent]; b.reignFrom = day;
+  reign(s, b, s.name[ward], day, true);
+  const yrs = Math.floor(s.age[ward] / YEAR);
+  event(s, day, `${s.name[ward]}, a child of ${yrs}, is ${rulerWord(b)} of ${b.name} now that ${old} is dead; ${s.name[regent]}${regent === mum ? ', the mother,' : ''} rules for them until they come of age.`);
+  log(s, ward, day, `Became ${rulerWord(b)} of ${b.name} as a child; ${s.name[regent]} rules for me.`);
+  log(s, regent, day, `Became regent of ${b.name} for the young ${s.name[ward]}.`);
+  s.standing[regent] = Math.max(s.standing[regent], 0.4);
+  return true;
+}
+/**
+ * A regency, every few days: the ward comes of age and takes the seat; the ward dies or is lost and
+ * the regent rules in their own right; the regent dies and another rules for the child; or a hard
+ * regent with no love for the child sets them aside (the house falls). Returns true while it holds
+ * the seat (the rest of leaders() is skipped for the band).
+ */
+function regency(s: Society, b: Band, cur: number, gone: boolean, best: number, day: number): boolean {
+  const g = b.regency!, w = g.ward;
+  const here = s.alive[w] && s.uid[w] === g.uid && s.band[w] === b.id;
+  if (!here) {
+    b.regency = undefined;
+    const by = gone ? best : cur;
+    b.leader = by; b.leaderName = s.name[by]; b.reignFrom = day;
+    event(s, day, `The young ${rulerWord(b)} ${g.name} is gone; ${s.name[by]} rules ${b.name} in their own right.`);
+    reign(s, b, s.name[by], day);
+    return true;
+  }
+  if (s.age[w] >= 18 * YEAR) {
+    b.regency = undefined;
+    event(s, day, `${g.name} has come of age and rules ${b.name}${gone ? '' : `; ${s.name[cur]} steps aside`}.`);
+    b.leader = w; b.leaderName = g.name; b.reignFrom = day;
+    log(s, w, day, `Became ${rulerWord(b)} of ${b.name} in my own right.`);
+    s.standing[w] = Math.max(s.standing[w], 0.5);
+    return true;
+  }
+  if (gone) {
+    const by = best === w ? -1 : best;
+    if (by < 0) return true;
+    b.leader = by; b.leaderName = s.name[by];
+    event(s, day, `${s.name[by]} now rules ${b.name} for the young ${g.name}.`);
+    log(s, by, day, `Became regent of ${b.name} for the young ${g.name}.`);
+    return true;
+  }
+  // a hard regent who does not love the child may keep the seat (about one in four such regencies)
+  const cold = s.temper[cur] > 0.3 && op(s, cur, w) < 0.3 && s.mother[w] !== cur;
+  if (cold && s.rng() < 0.02) {
+    b.regency = undefined;
+    event(s, day, `${s.name[cur]}, who ruled ${b.name} for the young ${g.name}, has set the child aside and taken the seat.`);
+    log(s, w, day, `${s.name[cur]} set me aside and took the seat.`);
+    bump(s, w, cur, -0.8);
+    const mum = s.mother[w];
+    if (mum >= 0 && s.alive[mum] && s.band[mum] === b.id) { bump(s, mum, cur, -0.8); feel(s, mum, EMOTE.Anger, 1); }
+    b.reignFrom = day;
+    reign(s, b, s.name[cur], day);
+    return true;
+  }
+  return true;
+}
+
+/**
+ * A band's name from its founder: "Ana's people", or, when a band (living or gone) already has
+ * that name (founders' names repeat), "Ana's kin", "Ana's folk", then "Ana's clan" (and so on).
+ */
+function uniqueName(s: Society, who: string, word: string): string {
+  const taken = new Set(s.bands.map((b) => b.name));
+  for (const w of [word, 'kin', 'folk', 'clan', 'kindred']) if (!taken.has(`${who}'s ${w}`)) return `${who}'s ${w}`;
+  for (let k = 2; ; k++) if (!taken.has(`${who}'s ${word} ${k}`)) return `${who}'s ${word} ${k}`;
+}
+
 /** Every few days: who the band listens to, and whether someone has taken that place. */
 function leaders(s: Society, day: number) {
   const r = s.rng;
@@ -5482,6 +5591,7 @@ function leaders(s: Society, day: number) {
     if (best < 0) continue;
     const cur = b.leader ?? -1;
     const gone = cur < 0 || !s.alive[cur] || s.band[cur] !== b.id;
+    if (b.regency && regency(s, b, cur, gone, best, day)) continue;
     if (gone && b.chief && cur >= 0) {
       // a chief's heir: their eldest grown child in the band, or a younger brother or sister
       let heir = -1;
@@ -5492,6 +5602,7 @@ function leaders(s: Society, day: number) {
         if (bandSize(s, b.id) >= 30) for (const i of members(s, b.id)) if (i !== heir && s.alive[i] && s.band[i] === b.id && s.age[i] >= 22 * YEAR && s.captive[i] < 0 && op(s, i, heir) < -0.1) { const v = voice(s, i) + (s.estate[i] === EST.landless ? 0.1 : 0); if (v > rv) { rv = v; rival = i; } }
         if (rival >= 0 && rv > voice(s, heir) - 0.1 && r() < 0.5) b.dispute = { rival, heir, dead: b.leaderName ?? 'the old chief' };
       }
+      if (heir < 0 && b.house && childHeir(s, b, cur, best, day)) continue;
       if (heir >= 0) { best = heir; event(s, day, `${s.name[heir]} succeeded ${b.leaderName ?? 'the old chief'} as chief of ${b.name}.`); b.leader = heir; b.leaderName = s.name[heir]; b.reignFrom = day; reign(s, b, s.name[heir], day, true); s.standing[heir] = Math.max(s.standing[heir], 0.5); continue; }
     }
     if (gone) {
@@ -5513,6 +5624,8 @@ function leaders(s: Society, day: number) {
 /** Note a new leader in the band's list of rulers (kept short). In a chiefdom an heir carries on
  *  the ruling house; anyone else ends it and, if the seat is still hereditary, founds their own. */
 function reign(s: Society, b: Band, name: string, day: number, heir = false) {
+  const L = b.leader ?? -1;
+  if (L >= 0 && s.alive[L] && s.name[L] === name) log(s, L, day, `Became ${b.chief ? 'chief' : 'the leader'} of ${b.name}.`);
   const r = (b.reigns ??= []);
   r.push({ name, from: day, heir });
   if (r.length > 8) r.shift();
@@ -6993,7 +7106,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { log, uniqueName, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

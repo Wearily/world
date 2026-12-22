@@ -7,6 +7,7 @@ import { ALL_KNOWLEDGE as KNOWLEDGE } from '../sim/knowledge';
 import { Task, TASK_NAMES } from '../sim/people';
 import { BAND_COLORS } from '../render/sprites/tribesman';
 import { UI, S, T, font, el, img, frame, woodPanel, inset, button, portrait } from './parts';
+import { DAYS_PER_YEAR } from '../sim/clock';
 import { KNOWLEDGE_ICON, eventIcon, icon } from './icons';
 
 const TASK_ICON: Record<number, string> = {
@@ -35,7 +36,7 @@ export class PersonCard {
   set(p: PersonDetail | null) {
     if (!p) { this.box.style.display = 'none'; this.shownKey = ''; return; }
     // needs move every tick; only rebuild what changes (the bars are updated in place)
-    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.siblings.join()}:${p.grandchildren}:${p.knows.join()}:${p.had?.join() ?? ''}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${this.hooks.following()}`;
+    const key = `${p.uid}:${p.alive}:${p.task}:${p.why}:${p.partner}:${p.children.join()}:${p.siblings.join()}:${p.grandchildren}:${p.knows.join()}:${p.had?.join() ?? ''}:${p.log.length}:${p.log[p.log.length - 1]?.text}:${p.life?.length ?? 0}:${this.hooks.following()}`;
     if (key !== this.shownKey) { this.shownKey = key; this.build(p); }
     this.bars(p);
     this.box.style.display = 'block';
@@ -123,6 +124,12 @@ export class PersonCard {
     }
     card.appendChild(known);
     requestAnimationFrame(() => { known.scrollTop = keep; });
+    // their life: the milestones, newest first (scrolls past five)
+    if (p.life?.length) {
+      const life = el('div', { display: 'flex', flexDirection: 'column', gap: '3px', font: `${T.small} ${font}`, borderTop: `3px solid ${UI.paperDeep}`, paddingTop: '6px', maxHeight: `${44 * S}px`, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: `${UI.woodDark} transparent` });
+      for (const e of p.life.slice().reverse()) life.appendChild(el('div', { display: 'flex', gap: '6px', alignItems: 'flex-start' }, undefined, el('span', { color: UI.textSoft, minWidth: `${16 * S}px` }, `Y${Math.floor(e.day / DAYS_PER_YEAR) + 1}`), el('span', {}, e.text)));
+      card.appendChild(life);
+    }
     // diary: the last few lines, newest first
     const diary = el('div', { display: 'flex', flexDirection: 'column', gap: '4px', font: `${T.small} ${font}`, borderTop: `3px solid ${UI.paperDeep}`, paddingTop: '6px' });
     for (const e of p.log.slice().reverse().slice(0, 4)) diary.appendChild(el('div', { display: 'flex', gap: '6px', alignItems: 'flex-start' }, undefined, img(icon(eventIcon(e.text)), 6), el('span', {}, e.text)));

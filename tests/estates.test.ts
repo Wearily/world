@@ -227,3 +227,62 @@ describe('estates and risings', () => {
     expect(b.grudge?.[ol.id] ?? 0).toBeGreaterThan(0.6);
   });
 });
+
+describe('a child on the seat', () => {
+  it('a ruling house keeps the seat for a child heir; the mother rules until they come of age', () => {
+    const { s, b, c } = village(0);
+    b.chief = true;
+    const king = addPerson(s, c.x, c.y, 1, 40 * Y), queen = addPerson(s, c.x, c.y, 0, 33 * Y);
+    s.partner[king] = queen; s.partner[queen] = king;
+    const prince = addPerson(s, c.x, c.y, 1, 9 * Y);
+    s.mother[prince] = queen; s.father[prince] = king;
+    for (let k = 0; k < 6; k++) addPerson(s, c.x + 1, c.y, k % 2, (25 + k) * Y);
+    b.leader = king; b.leaderName = s.name[king];
+    _test.reign(s, b, s.name[king], 10);
+    expect(b.house?.name).toBe(s.name[king]);
+    // the king dies with no grown heir
+    s.alive[king] = 0; s.free.push(king); s.rosterDirty = true;
+    computeFamilies(s);
+    _test.leaders(s, 400);
+    expect(b.regency?.ward).toBe(prince);
+    expect(b.leader).toBe(queen);
+    expect(b.house?.name).toBe(s.name[king]); // the house goes on
+    expect(s.events.some((e) => /a child of 9/.test(e.text))).toBe(true);
+    expect(s.logs[prince].some((e) => e.m && /as a child/.test(e.text))).toBe(true);
+    // years later the prince comes of age and takes the seat
+    s.age[prince] = 18 * Y;
+    _test.leaders(s, 400 + 9 * Y);
+    expect(b.regency).toBeUndefined();
+    expect(b.leader).toBe(prince);
+    expect(b.house?.name).toBe(s.name[king]);
+    expect(s.events.some((e) => /has come of age/.test(e.text))).toBe(true);
+  });
+
+  it('a hard regent with no love for the child may set them aside; the house falls', () => {
+    const { s, b, c } = village(0);
+    b.chief = true;
+    const king = addPerson(s, c.x, c.y, 1, 40 * Y);
+    const prince = addPerson(s, c.x, c.y, 0, 6 * Y);
+    s.father[prince] = king;
+    const uncle = addPerson(s, c.x, c.y, 1, 38 * Y);
+    for (let k = 0; k < 6; k++) addPerson(s, c.x + 1, c.y, k % 2, (25 + k) * Y);
+    s.standing[uncle] = 0.9; s.temper[uncle] = 0.8;
+    const N = Math.round(Math.sqrt(s.opinion.length));
+    s.opinion[uncle * N + prince] = -0.2;
+    b.leader = king; b.leaderName = s.name[king];
+    _test.reign(s, b, s.name[king], 10);
+    s.alive[king] = 0; s.free.push(king); s.rosterDirty = true;
+    computeFamilies(s);
+    _test.leaders(s, 400);
+    expect(b.leader).toBe(uncle);
+    expect(b.regency?.ward).toBe(prince);
+    const rng = s.rng;
+    s.rng = () => 0.01;
+    _test.leaders(s, 405);
+    s.rng = rng;
+    expect(b.regency).toBeUndefined();
+    expect(b.leader).toBe(uncle);
+    expect(b.house?.name).toBe(s.name[uncle]);
+    expect(s.events.some((e) => /set the child aside/.test(e.text))).toBe(true);
+  });
+});

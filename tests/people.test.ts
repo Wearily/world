@@ -84,3 +84,40 @@ describe('slots of the dead', () => {
     expect(s.bands[0].leader).toBe(-1);
   });
 });
+
+describe('a life remembered', () => {
+  it('keeps the milestones of a life while everyday lines scroll away', async () => {
+    const { _test } = await import('../src/sim/people');
+    const world = generateWorld('life');
+    const soc = createSociety(world, createEcology(world), createFauna(world));
+    const i = 0;
+    soc.logs[i] = [];
+    _test.log(soc, i, 1, 'Paired with Ana.');
+    _test.log(soc, i, 2, 'Discovered fire!');
+    for (let d = 0; d < 40; d++) _test.log(soc, i, 3 + d, `Gathered roots ${d}.`);
+    _test.log(soc, i, 50, 'Ana died; grieving.');
+    const l = soc.logs[i];
+    expect(l.filter((e) => e.m).map((e) => e.text)).toEqual(['Paired with Ana.', 'Discovered fire!', 'Ana died; grieving.']);
+    expect(l.filter((e) => !e.m).length).toBe(14);
+    expect(l.filter((e) => !e.m)[13].text).toBe('Gathered roots 39.');
+    // no more than 24 milestones are kept: the oldest go first
+    for (let d = 0; d < 30; d++) _test.log(soc, i, 60 + d, `Killed the lion that sprang at them ${d}.`);
+    expect(l.filter((e) => e.m).length).toBe(24);
+    expect(l.length).toBe(38);
+  });
+});
+
+describe('band names', () => {
+  it('a new band never takes a name another band has had', async () => {
+    const { _test } = await import('../src/sim/people');
+    const world = generateWorld('life');
+    const soc = createSociety(world, createEcology(world), createFauna(world));
+    settleIn(soc, world);
+    const b = soc.bands[0];
+    b.name = "Zetaen's people";
+    expect(_test.uniqueName(soc, 'Zetaen', 'people')).toBe("Zetaen's kin");
+    soc.bands.push({ ...b, id: 1, name: "Zetaen's kin" });
+    expect(_test.uniqueName(soc, 'Zetaen', 'people')).toBe("Zetaen's folk");
+    expect(_test.uniqueName(soc, 'Ana', 'people')).toBe("Ana's people");
+  });
+});
