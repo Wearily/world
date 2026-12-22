@@ -289,7 +289,9 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[];
+  /** a routine move (the seasonal round, better ground): the chronicle tells it on arrival only, with this ('their autumn camp') */
+  routine?: string; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -2790,6 +2792,8 @@ function adoptNearby(s: Society, c: Camp, day: number) {
   if (from?.ruin && from.band !== s.cur && !c.oldLore) { const keys = from.ruin.lore.filter((k) => !bt(s.bands[s.cur], k)); if (keys.length) c.oldLore = { of: from.ruin.of, keys }; }
   if (!roofs.length && from?.band === s.cur) return; // their own old racks and plots: nothing to tell
   const what = roofs.length ? `${roofs.length > 1 ? `${roofs.length} empty houses` : 'an empty house'}` : 'the empty fields and stores';
+  // neighbours on the same seasonal round use each other's old drying racks and plots: told once a year
+  if (!roofs.length && recentEvent(s, s.cur, day, DAYS_PER_YEAR, 'took over the empty fields', from ? s.bands[from.band]?.name ?? '' : '')) return;
   event(s, day, `They took over ${what} beside their camp${from && from.band !== s.cur ? `, left by ${s.bands[from.band]?.name ?? 'another band'}` : ''}.`);
 }
 
@@ -7167,8 +7171,11 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && members(s, s.cur).some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow
+  // the seasonal round and a move to better ground are routine: the chronicle has them when they arrive
+  const routine = !empty && !flooded && !freezing && !dry && !crowded && !(remembered && oldBase(s, bx, by, 4, true)) && (remembered || reason === 'there is better land' || hungry);
   s.move = { x: bx, y: by, shelter: bsh, ember, since: day + 1, depart: tickNow + TICKS_PER_DAY, started: false, order: [] };
-  event(s, day, `The band agreed to move camp tomorrow: ${reason}.`);
+  if (routine) s.move.routine = remembered ? `their ${SEASONS[remembered.season]} camp` : hungry ? 'where there is more to eat' : '';
+  else event(s, day, `The band agreed to move camp tomorrow: ${reason}.`);
   for (const i of members(s, s.cur)) if (member(s, i)) log(s, i, day, `We move camp tomorrow (${reason}).`);
   for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT && s.rng() < 0.4) feel(s, i, EMOTE.Talk);
 }
@@ -7223,7 +7230,11 @@ function arrive(s: Society, w: WorldData, fauna: Fauna, day: number) {
   computeFamilies(s);
   planShelters(s, w, s.camps[s.camp]);
   buildHomeField(s, w);
-  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country, ${placeWords(w, m.x, m.y)}.` : `They made camp ${m.shelter === 2 ? 'in a cave, ' : m.shelter === 1 ? 'under a rock overhang, ' : ''}${placeWords(w, m.x, m.y)}.`);
+  const place = placeWords(w, m.x, m.y), rock = m.shelter === 2 ? 'in a cave, ' : m.shelter === 1 ? 'under a rock overhang, ' : '';
+  event(s, day, m.long ? `After ${day - m.since} days on the trail they made camp in their new country, ${place}.`
+    : m.routine?.startsWith('their') ? `They moved to ${m.routine}, ${rock}${place}.`
+    : m.routine ? `They moved on ${m.routine} and made camp ${rock}${place}.`
+    : `They made camp ${rock}${place}.`);
   s.move = null;
   for (const i of members(s, s.cur)) if (member(s, i)) set(s, i, Task.Return, 'Arrived; settling in');
 }
