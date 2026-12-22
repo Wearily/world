@@ -773,6 +773,10 @@ function placeWords(w: WorldData, x: number, y: number): string {
   return [water, land].filter(Boolean).join(' ') || 'on open ground';
 }
 
+/** A line for the chronicle when it is worth it, else for person i's diary. */
+function say(s: Society, i: number, day: number, text: string, worth: boolean) {
+  if (worth) event(s, day, text); else log(s, i, day, text);
+}
 /** Has band b's chronicle had a line containing both `a` and `b2` within the last `span` days? (Read from the
  *  saved chronicle, so a resumed save tells the same.) */
 function recentEvent(s: Society, b: number, day: number, span: number, a: string, b2: string): boolean {
@@ -921,6 +925,51 @@ const TENT_HIDES = 3;
  * unattached of the other sex: not a parent, child or sibling, and not too far apart in age.
  * In a small band the choice is small, which is why later bands exchange spouses (EARLY-LIFE §2).
  */
+/** Close kin who do not marry: parent and child, brother and sister (by either parent). */
+function closeKin(s: Society, a: number, b: number): boolean {
+  return s.mother[a] === b || s.mother[b] === a || s.father[a] === b || s.father[b] === a ||
+    (s.mother[a] >= 0 && s.mother[a] === s.mother[b]) || (s.father[a] >= 0 && s.father[a] === s.father[b]);
+}
+/** End person i's marriage(s): their partner, or a husband's wives, are left alone. A husband whose first
+ *  wife goes keeps his second as his partner. Returns those left (for their diaries). */
+function unpair(s: Society, i: number): number[] {
+  const p = s.partner[i], left: number[] = [];
+  s.partner[i] = -1;
+  for (let j = 0; j < s.n; j++) if (s.partner[j] === i) { s.partner[j] = -1; left.push(j); }
+  if (p >= 0 && !left.includes(p)) left.push(p); // a second wife's husband
+  if (p >= 0 && s.partner[p] < 0 && s.alive[p]) for (let j = 0; j < s.n; j++) if (j !== i && s.alive[j] && s.partner[j] === p) { s.partner[p] = j; break; }
+  return left;
+}
+/**
+ * A woman with no man free to marry (none in the band near her age, none to be had from a friendly
+ * band) may become a married man's second wife, as in most forager and farming peoples: a band
+ * whose men have died off still has children. The man of most standing who can keep another hearth.
+ */
+function secondWife(s: Society, i: number, day: number) {
+  if (s.age[i] > 38 * YEAR || s.rng() > 0.25) return;
+  const band = s.bands[s.band[i]];
+  if (!band || band.faith !== undefined && s.faiths[band.faith]?.kind === 'revealed') return; // the revealed faiths ask one wife
+  let best = -1, bs = -Infinity;
+  for (const h of members(s, s.band[i])) {
+    if (!member(s, h) || s.sex[h] !== 1 || s.partner[h] < 0 || s.age[h] < ADULT || s.age[h] > 55 * YEAR || closeKin(s, i, h)) continue;
+    if (Math.abs(s.age[h] - s.age[i]) > 20 * YEAR) continue;
+    let wives = 0;
+    for (let j = 0; j < s.n; j++) if (s.alive[j] && s.partner[j] === h && s.sex[j] === 0) wives++;
+    if (wives >= 2 || closeKin(s, i, s.partner[h])) continue;
+    const sc = s.standing[h] + s.hunterPref[h] * 0.3 + s.rng() * 0.3;
+    if (sc > bs) { bs = sc; best = h; }
+  }
+  if (best < 0) return;
+  const w1 = s.partner[best];
+  s.partner[i] = best; // his partner stays his first wife
+  s.opinion[i * MAX_PEOPLE + best] = Math.max(0.5, s.opinion[i * MAX_PEOPLE + best]);
+  if (w1 >= 0) bump(s, w1, i, -0.15); // the first wife is not always glad of it
+  log(s, i, day, `Became ${s.name[best]}'s second wife.`);
+  log(s, best, day, `Took ${s.name[i]} as a second wife.`);
+  if (w1 >= 0) log(s, w1, day, `${s.name[best]} took ${s.name[i]} as a second wife.`);
+  glad(s, i, GLAD.paired, 6);
+  event(s, day, `${s.name[best]} took ${s.name[i]} as a second wife.`);
+}
 function pairUp(s: Society, day: number) {
   const r = s.rng;
   const kin = (a: number, b: number) => s.mother[a] === b || s.mother[b] === a || (s.mother[a] >= 0 && s.mother[a] === s.mother[b]);
@@ -935,7 +984,7 @@ function pairUp(s: Society, day: number) {
       if (d < bd) { bd = d; best = j; }
     }
     if (best < 0) best = marryOut(s, i, day);
-    if (best < 0) continue;
+    if (best < 0) { if (s.sex[i] === 0) secondWife(s, i, day); continue; }
     // others who hoped for one of them resent the match
     for (let k = 0; k < s.n; k++) {
       if (!s.alive[k] || k === i || k === best || s.partner[k] >= 0 || s.age[k] < ADULT) continue;
@@ -975,7 +1024,7 @@ function shareMeat(s: Society, i: number, day: number) {
     let fed = 0;
     for (let j = 0; j < s.n; j++) if (s.alive[j] && s.family[j] === s.family[i] && s.energy[j] < 0.95) { s.energy[j] = Math.min(1, s.energy[j] + (meat * keep) / 3); fed++; }
     for (const j of members(s, s.cur)) if (member(s, j) && s.family[j] !== s.family[i]) bump(s, j, i, -0.04);
-    if (meat > 0.8) event(s, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`);
+    if (meat > 0.8) say(s, i, day, `${s.name[i]} kept the best of the meat for their own family. People talked.`, !recentEvent(s, s.cur, day, 20, 'kept the best of the meat', ''));
   }
   c.meat += meat * (1 - keep);
   if (keep === 0) {
@@ -1025,7 +1074,6 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
   // one patched up the same evening is news only when the leader is in it or it is between bands
   const ba = s.bands[s.band[a]], big = a === ba?.leader || b === ba?.leader || s.band[a] !== s.band[b], news = bandSize(s, s.band[a]) <= 25 || big;
   const say = (text: string, worth: boolean) => { if (worth) event(s, day, text); else { log(s, a, day, text); log(s, b, day, text); } };
-  const tell = (text: string) => say(text, news);
   // where the law is written, a judge settles it
   const law = bt(s.bands[s.band[a]], 'law');
   const talk = (s.tradition.talkItOut ? 0.5 : 0.2) + (mediator >= 0 ? 0.25 : 0) + (law ? 0.2 : 0);
@@ -1038,13 +1086,15 @@ function quarrel(s: Society, a: number, b: number, day: number, why: string) {
   } else if (roll < talk + 0.35) {
     bump(s, a, b, -0.05); bump(s, b, a, -0.05);
     feel(s, a, EMOTE.Hurt); feel(s, b, EMOTE.Hurt);
-    tell(`${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`);
+    say(`${s.name[a]} and ${s.name[b]} quarrelled over ${why} and now keep away from each other.`, big);
   } else {
     s.health[a] -= 0.15 + r() * 0.25; s.health[b] -= 0.15 + r() * 0.25;
     bump(s, a, b, -0.2); bump(s, b, a, -0.2);
     feel(s, a, EMOTE.Anger, 0.5); feel(s, b, EMOTE.Anger, 0.5);
     for (let k = 0; k < s.n; k++) if (s.alive[k] && k !== a && k !== b && (s.band[k] === s.band[a] || s.band[k] === s.band[b])) { bump(s, k, a, -0.03); bump(s, k, b, -0.03); }
-    event(s, day, `${s.name[a]} and ${s.name[b]} came to blows over ${why}.`);
+    // blows are the band's news while it is small (once in a while: the chronicle is not a list of scuffles), or when it is serious
+    const hurt = Math.min(s.health[a], s.health[b]) < 0.35;
+    say(`${s.name[a]} and ${s.name[b]} came to blows over ${why}${hurt ? '; one of them was badly hurt' : ''}.`, big || hurt || (news && !recentEvent(s, s.band[a], day, 20, 'came to blows', '')));
   }
 }
 
@@ -1876,7 +1926,7 @@ function arriveVisit(s: Society, i: number, host: number, day: number) {
   if (s.rng() < (aff < 0 ? 0.05 : 0.012) * Math.max(0.3, 1 + s.temper[i])) brawl(s, i, host, day);
   // the chronicle tells of one visit between two bands a season (a party arrives one by one, and
   // neighbours on good terms come and go all the time); the visitor's diary keeps every one
-  const told = recentEvent(s, host, day, 10, ` of ${s.bands[mine].name} `, s.bands[host].name);
+  const told = recentEvent(s, host, day, 20, ` of ${s.bands[mine].name} `, s.bands[host].name);
   if (aff > -0.1) {
     shiftAffinity(s, mine, host, s.knows[i] & K.ochre ? 0.08 : 0.05); // gifts of ochre
     feel(s, i, EMOTE.Talk);
@@ -2422,7 +2472,9 @@ function bandDynamics(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day:
     // two small friendly bands camped close come together as one
     if (d < 30 && aff > 0.45 && !a.move && !b.move && r() < 0.04) {
       const na = bandSize(s, a.id), nb = bandSize(s, b.id);
-      if (Math.min(na, nb) <= 12 && na + nb <= 26) {
+      // not a band that only just left (it went because they were too many), and not back up to the size they split at
+      const young = Math.max(a.founded, b.founded) > day - 5 * DAYS_PER_YEAR && (a.parent === b.id || b.parent === a.id);
+      if (Math.min(na, nb) <= 12 && na + nb <= Math.min(26, 0.6 * COMFORT[Math.min(8, Math.max(bandEra(s, a), bandEra(s, b)))]) && !young) {
         // the band with a home (or the bigger one) takes the other in
         const keep = ca.base && !cb.base ? a : cb.base && !ca.base ? b : na >= nb ? a : b;
         const go = keep === a ? b : a;
@@ -2489,7 +2541,7 @@ function defections(s: Society, day: number) {
     if (partnerComes) going.add(p);
     for (const k of members(s, own.id)) if (s.alive[k] && s.band[k] === own.id && s.age[k] < ADULT && (going.has(s.mother[k]))) going.add(k);
     if (p >= 0 && !partnerComes && s.alive[p]) {
-      s.partner[p] = -1; s.partner[i] = -1;
+      unpair(s, i);
       log(s, p, day, `${s.name[i]} left me and went to ${best.name}.`);
     }
     for (const k of going) {
@@ -2568,7 +2620,9 @@ export function computeFamilies(s: Society) {
   const alive = (k: number) => k >= 0 && s.alive[k] === 1;
   for (let i = 0; i < s.n; i++) {
     if (!alive(i) || s.age[i] < ADULT) continue;
-    if (alive(s.partner[i])) f[i] = Math.min(i, s.partner[i]);
+    const p = s.partner[i];
+    // a second wife keeps her own hearth with her children (her husband's partner is his first wife)
+    if (alive(p)) f[i] = s.partner[p] === i ? Math.min(i, p) : i;
   }
   // the young follow their mother (children, and young adults still unpaired)
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i < s.n; i++) {
@@ -2973,8 +3027,7 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     s.alive[i] = 0; rosterChanged(s);
     s.free.push(i);
     s.deaths[cause]++;
-    const p = s.partner[i];
-    if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
+    for (const p of unpair(s, i)) log(s, p, day, `${s.name[i]} died; grieving.`);
     // the close kin remember it: parents, and grown children
     for (const k of [s.mother[i], s.father[i]]) if (k >= 0 && s.alive[k]) log(s, k, day, `Our ${s.sex[i] ? 'son' : 'daughter'} ${s.name[i]} died.`);
     for (let k = 0; k < s.n; k++) if (s.alive[k] && (s.mother[k] === i || s.father[k] === i) && s.age[k] >= 10 * YEAR) log(s, k, day, `My ${s.sex[i] ? 'father' : 'mother'} ${s.name[i]} died.`);
@@ -3351,7 +3404,7 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
       for (const k of party) { set(s, k, Task.Hunt, `Hunting ${name} with others`); s.target[k] = prey; }
       const names = party.map((k) => s.name[k]);
       // the kill is the news; the setting off only for big game (a day the band waits on)
-      if (SPECIES[fauna.species[prey]].mass >= 300) event(s, day, `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} set off after ${an(name)}.`);
+      if (SPECIES[fauna.species[prey]].mass >= 300 && first(s, `hunt${s.cur}:${fauna.species[prey]}`)) event(s, day, `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} set off after ${an(name)}.`);
       for (const k of party) log(s, k, day, `Went after ${an(name)} with ${names.filter((n) => n !== s.name[k]).join(', ')}.`);
     } else {
       prey = findPrey(s, w, fauna, i);
@@ -4264,8 +4317,7 @@ function resolveRaid(s: Society, a: Band, b: Band, day: number) {
       }
       if (pool.length) {
         const c = pool[Math.floor(r() * pool.length)];
-        const p = s.partner[c];
-        if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+        for (const q of unpair(s, c)) { log(s, q, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, q, EMOTE.Grief, 1); }
         s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
         s.standing[c] = Math.min(s.standing[c], -0.2);
         for (const j of here) bump(s, c, j, -0.6);
@@ -4914,8 +4966,7 @@ function raze(s: Society, a: Band, b: Band, bc: Camp, day: number): boolean {
   const nTake = Math.min(pool.length, Math.round(bandSize(s, b.id) * 0.15));
   for (let k = 0; k < nTake; k++) {
     const c = pool.splice(Math.floor(r() * pool.length), 1)[0];
-    const p = s.partner[c];
-    if (p >= 0) { s.partner[p] = -1; s.partner[c] = -1; log(s, p, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, p, EMOTE.Grief, 1); }
+    for (const q of unpair(s, c)) { log(s, q, day, `${s.name[c]} was carried off by ${a.name}.`); feel(s, q, EMOTE.Grief, 1); }
     s.band[c] = a.id; rosterChanged(s); s.captive[c] = b.id; s.captiveDay[c] = day; s.visiting[c] = -1;
     s.standing[c] = Math.min(s.standing[c], -0.2);
     set(s, c, Task.Return, `Taken captive by ${a.name}`);
@@ -5506,8 +5557,7 @@ function toTheWoods(s: Society, i: number, own: Band, day: number): boolean {
     if (d < bd) { bd = d; best = o; }
   }
   if (!best) return false;
-  const p = s.partner[i];
-  if (p >= 0 && s.alive[p]) { s.partner[p] = -1; s.partner[i] = -1; log(s, p, day, `${s.name[i]} left me and went to the outlaws.`); }
+  for (const q of unpair(s, i)) if (s.alive[q]) log(s, q, day, `${s.name[i]} left me and went to the outlaws.`);
   s.band[i] = best.id; rosterChanged(s); s.visiting[i] = -1; s.visitT[i] = 0; s.defected[i] = day;
   set(s, i, Task.Return, `Going to the outlaws, ${best.name}`);
   log(s, i, day, `No one in ${own.name} would have me; I went to the woods, to ${best.name}.`);
@@ -6803,8 +6853,10 @@ function act(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number, da
           const kg = sp.mass * (young ? 0.3 : 1);
           if (c) c.hides += kg >= 150 ? 2 : kg >= 15 ? 1 : kg >= 2 ? 0.35 : 0;
           log(s, i, day, `Killed ${an((young ? 'young ' : '') + sp.name.toLowerCase())}.`);
-          if (party.length > 1) event(s, day, `The hunters brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}; ${s.name[i]}'s spear struck first.`);
-          else event(s, day, `${s.name[i]} brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}.`);
+          // the chronicle tells of a band's first of each kind, and of big game (a feast for all); a hare is the hunter's own news
+          const tellKill = first(s, `kill${s.cur}:${SPECIES.indexOf(sp)}`) || (kg >= 150 && !recentEvent(s, s.cur, day, 10, 'brought down', ''));
+          if (tellKill && party.length > 1) event(s, day, `The hunters brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}; ${s.name[i]}'s spear struck first.`);
+          else if (tellKill) event(s, day, `${s.name[i]} brought down ${an((young ? 'young ' : '') + sp.name.toLowerCase())}.`);
           if (!young) tameYoung(s, i, SPECIES.indexOf(sp), day);
           s.stalking[i] = 0;
           s.task[i] = Task.Return;
@@ -6991,7 +7043,7 @@ function socialize(s: Society, i: number, day: number) {
       }
     }
     // pairing
-    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < per(0.004)) {
+    if (s.partner[i] < 0 && s.partner[j] < 0 && s.sex[i] !== s.sex[j] && s.age[i] > ADULT && s.age[j] > ADULT && Math.abs(s.age[i] - s.age[j]) < 12 * YEAR && r() < per(0.004) && !closeKin(s, i, j)) {
       s.partner[i] = j; s.partner[j] = i;
       log(s, i, day, `Paired with ${s.name[j]}.`); log(s, j, day, `Paired with ${s.name[i]}.`);
       glad(s, i, GLAD.paired, 8); glad(s, j, GLAD.paired, 8);
