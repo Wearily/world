@@ -3229,8 +3229,9 @@ function decide(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, i: number,
   const cx = campIx(c), hearth = cx.hearth;
   const fireKnown = knows(bandMaskNow, K.fireMaking);
   if (c.fire > 0 && c.fire < 0.45 && c.wood >= 1 && busy(s, Task.Tend) === 0) options.push([Task.Tend, 0.95, 'The fire is low']);
-  if (c.fire === 0 && hearth && hearth.progress >= 1 && busy(s, Task.MakeFire) < (fireKnown ? 1 : 2)) {
-    options.push([Task.MakeFire, 0.8, fireKnown ? 'The fire is out; I know how to light it' : 'The fire is out and no one knows how to make it']);
+  // once the band knows how, it is one who knows who kneels at the hearth (not a child fumbling at it)
+  if (c.fire === 0 && hearth && hearth.progress >= 1 && busy(s, Task.MakeFire) < (fireKnown ? 1 : 2) && (!fireKnown || knows(s.knows[i], K.fireMaking))) {
+    options.push([Task.MakeFire, 0.8 + Math.min(0.3, s.cold[i]), fireKnown ? 'The fire is out; I know how to light it' : 'The fire is out and no one knows how to make it']);
   }
   if (c.wood < 4 && busy(s, Task.Wood) < 3) options.push([Task.Wood, 0.55 + (4 - c.wood) * 0.08, 'Firewood is running low']);
   // meat brought home is roasted at the fire, or (if they know how) dried on the rack for later
@@ -6954,8 +6955,8 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   // the spring or stream by the camp has dried up (and there is no well): nothing holds them here,
   // not the winter home, not the fields (people die of thirst walking to far water)
   const dry = fauna.waterDist[here] > 5 && !c.structures.some((t) => t.kind === 'well' && t.progress >= 1);
-  // cold, the fire out and nothing to burn (no wood in camp, none to be fetched): they go
-  const freezing = coldHere > 0.2 && c.fire === 0 && c.wood < 1 && fuelNear(w, eco, c.x, c.y) < 0.05;
+  // cold coming on bare ground (no wood or brush within a fetch, no house to shelter in): they go
+  const freezing = coldHere > 0.2 && fuelNear(w, eco, c.x, c.y) < 0.05 && !isHome(c);
   const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded || dry || freezing;
   const stay = !flooded && !dry && !freezing;
   // a winter home is not left in winter (unless they are starving there)
@@ -7040,7 +7041,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : flooded ? 'the river has flooded the camp'
-    : freezing ? 'the fire is out, the cold is coming, and there is nothing here to burn'
+    : freezing ? 'the cold is coming, and there is nothing here to burn'
     : dry ? (c.structures.some((t) => t.kind === 'house' || t.kind === 'pithouse') ? 'the water near the houses has dried up' : 'the water here has dried up')
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && members(s, s.cur).some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
