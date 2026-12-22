@@ -289,7 +289,7 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -1877,6 +1877,8 @@ function noteKnowledge(s: Society, day: number) {
 function startMove(s: Society, w: WorldData, day: number) {
   const m = s.move!;
   m.started = true; m.since = day;
+  const old = s.camps[s.camp];
+  if (old && !m.from) m.from = { x: old.x, y: old.y };
   const adults = members(s, s.cur).filter((i) => member(s, i) && s.age[i] >= ADULT).sort((a, b) => s.standing[b] - s.standing[a]);
   const order: number[] = [];
   // each adult, then her children (gathered once: a town on the move is a thousand people)
@@ -7030,10 +7032,10 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT && s.rng() < 0.4) feel(s, i, EMOTE.Talk);
 }
 
-/** The nearest camp ground within r tiles that has water close by (3 tiles) and dry ground, or null. */
+/** The nearest camp ground within r tiles (x0, y0 itself if it will do) with water close by (3 tiles) and dry ground, or null. */
 function wateredSpot(w: WorldData, fauna: Fauna, x0: number, y0: number, r: number): { x: number; y: number } | null {
   const t0 = tileOf(w, x0, y0);
-  if (t0 >= 0 && fauna.waterDist[t0] <= 3 && dryGround(w, x0, y0, 1)) return null; // fine where they are
+  if (t0 >= 0 && fauna.waterDist[t0] <= 3 && dryGround(w, x0, y0, 1)) return { x: x0, y: y0 }; // fine where they are
   let best: { x: number; y: number } | null = null, bd = Infinity;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const d = dx * dx + dy * dy;
@@ -7063,11 +7065,17 @@ function arrive(s: Society, w: WorldData, fauna: Fauna, day: number) {
     // the move dragged on: make camp where most of the band is
     let sx = 0, sy = 0;
     for (const i of members(s, s.cur)) if (member(s, i)) { sx += s.x[i]; sy += s.y[i]; }
-    m.x = sx / alive; m.y = sy / alive; m.shelter = 0;
-    if (!personWalkable(w, m.x, m.y)) { const k = members(s, s.cur).find((i) => member(s, i))!; m.x = s.x[k]; m.y = s.y[k]; }
-    // not out in dry country, though: the nearest ground by water within a short walk
-    const near = wateredSpot(w, fauna, m.x, m.y, 12);
-    if (near) { m.x = near.x; m.y = near.y; }
+    let cx = sx / alive, cy = sy / alive;
+    if (!personWalkable(w, cx, cy)) { const k = members(s, s.cur).find((i) => member(s, i))!; cx = s.x[k]; cy = s.y[k]; }
+    // not out in dry country, though: the nearest ground by water within a short walk; with none,
+    // they turn back once the way they came (they walked it, and there was water there)
+    const near = wateredSpot(w, fauna, cx, cy, 12);
+    if (!near && m.from && !m.back && Math.hypot(m.from.x - cx, m.from.y - cy) > 4) {
+      m.back = true; m.x = m.from.x; m.y = m.from.y; m.shelter = 0; m.since = day; m.long = false;
+      event(s, day, 'They could find no way through to water, and turned back the way they came.');
+      return;
+    }
+    m.x = near?.x ?? cx; m.y = near?.y ?? cy; m.shelter = 0;
   }
   foundCamp(s, w, m.x, m.y, m.shelter, day, m.ember);
   planBeds(s, w, s.camps[s.camp]);
