@@ -163,6 +163,8 @@ export interface PersonDetail {
   mood: number; moodWhy: string[];
   x: number; y: number;
   log: { day: number; text: string }[];
+  /** the milestones of their life, oldest first (people.ts MILESTONE): what they will be remembered by */
+  life?: { day: number; text: string }[];
 }
 
 /** A person-snapshot task value: fishing afloat in a dugout canoe. */

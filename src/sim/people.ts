@@ -147,7 +147,8 @@ export interface Camp {
   razed?: string;
 }
 
-export interface LogEntry { day: number; text: string }
+/** A diary line; m = 1 marks a milestone of a life (kept, not scrolled away: `MILESTONE`) */
+export interface LogEntry { day: number; text: string; m?: 1 }
 
 /** A sickness the island has known: where it first broke out, how hard it is, whom it kills. */
 export interface Ill {
@@ -692,11 +693,22 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
   return i;
 }
 
+/**
+ * What a life is remembered by (Track 10's memory digest): pairing, children, kin lost, offices,
+ * discoveries, wounds, captivity, wars, far journeys. Everyday lines scroll away (14 kept); these stay
+ * (24 kept), so a notable's card and, later, a conversation can draw on the whole life.
+ */
+const MILESTONE = /^(Born |Paired with|Married|Gave birth|Our (son|daughter)|Came of age|Became |Began to preach|Discovered|Left with|Taken captive|Escaped|No longer a captive|Killed the |Mauled|Wounded by|Gored|Went after the man-eating|Marched with|Sent home|We leave this country|Came home from scouting with word|Caught by the fire|Burned getting|Brought home a bison calf|The river flooded|Settled among)|( died| was carried off| left me)/;
 function log(s: Society, i: number, day: number, text: string) {
   const l = s.logs[i];
   if (l.length && l[l.length - 1].text === text) return;
-  l.push({ day, text });
-  if (l.length > 14) l.shift();
+  const m = MILESTONE.test(text);
+  l.push(m ? { day, text, m: 1 } : { day, text });
+  if (l.length <= 14) return;
+  let kept = 0;
+  for (const e of l) if (e.m) kept++;
+  if (l.length - kept > 14) l.splice(l.findIndex((e) => !e.m), 1);
+  else if (kept > 24) l.splice(l.findIndex((e) => e.m), 1);
 }
 function event(s: Society, day: number, text: string) {
   if (s.bands.length > 1 && s.bands[s.cur]) text = `${s.bands[s.cur].name}: ${text}`;
@@ -2872,6 +2884,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         if (dad >= 0) { s.opinion[dad * MAX_PEOPLE + b] = 0.7; s.opinion[b * MAX_PEOPLE + dad] = 0.7; }
         s.births++;
         log(s, i, day, `Gave birth to ${s.name[b]}.`);
+        if (dad >= 0) log(s, dad, day, `Our ${s.sex[b] ? 'son' : 'daughter'} ${s.name[b]} was born.`);
+        log(s, b, day, `Born to ${s.name[i]}${dad >= 0 ? ` and ${s.name[dad]}` : ''} in ${s.bands[s.band[i]]?.name ?? 'the band'}.`);
         feel(s, i, EMOTE.Baby, 0.6);
         event(s, day, `${s.name[b]} was born to ${s.name[i]}.`);
         glad(s, i, GLAD.child, 10); if (s.partner[i] >= 0) glad(s, s.partner[i], GLAD.child, 8);
@@ -2885,6 +2899,9 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
     s.deaths[cause]++;
     const p = s.partner[i];
     if (p >= 0) { s.partner[p] = -1; log(s, p, day, `${s.name[i]} died; grieving.`); }
+    // the close kin remember it: parents, and grown children
+    for (const k of [s.mother[i], s.father[i]]) if (k >= 0 && s.alive[k]) log(s, k, day, `Our ${s.sex[i] ? 'son' : 'daughter'} ${s.name[i]} died.`);
+    for (let k = 0; k < s.n; k++) if (s.alive[k] && (s.mother[k] === i || s.father[k] === i) && s.age[k] >= 10 * YEAR) log(s, k, day, `My ${s.sex[i] ? 'father' : 'mother'} ${s.name[i]} died.`);
     event(s, day, `${s.name[i]} died of ${DEATH_NAMES[cause]}${s.age[i] < ADULT ? ' (a child)' : ''}.`);
     const sb = s.bands[s.band[i]];
     if (cause === DeathCause.Illness && sb?.sick) sb.sick.dead++;
@@ -5513,6 +5530,8 @@ function leaders(s: Society, day: number) {
 /** Note a new leader in the band's list of rulers (kept short). In a chiefdom an heir carries on
  *  the ruling house; anyone else ends it and, if the seat is still hereditary, founds their own. */
 function reign(s: Society, b: Band, name: string, day: number, heir = false) {
+  const L = b.leader ?? -1;
+  if (L >= 0 && s.alive[L] && s.name[L] === name) log(s, L, day, `Became ${b.chief ? 'chief' : 'the leader'} of ${b.name}.`);
   const r = (b.reigns ??= []);
   r.push({ name, from: day, heir });
   if (r.length > 8) r.shift();
@@ -6993,7 +7012,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { log, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */

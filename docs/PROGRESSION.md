@@ -318,7 +318,7 @@ The eras are the spine; what makes later history worth watching is the world cha
 
 ### Track 10: The characters (toward the LLM and the mic). Cap: C helps
 
-- **Notables carry a memory digest:** rulers, founders, prophets, inventors and captains. It is built from their diary, their ties and the chronicle, and is what an LLM conversation will run on.
+- **Notables carry a memory digest:** rulers, founders, prophets, inventors and captains. It is built from their diary, their ties and the chronicle, and is what an LLM conversation will run on. *First pass built:* everyone's diary keeps the milestones of their life (pairing, children born and lost, parents' deaths, offices taken, discoveries, wounds, captivity, wars, far journeys: `MILESTONE` in people.ts, 24 kept) while everyday lines scroll away (14); the person card lists them by year under **Life**. Still to come: the ties and the chronicle folded in, and a digest written from it.
 - **Cohorts** (SCALE.md stage C) keep notables individual by design.
 - **Later, a "talk" button** on a notable's card. Their answers draw only on what they know (their knowledge bits, their diary, what reached their band).
 

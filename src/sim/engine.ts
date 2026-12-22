@@ -276,7 +276,7 @@ export class Engine {
       partner: s.partner[i] >= 0 ? nameOf(s.partner[i]) : null, mother: s.mother[i] >= 0 ? nameOf(s.mother[i]) : null, father: s.father[i] >= 0 ? nameOf(s.father[i]) : null, children, grandmother: m >= 0 && s.mother[m] >= 0 ? nameOf(s.mother[m]) : null, siblings, grandchildren,
       knows: ALL_KNOWLEDGE.filter((_, k) => personKnows(s, i, k)).map((d) => d.key), standing: s.standing[i], had: s.ills.filter((_, k) => (s.had[i] >>> k) & 1).map((x) => x.name),
       mood: s.mood[i], moodWhy: moodFactors(s, i, Math.floor(tick / TICKS_PER_DAY)).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 4).map(([w, v]) => `${v > 0 ? '+' : '-'}${w}`),
-      x: s.x[i], y: s.y[i], log: s.logs[i].slice(-6).map((e) => ({ ...e })),
+      x: s.x[i], y: s.y[i], log: s.logs[i].filter((e) => !e.m).slice(-6).map((e) => ({ day: e.day, text: e.text })), life: s.logs[i].filter((e) => e.m).map((e) => ({ day: e.day, text: e.text })),
     };
   }
 
