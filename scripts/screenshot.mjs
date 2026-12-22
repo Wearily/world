@@ -10,7 +10,8 @@
 //   --key <k>     press a key after load (repeatable), e.g. Space = pause
 //   --wait <ms>   extra wait before the shot (default 800)
 //   --full        full-page screenshot (for the long debug sheets)
-// Env: BASE_URL (default http://localhost:5173), CHROME_PATH (use an installed Chrome
+// Env: SHOT_TIMEOUT (ms to wait for the first view, default 120000; long ?day= fast-forwards need more),
+// BASE_URL (default http://localhost:5173), CHROME_PATH (use an installed Chrome
 // instead of Playwright's bundled browser; otherwise run `npx playwright install chromium` once).
 
 import { mkdirSync } from 'node:fs';
@@ -40,7 +41,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
 await page.goto(base + route);
-await page.waitForSelector('body[data-ready="1"]', { timeout: 120_000 }); // set when the page has finished drawing
+await page.waitForSelector('body[data-ready="1"]', { timeout: Number(process.env.SHOT_TIMEOUT) || 120_000 }); // set when the page has finished drawing
 for (const k of keys) await page.keyboard.press(k);
 await page.waitForTimeout(wait);
 
