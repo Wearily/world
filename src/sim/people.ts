@@ -2989,7 +2989,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
   if (s.task[i] !== Task.Sleep || !c || c.fire === 0) {
     // picked out: someone on their own away from camp, by a hungry beast near (a man-eater hardly needs to be hungry)
     // after a beast has killed one of them, the children are kept close for a few years
-    const wary = s.age[i] < 12 * YEAR && (s.bands[s.cur]?.beastDay ?? -1e9) > day - 3 * DAYS_PER_YEAR;
+    const fright = (s.bands[s.cur]?.beastDay ?? -1e9) > day - 3 * DAYS_PER_YEAR;
+    const wary = s.age[i] < 12 * YEAR && fright;
     if (!wary && (tickNow + i) % DECIDE_EVERY === 0 && (!c || Math.hypot(c.x - s.x[i], c.y - s.y[i]) > 5) && s.task[i] !== Task.Hunt && s.task[i] !== Task.Raid) {
       let cand = -1;
       near(fauna, s.x[i], s.y[i], 10, (j, d2) => {
@@ -3002,7 +3003,8 @@ function physiology(s: Society, w: WorldData, fauna: Fauna, i: number, season: n
         const eater = fauna.maneater[cand] > 0;
         let company = 0;
         for (const j of members(s, s.cur)) if (j !== i && s.alive[j] && s.age[j] > 12 * YEAR && Math.abs(s.x[j] - s.x[i]) < 4 && Math.abs(s.y[j] - s.y[i]) < 4) company++;
-        const chance = 0.1 * (night ? 2 : 1) * (eater ? 5 : 1) * (s.age[i] < 12 * YEAR ? 1.5 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1);
+        // and the grown-ups go out in twos and threes for a while (the beast is picked off less often)
+        const chance = 0.1 * (night ? 2 : 1) * (eater ? 5 : 1) * (s.age[i] < 12 * YEAR ? 1.5 : 1) * (bandKnows(s, K.dogs) ? 0.5 : 1) * (fright ? 0.3 : 1);
         if (company < (eater ? 3 : 2) && s.rng() < chance) {
           stalkPerson(fauna, cand, i, s.x[i], s.y[i]);
           log(s, i, day, `A ${SPECIES[fauna.species[cand]].name.toLowerCase()} was following.`);
