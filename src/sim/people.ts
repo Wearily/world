@@ -711,13 +711,19 @@ function log(s: Society, i: number, day: number, text: string) {
   else if (kept > 24) l.splice(l.findIndex((e) => e.m), 1);
 }
 function event(s: Society, day: number, text: string) {
-  if (s.bands.length > 1 && s.bands[s.cur]) text = `${s.bands[s.cur].name}: ${text}`;
+  const cur = s.bands[s.cur];
+  // news between two other bands (a fight between neighbours, noticed while stepping a third) is
+  // theirs: no prefix, and it goes in their chronicles, not the third's. A line naming one other
+  // band is this band's dealings with it (a trade, a raid) and stays this band's.
+  const named = s.bands.length > 1 ? s.bands.filter((o) => text.includes(o.name)) : [];
+  const mine = !!cur && (named.length < 2 || named.includes(cur));
+  if (s.bands.length > 1 && mine) text = `${cur.name}: ${text}`;
   s.events.push({ day, text });
   s.eventsTotal++;
   if (s.events.length > 60) s.events.shift();
-  bandEvent(s, s.cur, day, text);
+  if (mine) bandEvent(s, s.cur, day, text);
   // the other bands it names (a raid, tribute, a trader) keep it in their chronicle too
-  if (s.bands.length > 1) for (const o of s.bands) if (o.id !== s.cur && text.includes(o.name)) bandEvent(s, o.id, day, text);
+  for (const o of named) if (o.id !== s.cur) bandEvent(s, o.id, day, text);
 }
 /** News for the whole island (no band's name in front): the island chronicle and every living band's. */
 function islandEvent(s: Society, day: number, text: string) {
