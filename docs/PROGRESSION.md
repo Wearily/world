@@ -267,7 +267,7 @@ The eras are the spine; what makes later history worth watching is the world cha
   - sieges where walls and castles buy time against a besieger's supplies;
   - conquest (annexation, built for small neighbours), and rebellions of the conquered fed by grudges;
   - **razing** (built): a conqueror with blood to avenge or a holy war, the more so under a hard ruler, may burn the beaten town instead of taking tribute: the store and goods carried off, young women and children taken captive, the survivors fled to the friendliest people in reach, who take up the grudge (and may find a prophet in it). The town is left a ruin; whoever later settles in it is told whose it was and who burned it;
-  - empires that break apart when the centre weakens or the heir is a child.
+  - empires that break apart when the centre weakens or the heir is a child (*child heirs built:* a ruling house whose chief dies with no grown heir keeps the seat for the eldest child; the mother, or the most respected adult, rules as regent until the child is 18; vassals rebel as if the ruler were new for the whole regency; a hard regent with no love for the child may set them aside and found a house of their own; `Band.regency`).
 - **Trade goods and routes** (built: wares made where the means are, salt from a salt lick once salt is known, metal from smiths near ore, pots from a kiln, cloth from the loom; salt keeps the store and metal arms the fighters only while there is some; traders carry what is scarcest at the other end; routes worn by trade shown on the map (R) and fading unused; busy trade makes a market likelier):
   - goods: ingots, salt, cloth, pots, grain;
   - routes worn by traders and carts, and ships between harbours;

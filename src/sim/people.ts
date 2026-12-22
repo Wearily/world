@@ -364,6 +364,8 @@ export interface Band {
   overlord?: number; vassalSince?: number;
   /** the day its present ruler took over (a new ruler is when vassals rebel) */
   reignFrom?: number;
+  /** a child heir on the seat: the ward (slot and uid, to know them again) while `leader` is the regent who rules for them */
+  regency?: { ward: number; uid: number; name: string; from: number };
   /** who has led it, and from when (the last few; for the Bands view) */
   reigns?: { name: string; from: number; heir?: boolean }[];
   /** a chiefdom's ruling house (named for its founder): since when, how many have ruled from it */
@@ -698,7 +700,7 @@ export function addPerson(s: Society, x: number, y: number, sex: number, age: nu
  * discoveries, wounds, captivity, wars, far journeys. Everyday lines scroll away (14 kept); these stay
  * (24 kept), so a notable's card and, later, a conversation can draw on the whole life.
  */
-const MILESTONE = /^(Born |Paired with|Married|Gave birth|Our (son|daughter)|Came of age|Became |Began to preach|Discovered|Left with|Taken captive|Escaped|No longer a captive|Killed the |Mauled|Wounded by|Gored|Went after the man-eating|Marched with|Sent home|We leave this country|Came home from scouting with word|Caught by the fire|Burned getting|Brought home a bison calf|The river flooded|Settled among)|( died| was carried off| left me)/;
+const MILESTONE = /^(Born |Paired with|Married|Gave birth|Our (son|daughter)|Came of age|Became |Began to preach|Discovered|Left with|Taken captive|Escaped|No longer a captive|Killed the |Mauled|Wounded by|Gored|Went after the man-eating|Marched with|Sent home|We leave this country|Came home from scouting with word|Caught by the fire|Burned getting|Brought home a bison calf|The river flooded|Settled among)|( died| was carried off| left me| set me aside)/;
 function log(s: Society, i: number, day: number, text: string) {
   const l = s.logs[i];
   if (l.length && l[l.length - 1].text === text) return;
@@ -4941,7 +4943,7 @@ function rebellion(s: Society, b: Band, day: number) {
   if (!cb) return;
   const sb = strength(s, b) + backing(s, b, cb).help, so = strength(s, o) * (o.war ? 0.6 : 1);
   const angry = grudgeOf(b, o.id) + Math.max(0, -(b.affinity[o.id] ?? 0));
-  const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR;
+  const newRuler = (o.reignFrom ?? -999) > day - 2 * DAYS_PER_YEAR || !!o.regency;
   const fierce = Math.max(0.15, 1 + 0.9 * leadTemper(s, b));
   const p = 0.15 * (angry > 0.3 ? 1 : 0.25) * Math.min(2, sb / Math.max(0.5, so)) * (newRuler ? 2.5 : 1) * fierce * (holyWar(s, b, o) ? 1.8 : 1);
   if (sb < so * 0.5 || s.rng() > p) {
@@ -5488,6 +5490,79 @@ function voice(s: Society, i: number): number {
   return s.standing[i] + Math.min(25, yrs - 20) * 0.01 + (n ? liked / n : 0) * 0.5 - (yrs > 62 ? 0.3 : 0) - (s.health[i] < 0.4 ? 0.3 : 0);
 }
 
+const rulerWord = (b: Band) => (b.polity === 'empire' ? 'emperor' : royal(b) ? 'king' : 'chief');
+/**
+ * A ruling house whose chief dies with no grown heir keeps the seat for a child (the eldest, 4 or
+ * older): the child's mother rules for them if she can, else the band's most respected adult.
+ * Returns false if there is no such child.
+ */
+function childHeir(s: Society, b: Band, dead: number, best: number, day: number): boolean {
+  let ward = -1;
+  for (const i of members(s, b.id)) if (s.alive[i] && s.band[i] === b.id && s.age[i] >= 4 * YEAR && s.captive[i] < 0 && (s.mother[i] === dead || s.father[i] === dead) && (ward < 0 || s.age[i] > s.age[ward])) ward = i;
+  if (ward < 0) return false;
+  const mum = s.mother[ward];
+  const regent = mum >= 0 && mum !== dead && s.alive[mum] && s.band[mum] === b.id && s.age[mum] >= 22 * YEAR && s.health[mum] > 0.4 ? mum : best;
+  if (regent === ward) return false;
+  const old = b.leaderName ?? 'the old chief';
+  b.regency = { ward, uid: s.uid[ward], name: s.name[ward], from: day };
+  b.leader = regent; b.leaderName = s.name[regent]; b.reignFrom = day;
+  reign(s, b, s.name[ward], day, true);
+  const yrs = Math.floor(s.age[ward] / YEAR);
+  event(s, day, `${s.name[ward]}, a child of ${yrs}, is ${rulerWord(b)} of ${b.name} now that ${old} is dead; ${s.name[regent]}${regent === mum ? ', the mother,' : ''} rules for them until they come of age.`);
+  log(s, ward, day, `Became ${rulerWord(b)} of ${b.name} as a child; ${s.name[regent]} rules for me.`);
+  log(s, regent, day, `Became regent of ${b.name} for the young ${s.name[ward]}.`);
+  s.standing[regent] = Math.max(s.standing[regent], 0.4);
+  return true;
+}
+/**
+ * A regency, every few days: the ward comes of age and takes the seat; the ward dies or is lost and
+ * the regent rules in their own right; the regent dies and another rules for the child; or a hard
+ * regent with no love for the child sets them aside (the house falls). Returns true while it holds
+ * the seat (the rest of leaders() is skipped for the band).
+ */
+function regency(s: Society, b: Band, cur: number, gone: boolean, best: number, day: number): boolean {
+  const g = b.regency!, w = g.ward;
+  const here = s.alive[w] && s.uid[w] === g.uid && s.band[w] === b.id;
+  if (!here) {
+    b.regency = undefined;
+    const by = gone ? best : cur;
+    b.leader = by; b.leaderName = s.name[by]; b.reignFrom = day;
+    event(s, day, `The young ${rulerWord(b)} ${g.name} is gone; ${s.name[by]} rules ${b.name} in their own right.`);
+    reign(s, b, s.name[by], day);
+    return true;
+  }
+  if (s.age[w] >= 18 * YEAR) {
+    b.regency = undefined;
+    event(s, day, `${g.name} has come of age and rules ${b.name}${gone ? '' : `; ${s.name[cur]} steps aside`}.`);
+    b.leader = w; b.leaderName = g.name; b.reignFrom = day;
+    log(s, w, day, `Became ${rulerWord(b)} of ${b.name} in my own right.`);
+    s.standing[w] = Math.max(s.standing[w], 0.5);
+    return true;
+  }
+  if (gone) {
+    const by = best === w ? -1 : best;
+    if (by < 0) return true;
+    b.leader = by; b.leaderName = s.name[by];
+    event(s, day, `${s.name[by]} now rules ${b.name} for the young ${g.name}.`);
+    log(s, by, day, `Became regent of ${b.name} for the young ${g.name}.`);
+    return true;
+  }
+  // a hard regent who does not love the child may keep the seat (about one in four such regencies)
+  const cold = s.temper[cur] > 0.3 && op(s, cur, w) < 0.3 && s.mother[w] !== cur;
+  if (cold && s.rng() < 0.02) {
+    b.regency = undefined;
+    event(s, day, `${s.name[cur]}, who ruled ${b.name} for the young ${g.name}, has set the child aside and taken the seat.`);
+    log(s, w, day, `${s.name[cur]} set me aside and took the seat.`);
+    bump(s, w, cur, -0.8);
+    const mum = s.mother[w];
+    if (mum >= 0 && s.alive[mum] && s.band[mum] === b.id) { bump(s, mum, cur, -0.8); feel(s, mum, EMOTE.Anger, 1); }
+    b.reignFrom = day;
+    reign(s, b, s.name[cur], day);
+    return true;
+  }
+  return true;
+}
+
 /** Every few days: who the band listens to, and whether someone has taken that place. */
 function leaders(s: Society, day: number) {
   const r = s.rng;
@@ -5505,6 +5580,7 @@ function leaders(s: Society, day: number) {
     if (best < 0) continue;
     const cur = b.leader ?? -1;
     const gone = cur < 0 || !s.alive[cur] || s.band[cur] !== b.id;
+    if (b.regency && regency(s, b, cur, gone, best, day)) continue;
     if (gone && b.chief && cur >= 0) {
       // a chief's heir: their eldest grown child in the band, or a younger brother or sister
       let heir = -1;
@@ -5515,6 +5591,7 @@ function leaders(s: Society, day: number) {
         if (bandSize(s, b.id) >= 30) for (const i of members(s, b.id)) if (i !== heir && s.alive[i] && s.band[i] === b.id && s.age[i] >= 22 * YEAR && s.captive[i] < 0 && op(s, i, heir) < -0.1) { const v = voice(s, i) + (s.estate[i] === EST.landless ? 0.1 : 0); if (v > rv) { rv = v; rival = i; } }
         if (rival >= 0 && rv > voice(s, heir) - 0.1 && r() < 0.5) b.dispute = { rival, heir, dead: b.leaderName ?? 'the old chief' };
       }
+      if (heir < 0 && b.house && childHeir(s, b, cur, best, day)) continue;
       if (heir >= 0) { best = heir; event(s, day, `${s.name[heir]} succeeded ${b.leaderName ?? 'the old chief'} as chief of ${b.name}.`); b.leader = heir; b.leaderName = s.name[heir]; b.reignFrom = day; reign(s, b, s.name[heir], day, true); s.standing[heir] = Math.max(s.standing[heir], 0.5); continue; }
     }
     if (gone) {
