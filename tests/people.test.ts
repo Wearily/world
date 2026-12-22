@@ -121,3 +121,21 @@ describe('band names', () => {
     expect(_test.uniqueName(soc, 'Ana', 'people')).toBe("Ana's people");
   });
 });
+
+describe('camping by water', () => {
+  it('a move that drags on still makes camp by water, not out in dry country', async () => {
+    const { _test } = await import('../src/sim/people');
+    const world = generateWorld('adrian');
+    const fauna = createFauna(world);
+    // a dry spot 8–12 tiles from the nearest water
+    let at = -1;
+    for (let i = 0; i < fauna.waterDist.length && at < 0; i += 97) if (fauna.waterDist[i] >= 8 && fauna.waterDist[i] <= 11 && personWalkable(world, (i % world.width) + 0.5, Math.floor(i / world.width) + 0.5)) at = i;
+    expect(at).toBeGreaterThanOrEqual(0);
+    const x = (at % world.width) + 0.5, y = Math.floor(at / world.width) + 0.5;
+    const spot = _test.wateredSpot(world, fauna, x, y, 12);
+    expect(spot).not.toBeNull();
+    const t = Math.floor(spot!.y) * world.width + Math.floor(spot!.x);
+    expect(fauna.waterDist[t]).toBeLessThanOrEqual(3);
+    expect(Math.hypot(spot!.x - x, spot!.y - y)).toBeLessThanOrEqual(12);
+  });
+});
