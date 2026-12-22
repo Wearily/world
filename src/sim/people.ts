@@ -289,7 +289,7 @@ export interface Society {
  * A camp move. Decided at the council, then the band breaks camp at first light the next day
  * (`depart`, a tick) and walks in a file behind its most respected member (`order`).
  */
-export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
+export interface Move { x: number; y: number; shelter: number; ember: boolean; since: number; depart: number; started: boolean; order: number[]; /** the camp they set out from, and whether they have turned back to it (a way they could not find) */ from?: { x: number; y: number }; back?: boolean; /** a trek into far country (days, nights on the trail) */ long?: boolean; dist?: number; /** where each walker is in `order` (built when first needed) */ at?: Map<number, number> }
 
 export interface Place { x: number; y: number; season: number; yield: number; shelter: number; visits: number }
 export interface Band {
@@ -1877,6 +1877,8 @@ function noteKnowledge(s: Society, day: number) {
 function startMove(s: Society, w: WorldData, day: number) {
   const m = s.move!;
   m.started = true; m.since = day;
+  const old = s.camps[s.camp];
+  if (old && !m.from) m.from = { x: old.x, y: old.y };
   const adults = members(s, s.cur).filter((i) => member(s, i) && s.age[i] >= ADULT).sort((a, b) => s.standing[b] - s.standing[a]);
   const order: number[] = [];
   // each adult, then her children (gathered once: a town on the move is a thousand people)
@@ -2265,7 +2267,9 @@ function giveWay(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, weak: Ban
     const ti = tileOf(w, x, y);
     if (ti < 0) continue;
     const sh = w.shelter[ti];
-    const v = siteScore(s, w, eco, fauna, x, y, sh, 0.2) + neighbours(s, x, y) - d * 0.004;
+    const site = siteScore(s, w, eco, fauna, x, y, sh, 0.2);
+    if (site < 0) continue; // no water there (or marsh, or snow): not a place to go
+    const v = site + neighbours(s, x, y) - d * 0.004;
     if (v > best) { best = v; bx = x; by = y; bsh = sh; }
   }
   if (best === -Infinity) { keepBand(s, weak); if (prev) useBand(s, prev); return false; }
@@ -2801,7 +2805,7 @@ function stepBand(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, tick: nu
     }
     if (home) stepSpan(1);
   }
-  arrive(s, w, day);
+  arrive(s, w, fauna, day);
 }
 
 /** A band this big, in camp, steps its people at home coarsely. */
@@ -6931,13 +6935,17 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const days = day - c.founded;
   if (days < 4 && !(ecoRef && ecoRef.flood[here] > 0.3)) return;
   const flooded = !!ecoRef && ecoRef.flood[here] > 0.3;
-  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded;
+  // the spring or stream by the camp has dried up (and there is no well): nothing holds them here,
+  // not the winter home, not the fields (people die of thirst walking to far water)
+  const dry = fauna.waterDist[here] > 5 && !c.structures.some((t) => t.kind === 'well' && t.progress >= 1);
+  const quickExit = c.food < 1.5 || neighbours(s, c.x, c.y) < -0.4 || flooded || dry;
+  const stay = !flooded && !dry;
   // a winter home is not left in winter (unless they are starving there)
-  if (c.base && !flooded && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
+  if (c.base && stay && (phase > 0.62 || phase < 0.08) && c.food + c.dried > 0.8) return;
   // spring at a home where they know how to sow: they stay to sow first
-  if (c.base && !flooded && sowingTime(phase) && bandKnows(s, K.sowing) && c.food + c.dried > 1) return;
+  if (c.base && stay && sowingTime(phase) && bandKnows(s, K.sowing) && c.food + c.dried > 1) return;
   // fields sown: they stay to tend and bring them in
-  if (c.base && !flooded && c.structures.some((t) => t.kind === 'field' && t.progress >= 1) && c.food > 1) return;
+  if (c.base && stay && c.structures.some((t) => t.kind === 'field' && t.progress >= 1) && c.food > 1) return;
   if (days < 8 && !quickExit) return; // moving costs days of work: settle in a while
   const r = s.rng;
   let best = current + neighbours(s, c.x, c.y), bx = 0, by = 0, bsh = 0;
@@ -6998,15 +7006,13 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   const crowded = neighbours(s, c.x, c.y) < -0.5; // another band on our ground
   // a tended home with pots and stores is worth staying at: some bands stop moving at all
   const rooted = (c.base && bandKnows(s, K.tending) ? (bandKnows(s, K.pottery) ? 1.8 : 1.4) : 1) * (c.structures.some((t) => t.kind === 'field') ? 2.5 : 1) * (c.structures.some((t) => t.kind === 'house') ? 2 : 1) * (c.herd ? 1.3 : 1);
-  const margin = hungry || crowded || flooded ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
+  const margin = hungry || crowded || flooded || dry ? 1.0 : (days > 15 ? 1.1 : 1.25) * rooted;
   if (!flooded && considerTrek(s, w, eco, fauna, c, day, phase, Math.max(best, current))) return;
   // a year-round home (houses and fields) is not left for a better camp nearby: farmers stay, and
   // send foragers and hunters out instead. Only flood, hunger or enemies on their ground move them.
   const yearRound = c.base && c.structures.some((t) => (t.kind === 'house' || t.kind === 'pithouse' || t.kind === 'longhouse') && t.progress >= 1) && c.structures.some((t) => t.kind === 'field');
   const starving = c.food + c.dried + c.meat < bandSize(s, s.cur) * 0.3 && s.forage < 0.3;
   // the spring or stream by the houses has dried up (and there is no well): even a village must go
-  const ct = tileOf(w, c.x, c.y);
-  const dry = ct >= 0 && fauna.waterDist[ct] > 5 && !c.structures.some((t) => t.kind === 'well' && t.progress >= 1);
   if (yearRound && !flooded && !starving && !crowded && !dry) return;
   if (best <= Math.max(0.05, current) * margin) return;
   const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
@@ -7016,7 +7022,7 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
     : bsh === 2 && cold > 0.2 ? 'winter is coming and there is a cave'
     : bsh === 1 && cold > 0.2 ? 'winter is coming and there is a rock overhang'
     : flooded ? 'the river has flooded the camp'
-    : dry ? 'the water near the houses has dried up'
+    : dry ? (c.structures.some((t) => t.kind === 'house' || t.kind === 'pithouse') ? 'the water near the houses has dried up' : 'the water here has dried up')
     : crowded ? 'another band is hunting the same ground' : hungry ? 'food here is running out' : 'there is better land';
   const ember = c.fire > 0 && members(s, s.cur).some((j) => member(s, j) && knows(s.knows[j], K.carryFire));
   // decided at the fire; they break camp at first light tomorrow
@@ -7026,8 +7032,25 @@ function bandCouncil(s: Society, w: WorldData, eco: Ecology, fauna: Fauna, day: 
   for (const i of members(s, s.cur)) if (member(s, i) && s.age[i] >= ADULT && s.rng() < 0.4) feel(s, i, EMOTE.Talk);
 }
 
+/** The nearest camp ground within r tiles (x0, y0 itself if it will do) with water close by (3 tiles) and dry ground, or null. */
+function wateredSpot(w: WorldData, fauna: Fauna, x0: number, y0: number, r: number): { x: number; y: number } | null {
+  const t0 = tileOf(w, x0, y0);
+  if (t0 >= 0 && fauna.waterDist[t0] <= 3 && dryGround(w, x0, y0, 1)) return { x: x0, y: y0 }; // fine where they are
+  let best: { x: number; y: number } | null = null, bd = Infinity;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const d = dx * dx + dy * dy;
+    if (d >= bd || d > r * r) continue;
+    const x = Math.floor(x0) + dx + 0.5, y = Math.floor(y0) + dy + 0.5, t = tileOf(w, x, y);
+    if (t < 0 || fauna.waterDist[t] < 1 || fauna.waterDist[t] > 3 || !personWalkable(w, x, y) || !dryGround(w, x, y, 1)) continue;
+    const b = w.biome[t];
+    if (b === Biome.Marsh || b === Biome.Bog || b === Biome.Snow || b === Biome.Mountain) continue;
+    best = { x, y }; bd = d;
+  }
+  return best;
+}
+
 /** The band arrives when most of it is at the new place: found the camp there. */
-function arrive(s: Society, w: WorldData, day: number) {
+function arrive(s: Society, w: WorldData, fauna: Fauna, day: number) {
   const m = s.move;
   if (!m) return;
   let alive = 0, there = 0;
@@ -7042,8 +7065,17 @@ function arrive(s: Society, w: WorldData, day: number) {
     // the move dragged on: make camp where most of the band is
     let sx = 0, sy = 0;
     for (const i of members(s, s.cur)) if (member(s, i)) { sx += s.x[i]; sy += s.y[i]; }
-    m.x = sx / alive; m.y = sy / alive; m.shelter = 0;
-    if (!personWalkable(w, m.x, m.y)) { const k = members(s, s.cur).find((i) => member(s, i))!; m.x = s.x[k]; m.y = s.y[k]; }
+    let cx = sx / alive, cy = sy / alive;
+    if (!personWalkable(w, cx, cy)) { const k = members(s, s.cur).find((i) => member(s, i))!; cx = s.x[k]; cy = s.y[k]; }
+    // not out in dry country, though: the nearest ground by water within a short walk; with none,
+    // they turn back once the way they came (they walked it, and there was water there)
+    const near = wateredSpot(w, fauna, cx, cy, 12);
+    if (!near && m.from && !m.back && Math.hypot(m.from.x - cx, m.from.y - cy) > 4) {
+      m.back = true; m.x = m.from.x; m.y = m.from.y; m.shelter = 0; m.since = day; m.long = false;
+      event(s, day, 'They could find no way through to water, and turned back the way they came.');
+      return;
+    }
+    m.x = near?.x ?? cx; m.y = near?.y ?? cy; m.shelter = 0;
   }
   foundCamp(s, w, m.x, m.y, m.shelter, day, m.ember);
   planBeds(s, w, s.camps[s.camp]);
@@ -7106,7 +7138,7 @@ function arriveOnFoot(s: Society, w: WorldData) {
 export const livingCount = (s: Society) => { let n = 0; for (let i = 0; i < s.n; i++) if (s.alive[i]) n++; return n; };
 
 /** Internals exposed for tests only. */
-export const _test = { log, uniqueName, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
+export const _test = { log, uniqueName, wateredSpot, reign, ruins, durable, foundCamp, raze, levies, faithDaily, crisis, mission, faithBond, holyWar, spiritsOf, findPrey, landYearly, rising, leaders, presetLeaving, quarter, siteNear, goodsDaily, scarcity, bestGood, exchange, routesYearly, diplomacyDaily, alliesOf, launchCampaign, armyArrives, siegeDay, battle, rebellion, campaign, territoryDaily, fields, fell, woodDaily, polityDaily, drawIntoTowns, bandEra, reformation, moodDaily, specialists, bandSize, houseSlot, houseForm, cultureDaily, techDaily, records, noteKnowledge, hasK, giveK, firstGap, catchSickness, epidemics,
   sendTrader, launchRaid, resolveRaid, feuds, makePeace, villageEra, maybeSplit, outlawLife, stockRaid, campOf, useBand, farScore,
   reachable: (w: WorldData, ax: number, ay: number, bx: number, by: number) => reachable(w, ax, ay, bx, by, START_KNOWLEDGE),
   /** run the trek decision for band 0 as if the council sat today (spring) */
